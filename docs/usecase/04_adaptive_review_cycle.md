@@ -16,7 +16,7 @@
 
 **Main Flow**
 1. System tính Tỷ lệ hoàn thành Set ($SCR = \frac{\text{Số Set thực tế}}{\text{Số Set giao}} \times 100\%$) và Độ lệch mệt mỏi ($\Delta RPE = RPE_{\text{Thực tế}} - RPE_{\text{Target}}$).
-2. System áp dụng quy tắc thích ứng định kỳ [BR-AC-04](../NGHIEP_VU_COT_LOI_BABOK.md#L135):
+2. System áp dụng quy tắc thích ứng định kỳ [BR-AC-04](../NGHIEP_VU_COT_LOI_BABOK.md#L139):
    - **Tăng tải lũy tiến** ($SCR \ge 80\%$ và $-1 \le \Delta RPE \le +1$): Tự động tăng tải cho các buổi còn lại theo **double progression** (do hệ thống tính, không do AI): bài có tạ tăng rep trong dải của số rep đã kê (kê ≤ 6 rep: dải 4–6, +1 rep/tuần; 7–12 rep: dải 8–12; ≥ 13 rep: dải 15–20; +2 rep/tuần); chạm đỉnh dải thì lên đúng một nấc tạ (tạ đơn/kettlebell 2 kg; tạ đòn/EZ/máy/cáp 2,5 kg) và rep về đáy dải. Dải theo số rep coach đã kê cho mục tiêu, các dải không chồng nhau nên bài không bao giờ rời dải của nó: bài 5 rep nặng vẫn là bài nặng, bài nhẹ 15 rep phải lên 20 rep mới tăng tạ. Không vượt +30% PR (BR-AC-02), không vượt 1,5× cân nặng khi chưa có PR, không vượt 300 kg (BR-AC-13); nếu không đọc được PR thì giữ tạ, chỉ tăng rep. Bài tự trọng +2 rep (tối đa 20), bài giữ +5 giây (tối đa 90). Không tăng: tuần DELOAD, buổi recovery, bài đang bị giới hạn vì chấn thương.
    - **Quản lý mệt mỏi & Deload** (3 buổi có $RPE_{\text{Thực tế}} \ge \min(RPE_{\text{Target cao nhất của buổi}} + 1,\ 10)$ hoặc $\Delta RPE \ge +2.0$): Tự động kích hoạt Deload (hệ thống tự cắt 30% số set chính, tối thiểu 1 set/bài, và AI giảm 10% tạ). Buổi thuộc tuần DELOAD chỉ giảm tạ, không cắt thêm set.
    - **Thích ứng linh hoạt** ($50\% \le SCR < 80\%$): Giữ nguyên mức tạ, điều chỉnh rep/set nếu cần, gợi ý tăng buổi tập/tuần nếu user đồng ý.
@@ -35,27 +35,32 @@
 
 ---
 
-### UC-04.2 DetectSignalB1 — Bỏ tập cấp tính / Mất tích
+### UC-04.2 DetectSignalB1 — Bỏ tập liên tiếp
 
 | | |
 |---|---|
-| **Actor** | System (AI Coach) |
-| **Precondition** | User bỏ tập / hủy dở 3 buổi liên tiếp (hoặc không có `WorkoutSession` hoàn thành trong 7 ngày). |
+| **Actor** | System (AI Coach), User |
+| **Precondition** | 3 buổi theo lịch (`COACH_SCHEDULED`) gần nhất đã qua đều bị lỡ: `SKIPPED`, `ABORTED` không vì đau, hoặc `PENDING` đã qua ngày (buổi dừng vì đau không tính). User không có đề xuất check-in nào đang chờ, và đã hoàn thành ít nhất 1 buổi kể từ đề xuất B1 trước. Trong 7 ngày tới có ít nhất 1 buổi training chưa tập, không thuộc tuần `DELOAD`. |
 
 **Main Flow**
-1. `AdaptiveCoachEngine` phát hiện Signal B1.
-2. System gửi tin nhắn check-in theo phong cách `CoachPersonality`.
-3. User phản hồi, chọn phương án:
-   - (a) Tiếp tục từ buổi bỏ gần nhất.
-   - (b) Đặt lại lịch tuần này.
-4. System thực thi phương án đã chọn.
+1. `RoadmapLifecycleWorker` kiểm tra Signal B1 (tối đa 1 lần/user/ngày).
+2. System tạo đề xuất check-in B1 (hết hạn sau 7 ngày), hiện thẻ trên Home và gửi 1 push. Lời nhắn theo `coach_style`.
+3. User chọn:
+   - **"Lên lại lịch giúp tôi"** → System giảm tải ngay, bằng code (không gọi AI, không đổi bài), các buổi training chưa tập trong 7 ngày tới, trừ tuần `DELOAD`:
+     - tổng set chính còn tối đa 70%, cắt từ bài nhiều set nhất, mỗi bài tối thiểu 1 set;
+     - tạ −10%, làm tròn xuống theo nấc tạ của dụng cụ;
+     - RPE mục tiêu về mức thấp nhất của pha.
+
+     Các buổi đã lỡ giữ nguyên trạng thái. Tăng tải ở review tuần bỏ qua các buổi vừa giảm.
+   - **"Giữ nguyên"** (hoặc đóng thẻ) → không đổi gì.
 
 **Error / Edge Cases**
-- E1: User không phản hồi trong 24h → không tự thay đổi lịch, gửi nhắc lại sau 24h.
+- E1: User không trả lời trong 7 ngày → đề xuất hết hạn, lịch giữ nguyên, không nhắc lại.
+- E2: User sửa hồ sơ trong 7 ngày đó → lịch được soạn lại theo hồ sơ mới; mức giảm tải không được giữ.
 
-**Postcondition**: Lịch tập được cập nhật theo lựa chọn của user (hoặc giữ nguyên nếu không phản hồi).
+**Postcondition**: Lịch chỉ đổi khi user đồng ý.
 
-**Domain Events**: `RoadmapAdjusted`
+**Domain Events**: `CheckInProposed`, `RoadmapAdjusted` (khi đã giảm tải)
 
 ---
 
@@ -63,19 +68,24 @@
 
 | | |
 |---|---|
-| **Actor** | System (AI Coach) |
-| **Precondition** | User bỏ tập cùng 1 ngày trong tuần ≥ 3 lần liên tiếp. |
+| **Actor** | System (AI Coach), User |
+| **Precondition** | 3 buổi theo lịch gần nhất của cùng một slot (thứ + giờ), mỗi buổi cách nhau đúng 7 ngày, đều bị lỡ (định nghĩa như UC-04.2). Slot đó vẫn còn trong hồ sơ và chưa từng bị user từ chối. User không có đề xuất check-in nào đang chờ. |
 
 **Main Flow**
-1. `AdaptiveCoachEngine` phát hiện Signal B2.
-2. System đề xuất dời slot ngày đó sang ngày khác còn trống trong tuần.
-3. Nếu user đồng ý → Cập nhật phân bổ ngày tập trong `DayPlan`, phát `RoadmapAdjusted`.
-4. Nếu user từ chối → giữ nguyên, không hỏi lại về vấn đề này.
+1. `RoadmapLifecycleWorker` kiểm tra Signal B2 theo từng slot trong hồ sơ, cùng lượt với B1 (B1 được ưu tiên).
+2. System tạo đề xuất check-in B2 cho slot có chuỗi lỡ dài nhất (hoà thì chọn slot sớm nhất trong tuần), hiện thẻ trên Home và gửi 1 push.
+3. User chọn:
+   - **Dời slot** sang thứ khác (giữ giờ; chỉ các thứ chưa có slot trùng giờ) → Profile thay slot và phát `ProfileUpdated`; Coaching xếp lại các buổi chưa tập theo slot mới.
+   - **Bỏ hẳn slot** (chỉ khi còn ≥ 2 slot) → Profile xóa slot và phát `ProfileUpdated`; Coaching xếp lại như trên.
+   - **Giữ nguyên** (hoặc đóng thẻ) → giữ nguyên, không bao giờ hỏi lại về slot này.
 
 **Error / Edge Cases**
-- E1: Không còn ngày trống trong tuần (đã tối đa 6 buổi) → chỉ thông báo, không đề xuất đổi.
+- E1: Không còn thứ nào hợp lệ để dời → chỉ hiện "Bỏ hẳn" và "Giữ nguyên".
+- E2: Slot đã bị user tự đổi trong hồ sơ trước khi trả lời → đề xuất đóng thành `EXPIRED`, không đổi gì.
+- E3: Gọi Profile thất bại → đề xuất vẫn chờ, thẻ cho thử lại.
+- E4: User không trả lời trong 7 ngày → đề xuất hết hạn, không gửi nhắc. Hết hạn không tính là từ chối: slot chỉ được đề xuất lại khi có thêm buổi lỡ mới ở slot đó.
 
-**Domain Events**: `RoadmapAdjusted`
+**Domain Events**: `CheckInProposed`, `ProfileUpdated` (từ Profile), `RoadmapAdjusted` (khi xếp lại xong)
 
 ---
 

@@ -61,16 +61,16 @@
 - **Nhiệm vụ**: Phát hiện, đánh giá và thực thi các quy tắc thích ứng huấn luyện.
 - **Input**: `Roadmap`, lịch sử `WorkoutSession`.
 - **Quy tắc thực thi**:
-  - [BR-AC-04](NGHIEP_VU_COT_LOI_BABOK.md#L135): Trigger A — Quy tắc Thích ứng & Điều chỉnh Định kỳ.
-  - [BR-AC-05](NGHIEP_VU_COT_LOI_BABOK.md#L136): Signal B1 — Bỏ tập cấp tính / Mất tích.
-  - [BR-AC-06](NGHIEP_VU_COT_LOI_BABOK.md#L137): Signal B2 — Kẹt lịch cố định (Pattern Mismatch).
-  - [BR-AC-07](NGHIEP_VU_COT_LOI_BABOK.md#L138): Signal B3 — Tập ngoài lịch (Unscheduled Workout).
-  - [BR-AC-08](NGHIEP_VU_COT_LOI_BABOK.md#L139): Signal B4 — Cơ bắp bị chai lỳ (Plateau).
-  - [BR-AC-09](NGHIEP_VU_COT_LOI_BABOK.md#L140): Thích ứng sau phục hồi chấn thương (Post-Injury Adaptation).
+  - [BR-AC-04](NGHIEP_VU_COT_LOI_BABOK.md#L139): Trigger A — Quy tắc Thích ứng & Điều chỉnh Định kỳ.
+  - [BR-AC-05](NGHIEP_VU_COT_LOI_BABOK.md#L140): Signal B1 — Bỏ tập liên tiếp.
+  - [BR-AC-06](NGHIEP_VU_COT_LOI_BABOK.md#L141): Signal B2 — Kẹt lịch cố định (Pattern Mismatch).
+  - [BR-AC-07](NGHIEP_VU_COT_LOI_BABOK.md#L142): Signal B3 — Tập ngoài lịch (Unscheduled Workout).
+  - [BR-AC-08](NGHIEP_VU_COT_LOI_BABOK.md#L143): Signal B4 — Cơ bắp bị chai lỳ (Plateau).
+  - [BR-AC-09](NGHIEP_VU_COT_LOI_BABOK.md#L144): Thích ứng sau phục hồi chấn thương (Post-Injury Adaptation).
 
 #### [Domain Service] `OverloadValidator`
 - **Nhiệm vụ**: Kiểm soát giới hạn biên độ điều chỉnh tải trọng.
-- **Quy tắc thực thi**: [BR-AC-02](NGHIEP_VU_COT_LOI_BABOK.md#L129) — Giới hạn điều chỉnh tải trọng $\pm 30\%$.
+- **Quy tắc thực thi**: [BR-AC-02](NGHIEP_VU_COT_LOI_BABOK.md#L133) — Giới hạn điều chỉnh tải trọng $\pm 30\%$.
 
 ---
 
