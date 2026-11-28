@@ -127,7 +127,7 @@ func (r *RoadmapRepository) Save(ctx context.Context, rm *roadmap.Roadmap) error
 					Columns: []clause.Column{{Name: "session_plan_id"}},
 					DoUpdates: clause.AssignmentColumns([]string{
 						"slot_time", "estimated_duration_minutes", "status", "session_kind", "target_muscle_groups", "prescription",
-						"reasoning", "generated_at", "completed_at", "session_scr", "session_delta_rpe", "abort_reason",
+						"reasoning", "generated_at", "completed_at", "session_scr", "session_delta_rpe", "abort_reason", "eased_at",
 					}),
 				}).Create(&sr).Error; err != nil {
 					return fmt.Errorf("upsert session plan %s: %w", sr.SessionPlanID, err)
@@ -427,6 +427,21 @@ func (r *RoadmapRepository) UsersWithRegenerationDue(ctx context.Context) ([]str
 		Pluck("user_id", &ids).Error
 	if err != nil {
 		return nil, fmt.Errorf("find users with a regeneration due: %w", err)
+	}
+	return ids, nil
+}
+
+var _ port.ActiveUserQueue = (*RoadmapRepository)(nil)
+
+// ActiveRoadmapUserIDs lists the distinct users with an ACTIVE roadmap.
+func (r *RoadmapRepository) ActiveRoadmapUserIDs(ctx context.Context) ([]string, error) {
+	var ids []string
+	err := r.getDB(ctx).Model(&roadmapRecord{}).
+		Distinct("user_id").
+		Where("status = ?", string(roadmap.StatusActive)).
+		Pluck("user_id", &ids).Error
+	if err != nil {
+		return nil, fmt.Errorf("find users with an active roadmap: %w", err)
 	}
 	return ids, nil
 }

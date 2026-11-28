@@ -139,6 +139,7 @@ CREATE INDEX IF NOT EXISTS ix_session_plans_pending       ON coaching.session_pl
 
 -- Why an ABORTED session was stopped; a stop for pain is left out of the weekly review.
 ALTER TABLE coaching.session_plans ADD COLUMN IF NOT EXISTS abort_reason VARCHAR(500) NOT NULL DEFAULT '';
+ALTER TABLE coaching.session_plans ADD COLUMN IF NOT EXISTS eased_at TIMESTAMPTZ NULL;
 -- Only the reason's category is kept: rows saved with the athlete's note
 -- ("pain: <note>") or free text become their category, or "other".
 UPDATE coaching.session_plans
@@ -157,3 +158,17 @@ DO $$ BEGIN
     ALTER TABLE coaching.session_plans ADD CONSTRAINT chk_session_plans_kind CHECK (session_kind IN ('TRAINING', 'RECOVERY'));
 EXCEPTION WHEN duplicate_object THEN NULL; END $$;
 
+-- Check-in proposals; at most one PENDING per user.
+CREATE TABLE IF NOT EXISTS coaching.check_ins (
+    check_in_id  VARCHAR(36) PRIMARY KEY,
+    user_id      VARCHAR(36) NOT NULL,
+    kind         VARCHAR(32) NOT NULL,
+    status       VARCHAR(16) NOT NULL,
+    evidence     JSONB NOT NULL DEFAULT '[]',
+    choice       VARCHAR(32) NOT NULL DEFAULT '',
+    created_at   TIMESTAMPTZ NOT NULL,
+    expires_at   TIMESTAMPTZ NOT NULL,
+    responded_at TIMESTAMPTZ NULL
+);
+CREATE UNIQUE INDEX IF NOT EXISTS ux_check_ins_user_pending ON coaching.check_ins(user_id) WHERE status = 'PENDING';
+CREATE INDEX IF NOT EXISTS ix_check_ins_user_kind_created ON coaching.check_ins(user_id, kind, created_at DESC);

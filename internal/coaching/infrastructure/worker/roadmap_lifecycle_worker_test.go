@@ -14,7 +14,11 @@ import (
 )
 
 type fakeLifecycleQueue struct {
-	ended, toReview, toPlan, toRegenerate []string
+	ended, toReview, toPlan, toRegenerate, active []string
+}
+
+func (q *fakeLifecycleQueue) ActiveRoadmapUserIDs(context.Context) ([]string, error) {
+	return q.active, nil
 }
 
 func (q *fakeLifecycleQueue) UsersWithRegenerationDue(context.Context) ([]string, error) {
@@ -249,5 +253,64 @@ func TestRoadmapLifecycleWorker_RetriesDeferredRegenerations(t *testing.T) {
 	w.RunOnce(context.Background(), t0.Add(regenerationRetryDelay))
 	if got := regen.calls.Load(); got != 2 {
 		t.Fatalf("retried %d times after the delay, want 2", got)
+	}
+}
+
+// checkInStub records the users it was asked about; failFor makes one fail.
+type checkInStub struct {
+	mu      sync.Mutex
+	calls   map[string]int
+	failFor string
+}
+
+func (c *checkInStub) Handle(_ context.Context, userID string) (*command.DetectCheckInsResult, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.calls == nil {
+		c.calls = map[string]int{}
+	}
+	c.calls[userID]++
+	if userID == c.failFor {
+		return nil, errors.New("boom")
+	}
+	return &command.DetectCheckInsResult{}, nil
+}
+
+func TestRunOnce_DetectsCheckInsOncePerDay(t *testing.T) {
+	q := &fakeLifecycleQueue{active: []string{"u-1", "u-2"}}
+	rec := newRecorder()
+	det := &checkInStub{}
+	w := NewRoadmapLifecycleWorker(q, recRollOver{rec}, recReviewer{rec}, recPlanner{rec}, time.Hour).WithCheckIns(det)
+
+	day := time.Date(2026, 11, 28, 8, 0, 0, 0, time.UTC)
+	w.RunOnce(context.Background(), day)
+	w.RunOnce(context.Background(), day.Add(6*time.Hour))
+	for _, u := range q.active {
+		if det.calls[u] != 1 {
+			t.Fatalf("%s detected %d times the same day, want 1", u, det.calls[u])
+		}
+	}
+	w.RunOnce(context.Background(), day.Add(24*time.Hour))
+	for _, u := range q.active {
+		if det.calls[u] != 2 {
+			t.Fatalf("%s detected %d times after a day, want 2", u, det.calls[u])
+		}
+	}
+}
+
+func TestRunOnce_CheckInErrorDoesNotStopTick(t *testing.T) {
+	q := &fakeLifecycleQueue{active: []string{"bad", "good"}}
+	rec := newRecorder()
+	det := &checkInStub{failFor: "bad"}
+	w := NewRoadmapLifecycleWorker(q, recRollOver{rec}, recReviewer{rec}, recPlanner{rec}, time.Hour).WithCheckIns(det)
+
+	now := time.Date(2026, 11, 28, 8, 0, 0, 0, time.UTC)
+	w.RunOnce(context.Background(), now)
+	w.RunOnce(context.Background(), now.Add(time.Hour))
+	if det.calls["good"] != 1 {
+		t.Errorf("good detected %d times, want 1", det.calls["good"])
+	}
+	if det.calls["bad"] != 2 {
+		t.Errorf("failing user detected %d times, want retried (2)", det.calls["bad"])
 	}
 }

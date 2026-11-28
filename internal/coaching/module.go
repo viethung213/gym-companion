@@ -48,6 +48,7 @@ type ModuleDeps struct {
 	SessionReader  port.WorkoutSessionReader
 	CatalogReader  port.ExerciseCatalogReader
 	RoadmapRepo    port.RoadmapRepository
+	CheckInRepo    port.CheckInRepository
 	// Lifecycle stores the roadmap lifecycle (week reviews, block rotation).
 	// It defaults to the roadmap repository built from the database; without
 	// it the lifecycle worker does not run.
@@ -93,6 +94,10 @@ func Initialize(ctx context.Context, deps *ModuleDeps) (*coachingGrpc.Server, po
 		if deps.Lifecycle == nil {
 			deps.Lifecycle = repo
 		}
+	}
+
+	if deps.CheckInRepo == nil && gormDB != nil {
+		deps.CheckInRepo = persistence.NewCheckInRepository(gormDB)
 	}
 
 	var outboxRepo port.OutboxRepository
@@ -215,12 +220,30 @@ func Initialize(ctx context.Context, deps *ModuleDeps) (*coachingGrpc.Server, po
 		)
 	}
 
+	var detectCheckInsHandler *command.DetectCheckInsHandler
+	var respondCheckInHandler *command.RespondToCheckInHandler
+	var getCheckInHandler *query.GetActiveCheckInHandler
+	if deps.RoadmapRepo != nil && deps.CheckInRepo != nil && txMgr != nil {
+		getCheckInHandler = query.NewGetActiveCheckInHandler(deps.CheckInRepo, deps.RoadmapRepo, clock)
+		if deps.OutboxWriter != nil {
+			detectCheckInsHandler = command.NewDetectCheckInsHandler(
+				txMgr, deps.RoadmapRepo, deps.CheckInRepo, deps.OutboxWriter, clock, deps.IDGenerator,
+			)
+			if deps.CatalogReader != nil {
+				respondCheckInHandler = command.NewRespondToCheckInHandler(
+					txMgr, deps.RoadmapRepo, deps.CheckInRepo, deps.CatalogReader, deps.OutboxWriter, clock,
+				)
+			}
+		}
+	}
+
 	coachingServer := coachingGrpc.NewServer(
 		initiateHandler,
 		regenerateHandler,
 		createAdhocHandler,
 		queriesHandler,
-	).WithSuggestAdHoc(suggestAdHocHandler)
+	).WithSuggestAdHoc(suggestAdHocHandler).
+		WithCheckIns(getCheckInHandler, respondCheckInHandler)
 
 	var reminderWorker *worker.UpcomingWorkoutReminderWorker
 	if deps.RoadmapRepo != nil && deps.OutboxWriter != nil {
@@ -252,6 +275,9 @@ func Initialize(ctx context.Context, deps *ModuleDeps) (*coachingGrpc.Server, po
 		}
 		if regenerateHandler != nil {
 			lifecycleWorker.WithRegenerator(regenerateHandler)
+		}
+		if detectCheckInsHandler != nil {
+			lifecycleWorker.WithCheckIns(detectCheckInsHandler)
 		}
 		lifecycleWorker.Start(ctx)
 	} else {

@@ -52,6 +52,9 @@ type (
 	roadmapInitiator interface {
 		Handle(ctx context.Context, cmd command.InitiateRoadmapCommand) (*command.InitiateRoadmapResult, error)
 	}
+	checkInDetector interface {
+		Handle(ctx context.Context, userID string) (*command.DetectCheckInsResult, error)
+	}
 	scheduleRegenerator interface {
 		RetryDue(ctx context.Context, userID string) (*command.RegenerateScheduleResult, error)
 	}
@@ -67,7 +70,9 @@ type (
 //  3. review: close finished weeks and adapt the rest of the block (BR-AC-04);
 //  4. plan: draft the next block of roadmaps in their final week;
 //  5. start fresh: a new roadmap for athletes whose block ended unplanned,
-//     when the roll-over says so (they trained in it and it just ended).
+//     when the roll-over says so (they trained in it and it just ended);
+//  6. check in: look for athletes who need a coaching check-in, at most once
+//     a day (UTC) per athlete.
 //
 // Steps 2 to 5 call the model and run up to maxConcurrentGenerations
 // roadmaps at once. The steps stay sequential, so a roadmap is never reviewed
@@ -83,7 +88,11 @@ type RoadmapLifecycleWorker struct {
 	initiator roadmapInitiator
 	// regenerator, when set, retries the profile changes waiting on roadmaps.
 	regenerator scheduleRegenerator
+	// checkIns, when set, detects the athletes who need a check-in.
+	checkIns    checkInDetector
 	interval    time.Duration
+	checkInMu   sync.Mutex
+	checkInDone map[string]string // userID -> UTC date (YYYY-MM-DD) last detected
 	// The gates space out retries of failed model-backed jobs.
 	regenGate  *retryGate
 	reviewGate *retryGate
@@ -105,7 +114,7 @@ func NewRoadmapLifecycleWorker(
 	}
 	return &RoadmapLifecycleWorker{
 		queue: queue, rollOver: rollOver, reviewer: reviewer, planner: planner,
-		interval: interval, stop: make(chan struct{}),
+		interval: interval, stop: make(chan struct{}), checkInDone: map[string]string{},
 		regenGate:  newRetryGate(regenerationRetryDelay),
 		reviewGate: newRetryGate(reviewRetryDelay), planGate: newRetryGate(planRetryDelay),
 	}
@@ -121,6 +130,12 @@ func (w *RoadmapLifecycleWorker) WithRegenerator(r scheduleRegenerator) *Roadmap
 // WithInitiator enables starting a fresh roadmap after a block ends unplanned.
 func (w *RoadmapLifecycleWorker) WithInitiator(i roadmapInitiator) *RoadmapLifecycleWorker {
 	w.initiator = i
+	return w
+}
+
+// WithCheckIns enables the daily check-in detection.
+func (w *RoadmapLifecycleWorker) WithCheckIns(d checkInDetector) *RoadmapLifecycleWorker {
+	w.checkIns = d
 	return w
 }
 
@@ -200,6 +215,39 @@ func (w *RoadmapLifecycleWorker) RunOnce(ctx context.Context, now time.Time) {
 	if w.initiator != nil {
 		forEachBounded(ctx, unplanned, w.startFresh)
 	}
+
+	if w.checkIns != nil {
+		w.detectCheckIns(ctx, now)
+	}
+}
+
+// detectCheckIns runs the detection for each active athlete not yet done on
+// now's UTC date. A failing athlete is retried on the next tick.
+func (w *RoadmapLifecycleWorker) detectCheckIns(ctx context.Context, now time.Time) {
+	users, err := w.queue.ActiveRoadmapUserIDs(ctx)
+	if err != nil {
+		slog.ErrorContext(ctx, "Roadmap lifecycle: listing active athletes failed", slog.Any("error", err))
+		return
+	}
+	day := now.UTC().Format(time.DateOnly)
+	w.checkInMu.Lock()
+	due := make([]string, 0, len(users))
+	for _, u := range users {
+		if w.checkInDone[u] != day {
+			due = append(due, u)
+		}
+	}
+	w.checkInMu.Unlock()
+
+	forEachBounded(ctx, due, func(jobCtx context.Context, userID string) {
+		if _, err := w.checkIns.Handle(jobCtx, userID); err != nil {
+			slog.ErrorContext(jobCtx, "Check-in detection failed", slog.String("user_id", userID), slog.Any("error", err))
+			return
+		}
+		w.checkInMu.Lock()
+		w.checkInDone[userID] = day
+		w.checkInMu.Unlock()
+	})
 }
 
 // rollOverUser rolls the athlete over and reports whether they should get a

@@ -1,0 +1,16 @@
+syntax = "proto3";
+
+package contracts.core.coaching.v1.event;
+
+import "google/protobuf/timestamp.proto";
+
+option go_package = "github.com/viethung213/gym-companion/internal/gen/go/contracts/core/coaching/v1/event;coachingv1event";
+
+// CheckInProposed được phát ra khi HLV đề xuất một check-in cho vận động viên
+// (hiện chỉ B1_MISSED_STREAK: bỏ lỡ 3 buổi liên tiếp)
+message CheckInProposed {
+  string check_in_id = 1;
+  string user_id = 2;
+  string kind = 3;
+  google.protobuf.Timestamp proposed_at = 4;
+}

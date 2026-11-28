@@ -45,6 +45,7 @@ type SessionPlanInfo struct {
 	Reasoning                string
 	GeneratedAt              time.Time
 	CompletedAt              *time.Time
+	EasedAt                  *time.Time // when lightened for a comeback; nil if never
 	SessionSCR               *float32
 	SessionDeltaRPE          *float32
 	// AbortReason is the category of why an ABORTED session was stopped
@@ -79,6 +80,8 @@ func NewSessionPlan(info *SessionPlanInfo, now time.Time) (*SessionPlan, error) 
 	normInfo.GeneratedAt = now
 
 	normInfo.CompletedAt = nil
+
+	normInfo.EasedAt = nil
 
 	normInfo.SessionSCR = nil
 
@@ -131,6 +134,12 @@ func (s *SessionPlan) Info() SessionPlanInfo {
 		info.CompletedAt = &t
 	}
 
+	if s.info.EasedAt != nil {
+		t := *s.info.EasedAt
+
+		info.EasedAt = &t
+	}
+
 	if s.info.SessionSCR != nil {
 		v := *s.info.SessionSCR
 
@@ -151,6 +160,12 @@ func (s *SessionPlan) ID() string { return s.info.SessionPlanID }
 
 // Status returns the current lifecycle status.
 func (s *SessionPlan) Status() SessionPlanStatus { return s.info.Status }
+
+// Eased reports whether the session was lightened for a comeback.
+func (s *SessionPlan) Eased() bool { return s.info.EasedAt != nil }
+
+// ClearEased forgets the comeback lightening, after a rewrite replaced the eased numbers.
+func (s *SessionPlan) ClearEased() { s.info.EasedAt = nil }
 
 // Kind returns TRAINING or RECOVERY.
 func (s *SessionPlan) Kind() SessionKind { return s.info.Kind }
@@ -331,6 +346,18 @@ func normalizeSessionInfo(info *SessionPlanInfo) *SessionPlanInfo {
 	cp.TargetMuscleGroups = copyStringSlice(cp.TargetMuscleGroups)
 
 	cp.Prescription = copyPrescription(cp.Prescription)
+
+	if cp.EasedAt != nil {
+		t := *cp.EasedAt
+
+		cp.EasedAt = &t
+	}
+
+	if cp.CompletedAt != nil {
+		t := *cp.CompletedAt
+
+		cp.CompletedAt = &t
+	}
 
 	if cp.Kind == "" {
 		cp.Kind = SessionKindTraining

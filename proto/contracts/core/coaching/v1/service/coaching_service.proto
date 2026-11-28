@@ -93,4 +93,19 @@ service CoachingService {
       body: "*"
     };
   }
+
+  // Get the open comeback check-in, if any (empty response when none).
+  rpc GetActiveCheckIn (contracts.core.coaching.v1.message.GetActiveCheckInRequest) returns (contracts.core.coaching.v1.message.GetActiveCheckInResponse) {
+    option (google.api.http) = {
+      get: "/api/v1/coaching/check-ins/active"
+    };
+  }
+
+  // Answer a check-in: ease the next 7 days or keep the plan.
+  rpc RespondToCheckIn (contracts.core.coaching.v1.message.RespondToCheckInRequest) returns (contracts.core.coaching.v1.message.RespondToCheckInResponse) {
+    option (google.api.http) = {
+      post: "/api/v1/coaching/check-ins/{check_in_id}/respond"
+      body: "*"
+    };
+  }
 }

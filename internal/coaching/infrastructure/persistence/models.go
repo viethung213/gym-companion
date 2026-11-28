@@ -75,6 +75,7 @@ type sessionPlanRecord struct {
 	SessionSCR               sql.NullFloat64 `gorm:"column:session_scr"`
 	SessionDeltaRPE          sql.NullFloat64 `gorm:"column:session_delta_rpe"`
 	AbortReason              string          `gorm:"column:abort_reason"`
+	EasedAt                  sql.NullTime    `gorm:"column:eased_at"`
 }
 
 func (sessionPlanRecord) TableName() string { return "coaching.session_plans" }
@@ -110,3 +111,18 @@ type outboxLogRecord struct {
 }
 
 func (outboxLogRecord) TableName() string { return "coaching.outbox_log" }
+
+// checkInRecord maps coaching.check_ins; Evidence is JSONB RFC3339 timestamps.
+type checkInRecord struct {
+	CheckInID   string     `gorm:"column:check_in_id;primaryKey"`
+	UserID      string     `gorm:"column:user_id;not null"`
+	Kind        string     `gorm:"column:kind;not null"`
+	Status      string     `gorm:"column:status;not null"`
+	Evidence    []byte     `gorm:"column:evidence;type:jsonb;not null"`
+	Choice      string     `gorm:"column:choice;not null"`
+	CreatedAt   time.Time  `gorm:"column:created_at;not null"`
+	ExpiresAt   time.Time  `gorm:"column:expires_at;not null"`
+	RespondedAt *time.Time `gorm:"column:responded_at"`
+}
+
+func (checkInRecord) TableName() string { return "coaching.check_ins" }

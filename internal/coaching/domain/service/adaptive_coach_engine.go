@@ -123,43 +123,6 @@ type SessionOutcome struct {
 	Weekday       time.Weekday
 }
 
-// DetectSignalB1 checks for 3 consecutive skipped/aborted sessions or 7 days without
-// completed sessions relative to now. Returns AdaptationSignalB1AcuteDropout
-// or AdaptationNoOp.
-func (e *AdaptiveCoachEngine) DetectSignalB1(history []SessionOutcome, now time.Time) AdaptationDecision {
-	// 3 consecutive skips/aborts (walk history newest→oldest).
-	consecutive := 0
-	for i := len(history) - 1; i >= 0; i-- {
-		if history[i].Skipped || history[i].Aborted {
-			consecutive++
-			if consecutive >= 3 {
-				return AdaptationDecision{
-					Kind:   AdaptationSignalB1AcuteDropout,
-					Reason: "3 consecutive skipped/aborted sessions",
-				}
-			}
-		} else if history[i].WasCompleted {
-			break
-		}
-	}
-	// 7 days without a completed session.
-	sevenDaysAgo := now.AddDate(0, 0, -7)
-	lastCompletedTooOld := true
-	for i := len(history) - 1; i >= 0; i-- {
-		if history[i].WasCompleted && history[i].ScheduledDate.After(sevenDaysAgo) {
-			lastCompletedTooOld = false
-			break
-		}
-	}
-	if lastCompletedTooOld && len(history) > 0 {
-		return AdaptationDecision{
-			Kind:   AdaptationSignalB1AcuteDropout,
-			Reason: "no completed session in 7 days",
-		}
-	}
-	return AdaptationDecision{Kind: AdaptationNoOp}
-}
-
 // DetectSignalB2 checks for the same weekday skipped/aborted in 3+ consecutive weeks.
 func (e *AdaptiveCoachEngine) DetectSignalB2(history []SessionOutcome) AdaptationDecision {
 	// Group by weekday: for each weekday, count consecutive weeks where it was skipped/aborted.

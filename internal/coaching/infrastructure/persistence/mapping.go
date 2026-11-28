@@ -217,6 +217,10 @@ func toSessionPlanRecord(s *roadmap.SessionPlan) (sessionPlanRecord, error) {
 		rec.CompletedAt = sql.NullTime{Time: *info.CompletedAt, Valid: true}
 	}
 
+	if info.EasedAt != nil {
+		rec.EasedAt = sql.NullTime{Time: *info.EasedAt, Valid: true}
+	}
+
 	if info.SessionSCR != nil {
 		rec.SessionSCR = sql.NullFloat64{Float64: float64(*info.SessionSCR), Valid: true}
 	}
@@ -286,6 +290,12 @@ func fromSessionPlanRecord(rec *sessionPlanRecord) (*roadmap.SessionPlan, error)
 		t := rec.CompletedAt.Time
 
 		info.CompletedAt = &t
+	}
+
+	if rec.EasedAt.Valid {
+		t := rec.EasedAt.Time
+
+		info.EasedAt = &t
 	}
 
 	if rec.SessionSCR.Valid {

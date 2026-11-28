@@ -48,3 +48,35 @@ func TestSessionPlanRecord_MappingRoundTrip(t *testing.T) {
 		t.Errorf("restored Source = %q, want %q", got, want)
 	}
 }
+
+func TestSessionPlanMapping_EasedAtRoundTrip(t *testing.T) {
+	eased := time.Date(2026, 8, 1, 10, 0, 0, 0, time.UTC)
+	for name, at := range map[string]*time.Time{"eased": &eased, "not eased": nil} {
+		sp, err := roadmap.RehydrateSessionPlan(&roadmap.SessionPlanInfo{
+			SessionPlanID: "sp-1", DayPlanID: "dp-1", UserID: "user-1", EasedAt: at,
+			ScheduledDate: time.Date(2026, 8, 1, 0, 0, 0, 0, time.UTC),
+			Status:        roadmap.SessionPlanStatusPending, Source: roadmap.SessionPlanSourceScheduled,
+		})
+		if err != nil {
+			t.Fatalf("%s: rehydrate: %v", name, err)
+		}
+		rec, err := toSessionPlanRecord(sp)
+		if err != nil {
+			t.Fatalf("%s: to record: %v", name, err)
+		}
+		if rec.EasedAt.Valid != (at != nil) {
+			t.Errorf("%s: record EasedAt valid = %v", name, rec.EasedAt.Valid)
+		}
+		restored, err := fromSessionPlanRecord(&rec)
+		if err != nil {
+			t.Fatalf("%s: from record: %v", name, err)
+		}
+		got := restored.Info().EasedAt
+		if (got == nil) != (at == nil) || (at != nil && !got.Equal(*at)) {
+			t.Errorf("%s: EasedAt = %v, want %v", name, got, at)
+		}
+		if restored.Eased() != (at != nil) {
+			t.Errorf("%s: Eased() = %v", name, restored.Eased())
+		}
+	}
+}

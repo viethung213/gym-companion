@@ -458,6 +458,40 @@ func TestNotificationEventConsumer(t *testing.T) {
 		}
 	})
 
+	t.Run("TestExternalEvent_CheckInProposed_SendsDirectNotification", func(t *testing.T) {
+		notifRepo := &mockNotificationRepo{}
+		outboxLogRepo := newMockOutboxLogRepo()
+
+		c := newTestConsumer(nil, &mockDeviceRepo{}, &mockPushProvider{}, notifRepo, nil, nil, nil, outboxLogRepo)
+		evStr := []byte(`{
+			"id":"e-checkin",
+			"type":"contracts.core.coaching.v1.event.CheckInProposed",
+			"data":{"checkInId":"ci-1","userId":"usr-ci","kind":"EASE_LOAD","proposedAt":"2026-11-28T08:00:00Z"}
+		}`)
+
+		if err := c.ProcessMessage(ctx, evStr); err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		if len(notifRepo.items) != 1 {
+			t.Fatalf("expected 1 in-app notification, got %d", len(notifRepo.items))
+		}
+		item := notifRepo.items[0]
+		if item.UserID() != "usr-ci" {
+			t.Errorf("got user %q, want usr-ci", item.UserID())
+		}
+		if want := "Your coach has a message for you 💬"; item.Title() != want {
+			t.Errorf("got title %q, want %q", item.Title(), want)
+		}
+		if want := "Tap to see how we can get you back on track."; item.Body() != want {
+			t.Errorf("got body %q, want %q", item.Body(), want)
+		}
+		for k, want := range map[string]string{"checkInId": "ci-1", "kind": "EASE_LOAD", "url": "/home"} {
+			if item.Data()[k] != want {
+				t.Errorf("data[%s] = %q, want %q", k, item.Data()[k], want)
+			}
+		}
+	})
+
 	t.Run("External Event Push Failure is Non-Fatal when In-App Succeeds", func(t *testing.T) {
 		devRepo := &mockDeviceRepo{}
 		notifRepo := &mockNotificationRepo{}

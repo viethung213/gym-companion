@@ -192,6 +192,32 @@ func TestRoadmapRepository_RegenerationDue_Integration(t *testing.T) {
 	assert.NotContains(t, users, userID)
 }
 
+// Only users with an ACTIVE roadmap are listed, once each.
+func TestActiveRoadmapUserIDs(t *testing.T) {
+	db := getCoachingTestDB(t)
+	repo := persistence.NewRoadmapRepository(db)
+	ctx := context.Background()
+	userID := uuid.NewString()
+
+	rm := newPersistedRoadmap(t, userID)
+	require.NoError(t, repo.Save(ctx, rm))
+	t.Cleanup(func() { db.Exec("DELETE FROM coaching.roadmaps WHERE roadmap_id = ?", rm.ID()) })
+
+	users, err := repo.ActiveRoadmapUserIDs(ctx)
+	require.NoError(t, err)
+	assert.Contains(t, users, userID)
+	seen := map[string]int{}
+	for _, u := range users {
+		seen[u]++
+	}
+	assert.Equal(t, 1, seen[userID])
+
+	require.NoError(t, db.Exec("UPDATE coaching.roadmaps SET status = 'COMPLETED' WHERE roadmap_id = ?", rm.ID()).Error)
+	users, err = repo.ActiveRoadmapUserIDs(ctx)
+	require.NoError(t, err)
+	assert.NotContains(t, users, userID)
+}
+
 // Reproduces the review finding: a copy read before its roadmap was deleted
 // (a stale PLANNED block discarded after an injury) was written back by the
 // upsert, bringing the deleted roadmap and its sessions back. A save from a
@@ -214,4 +240,32 @@ func TestRoadmapRepository_SaveDoesNotResurrectADeletedRoadmap_Integration(t *te
 	assert.ErrorIs(t, err, roadmap.ErrRoadmapChanged)
 	_, err = repo.FindByID(ctx, rm.ID())
 	assert.ErrorIs(t, err, roadmap.ErrRoadmapNotFound, "the deleted roadmap came back")
+}
+
+func TestRoadmapRepository_PersistsEasedAt(t *testing.T) {
+	db := getCoachingTestDB(t)
+	repo := persistence.NewRoadmapRepository(db)
+	ctx := context.Background()
+
+	rm := newPersistedRoadmap(t, uuid.NewString())
+	require.NoError(t, repo.Save(ctx, rm))
+	t.Cleanup(func() { db.Exec("DELETE FROM coaching.roadmaps WHERE roadmap_id = ?", rm.ID()) })
+
+	// Tue 2026-11-24: the Thursday session is inside the next 7 days.
+	now := time.Date(2026, 11, 24, 2, 0, 0, 0, time.UTC)
+	loaded, err := repo.FindByID(ctx, rm.ID())
+	require.NoError(t, err)
+	ids, err := loaded.EaseUpcoming(nil, now)
+	require.NoError(t, err)
+	require.NotEmpty(t, ids)
+	require.NoError(t, repo.Save(ctx, loaded))
+
+	reloaded, err := repo.FindByID(ctx, rm.ID())
+	require.NoError(t, err)
+	for _, id := range ids {
+		s, ok := reloaded.FindSession(id)
+		require.True(t, ok)
+		require.NotNil(t, s.Info().EasedAt)
+		assert.True(t, s.Info().EasedAt.Equal(now), "EasedAt = %s, want %s", s.Info().EasedAt, now)
+	}
 }

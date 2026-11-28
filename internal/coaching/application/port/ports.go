@@ -6,6 +6,7 @@ import (
 	"context"
 	"time"
 
+	"github.com/viethung213/gym-companion/internal/coaching/domain/checkin"
 	"github.com/viethung213/gym-companion/internal/coaching/domain/event"
 	"github.com/viethung213/gym-companion/internal/coaching/domain/roadmap"
 )
@@ -35,6 +36,22 @@ type ScheduledSession struct {
 	Info     roadmap.SessionPlanInfo
 	StartsAt time.Time
 	Location *time.Location
+}
+
+// CheckInRepository persists the CheckIn aggregate.
+type CheckInRepository interface {
+	// Create inserts a new check-in in the ctx transaction; a second PENDING
+	// one for the user fails with checkin.ErrOpenCheckInExists.
+	Create(ctx context.Context, c *checkin.CheckIn) error
+	// Transition stores an answered or expired check-in only while the stored row is
+	// still PENDING; otherwise checkin.ErrNotPending (another writer won).
+	Transition(ctx context.Context, c *checkin.CheckIn) error
+	// FindByID returns checkin.ErrNotFound when absent.
+	FindByID(ctx context.Context, id string) (*checkin.CheckIn, error)
+	// FindPendingByUser returns nil, nil when the user has none.
+	FindPendingByUser(ctx context.Context, userID string) (*checkin.CheckIn, error)
+	// LatestByKind returns the newest check-in of the kind, or nil, nil.
+	LatestByKind(ctx context.Context, userID string, kind checkin.Kind) (*checkin.CheckIn, error)
 }
 
 // RoadmapRepository persists the Roadmap aggregate tree.
@@ -108,6 +125,11 @@ type RegenerationQueue interface {
 	UsersWithRegenerationDue(ctx context.Context) ([]string, error)
 }
 
+// ActiveUserQueue lists the athletes who have an ACTIVE roadmap.
+type ActiveUserQueue interface {
+	ActiveRoadmapUserIDs(ctx context.Context) ([]string, error)
+}
+
 // RoadmapRotation drafts each user's next 4-week block ahead of time and
 // swaps it in when the active one ends.
 type RoadmapRotation interface {
@@ -128,6 +150,7 @@ type RoadmapLifecycleStore interface {
 	WeekReviewQueue
 	RoadmapRotation
 	RegenerationQueue
+	ActiveUserQueue
 }
 
 // RoadmapRef identifies a roadmap and the athlete it belongs to.
