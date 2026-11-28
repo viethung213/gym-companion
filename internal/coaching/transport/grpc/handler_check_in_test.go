@@ -4,10 +4,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"testing"
 	"time"
 
 	"github.com/viethung213/gym-companion/internal/coaching/application/command"
+	"github.com/viethung213/gym-companion/internal/coaching/application/port"
 	"github.com/viethung213/gym-companion/internal/coaching/application/query"
 	"github.com/viethung213/gym-companion/internal/coaching/domain/checkin"
 	"github.com/viethung213/gym-companion/internal/coaching/domain/roadmap"
@@ -50,6 +52,34 @@ func (f *fakeCheckIns) LatestByKind(context.Context, string, checkin.Kind) (*che
 	return nil, nil
 }
 
+func (f *fakeCheckIns) LatestBySlot(context.Context, string, string) (*checkin.CheckIn, error) {
+	return nil, nil
+}
+
+func (f *fakeCheckIns) DeclineSlot(context.Context, string, string, time.Time) error { return nil }
+
+func (f *fakeCheckIns) DeclinedSlots(context.Context, string) (map[string]bool, error) {
+	return map[string]bool{}, nil
+}
+
+// twoSlotProfile holds Wednesday and Friday at 17:30.
+type twoSlotProfile struct{}
+
+func (twoSlotProfile) GetProfile(_ context.Context, userID string) (port.Profile, error) {
+	return port.Profile{UserID: userID, AvailableSlots: []port.Slot{
+		{DayOfWeek: time.Wednesday, StartTime: "17:30", EndTime: "19:00"},
+		{DayOfWeek: time.Friday, StartTime: "17:30", EndTime: "18:30"},
+	}}, nil
+}
+
+// slotCalls records profile slot writes.
+type slotCalls struct{ calls []string }
+
+func (s *slotCalls) ReplaceSlot(_ context.Context, _, from, to string) error {
+	s.calls = append(s.calls, from+">"+to)
+	return nil
+}
+
 type noRoadmapRepo struct{ testRepo }
 
 func (*noRoadmapRepo) FindActiveByUser(context.Context, string) (*roadmap.Roadmap, error) {
@@ -58,10 +88,26 @@ func (*noRoadmapRepo) FindActiveByUser(context.Context, string) (*roadmap.Roadma
 
 func newCheckInServer(t *testing.T, repo *fakeCheckIns) *Server {
 	t.Helper()
+	return newCheckInServerWithSlots(t, repo, &slotCalls{})
+}
+
+func newCheckInServerWithSlots(t *testing.T, repo *fakeCheckIns, slots *slotCalls) *Server {
+	t.Helper()
 	clock := &testClock{now: checkInNow()}
-	get := query.NewGetActiveCheckInHandler(repo, &noRoadmapRepo{}, clock)
-	respond := command.NewRespondToCheckInHandler(&testTx{}, &noRoadmapRepo{}, repo, &testCatalog{}, nil, clock)
+	get := query.NewGetActiveCheckInHandler(repo, &noRoadmapRepo{}, twoSlotProfile{}, clock)
+	respond := command.NewRespondToCheckInHandler(&testTx{}, &noRoadmapRepo{}, repo, &testCatalog{},
+		twoSlotProfile{}, slots, nil, clock)
 	return NewServer(nil, nil, nil, nil).WithCheckIns(get, respond)
+}
+
+func newStuckCheckIn(t *testing.T) *checkin.CheckIn {
+	t.Helper()
+	c, err := checkin.NewStuckSlot("ci-2", "user-1", "wed:17:30-19:00",
+		[]time.Time{time.Date(2026, 3, 11, 0, 0, 0, 0, time.UTC)}, checkInNow())
+	if err != nil {
+		t.Fatal(err)
+	}
+	return c
 }
 
 func newPendingCheckIn(t *testing.T) *checkin.CheckIn {
@@ -176,6 +222,7 @@ func TestRespondToCheckIn_MapsErrors(t *testing.T) {
 		{checkin.ErrNotFound, codes.NotFound},
 		{checkin.ErrNotPending, codes.FailedPrecondition},
 		{checkin.ErrInvalidChoice, codes.InvalidArgument},
+		{checkin.ErrSlotGone, codes.FailedPrecondition},
 		{roadmap.ErrRoadmapNotFound, codes.NotFound},
 		{roadmap.ErrRoadmapChanged, codes.Aborted},
 		{errors.New("boom"), codes.Internal},
@@ -185,5 +232,82 @@ func TestRespondToCheckIn_MapsErrors(t *testing.T) {
 		if got := status.Code(mapDomainErr(wrapped)); got != tc.want {
 			t.Errorf("%v: want %v, got %v", tc.err, tc.want, got)
 		}
+	}
+}
+
+func TestGetActiveCheckIn_StuckSlot(t *testing.T) {
+	c := newStuckCheckIn(t)
+	server := newCheckInServer(t, &fakeCheckIns{byID: map[string]*checkin.CheckIn{"ci-2": c}, pending: c})
+	ctx := middleware.WithActor(context.Background(), "user-1", "User")
+
+	resp, err := server.GetActiveCheckIn(ctx, &pbmsg.GetActiveCheckInRequest{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := resp.GetCheckIn()
+	if got.GetKind() != pbmsg.CheckInKind_CHECK_IN_KIND_STUCK_SLOT || got.GetSlot() != "wed:17:30-19:00" || !got.GetCanRemove() {
+		t.Fatalf("unexpected check-in: %v", got)
+	}
+	want := []int32{1, 2, 4, 6, 0} // Mon, Tue, Thu, Sat, Sun
+	if !slices.Equal(got.GetMoveOptions(), want) {
+		t.Errorf("move options %v, want %v", got.GetMoveOptions(), want)
+	}
+}
+
+func TestRespondToCheckIn_MoveSlot(t *testing.T) {
+	c := newStuckCheckIn(t)
+	repo := &fakeCheckIns{byID: map[string]*checkin.CheckIn{"ci-2": c}, pending: c}
+	slots := &slotCalls{}
+	server := newCheckInServerWithSlots(t, repo, slots)
+	ctx := middleware.WithActor(context.Background(), "user-1", "User")
+
+	thu := int32(time.Thursday)
+	_, err := server.RespondToCheckIn(ctx, &pbmsg.RespondToCheckInRequest{
+		CheckInId: "ci-2", Choice: pbmsg.CheckInChoice_CHECK_IN_CHOICE_MOVE_SLOT, MoveTo: &thu,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(slots.calls) != 1 || slots.calls[0] != "wed:17:30-19:00>thu:17:30-19:00" {
+		t.Errorf("calls %v", slots.calls)
+	}
+	if info := repo.byID["ci-2"].Info(); info.Status != checkin.StatusAccepted || *info.MoveTo != time.Thursday {
+		t.Errorf("stored %+v", info)
+	}
+}
+
+func TestRespondToCheckIn_RemoveSlot(t *testing.T) {
+	c := newStuckCheckIn(t)
+	repo := &fakeCheckIns{byID: map[string]*checkin.CheckIn{"ci-2": c}, pending: c}
+	slots := &slotCalls{}
+	server := newCheckInServerWithSlots(t, repo, slots)
+	ctx := middleware.WithActor(context.Background(), "user-1", "User")
+
+	_, err := server.RespondToCheckIn(ctx, &pbmsg.RespondToCheckInRequest{
+		CheckInId: "ci-2", Choice: pbmsg.CheckInChoice_CHECK_IN_CHOICE_REMOVE_SLOT,
+	})
+	if err != nil || len(slots.calls) != 1 || slots.calls[0] != "wed:17:30-19:00>" {
+		t.Errorf("err %v calls %v", err, slots.calls)
+	}
+}
+
+func TestRespondToCheckIn_MoveToOutOfRange(t *testing.T) {
+	c := newStuckCheckIn(t)
+	server := newCheckInServer(t, &fakeCheckIns{byID: map[string]*checkin.CheckIn{"ci-2": c}, pending: c})
+	ctx := middleware.WithActor(context.Background(), "user-1", "User")
+
+	for _, day := range []int32{-1, 7} {
+		_, err := server.RespondToCheckIn(ctx, &pbmsg.RespondToCheckInRequest{
+			CheckInId: "ci-2", Choice: pbmsg.CheckInChoice_CHECK_IN_CHOICE_MOVE_SLOT, MoveTo: &day,
+		})
+		if status.Code(err) != codes.InvalidArgument {
+			t.Errorf("move_to %d: want InvalidArgument, got %v", day, err)
+		}
+	}
+	_, err := server.RespondToCheckIn(ctx, &pbmsg.RespondToCheckInRequest{
+		CheckInId: "ci-2", Choice: pbmsg.CheckInChoice_CHECK_IN_CHOICE_MOVE_SLOT,
+	})
+	if status.Code(err) != codes.InvalidArgument {
+		t.Errorf("missing move_to: want InvalidArgument, got %v", err)
 	}
 }

@@ -55,7 +55,7 @@ func TestCheckInRepository_CreateAndFind(t *testing.T) {
 	assert.Nil(t, info.RespondedAt)
 
 	responded := checkin.Rehydrate(&want)
-	require.NoError(t, responded.Respond(checkin.ChoiceEaseNext7Days, now))
+	require.NoError(t, responded.Respond(checkin.ChoiceEaseNext7Days, nil, now))
 	require.NoError(t, repo.Transition(ctx, responded))
 	got, err = repo.FindByID(ctx, want.ID)
 	require.NoError(t, err)
@@ -90,7 +90,7 @@ func TestCheckInRepository_PendingAfterDeclinedAllowed(t *testing.T) {
 
 	first := newCheckIn(t, db, userID, now)
 	require.NoError(t, repo.Create(ctx, first))
-	require.NoError(t, first.Respond(checkin.ChoiceKeep, now))
+	require.NoError(t, first.Respond(checkin.ChoiceKeep, nil, now))
 	require.NoError(t, repo.Transition(ctx, first))
 
 	second := newCheckIn(t, db, userID, now.Add(time.Hour))
@@ -150,8 +150,8 @@ func TestCheckInRepository_TransitionOnlyFromPending(t *testing.T) {
 	// Two writers loaded the same PENDING row; the second one loses.
 	accept := checkin.Rehydrate(&stored)
 	decline := checkin.Rehydrate(&stored)
-	require.NoError(t, accept.Respond(checkin.ChoiceEaseNext7Days, now))
-	require.NoError(t, decline.Respond(checkin.ChoiceKeep, now))
+	require.NoError(t, accept.Respond(checkin.ChoiceEaseNext7Days, nil, now))
+	require.NoError(t, decline.Respond(checkin.ChoiceKeep, nil, now))
 	require.NoError(t, repo.Transition(ctx, accept))
 	assert.ErrorIs(t, repo.Transition(ctx, decline), checkin.ErrNotPending)
 
@@ -164,4 +164,108 @@ func TestCheckInRepository_TransitionOnlyFromPending(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, checkin.StatusAccepted, got.Info().Status)
 	assert.Equal(t, checkin.ChoiceEaseNext7Days, got.Info().Choice)
+}
+
+func newStuckSlot(t *testing.T, db *gorm.DB, userID, slot string, createdAt time.Time) *checkin.CheckIn {
+	t.Helper()
+	evidence := []time.Time{time.Date(2026, 11, 11, 0, 0, 0, 0, time.UTC)}
+	c, err := checkin.NewStuckSlot(uuid.NewString(), userID, slot, evidence, createdAt)
+	require.NoError(t, err)
+	t.Cleanup(func() { db.Exec("DELETE FROM coaching.check_ins WHERE user_id = ?", userID) })
+	return c
+}
+
+func TestCheckInRepository_SlotAndMoveToRoundTrip(t *testing.T) {
+	db := getCoachingTestDB(t)
+	repo := persistence.NewCheckInRepository(db)
+	ctx := context.Background()
+	userID := uuid.NewString()
+	now := time.Date(2026, 11, 25, 3, 0, 0, 0, time.UTC)
+
+	c := newStuckSlot(t, db, userID, "wed:17:30-19:00", now)
+	require.NoError(t, repo.Create(ctx, c))
+	got, err := repo.FindByID(ctx, c.Info().ID)
+	require.NoError(t, err)
+	assert.Equal(t, checkin.KindStuckSlot, got.Info().Kind)
+	assert.Equal(t, "wed:17:30-19:00", got.Info().Slot)
+	assert.Nil(t, got.Info().MoveTo)
+
+	fri := time.Friday
+	require.NoError(t, got.Respond(checkin.ChoiceMoveSlot, &fri, now))
+	require.NoError(t, repo.Transition(ctx, got))
+	got, err = repo.FindByID(ctx, c.Info().ID)
+	require.NoError(t, err)
+	assert.Equal(t, checkin.ChoiceMoveSlot, got.Info().Choice)
+	require.NotNil(t, got.Info().MoveTo)
+	assert.Equal(t, time.Friday, *got.Info().MoveTo)
+
+	// Sunday is weekday 0: it must survive as a value, not read back as unset.
+	other := newStuckSlot(t, db, uuid.NewString(), "mon:06:00-07:00", now)
+	sun := time.Sunday
+	require.NoError(t, repo.Create(ctx, other))
+	require.NoError(t, other.Respond(checkin.ChoiceMoveSlot, &sun, now))
+	require.NoError(t, repo.Transition(ctx, other))
+	got, err = repo.FindByID(ctx, other.Info().ID)
+	require.NoError(t, err)
+	require.NotNil(t, got.Info().MoveTo)
+	assert.Equal(t, time.Sunday, *got.Info().MoveTo)
+}
+
+func TestCheckInRepository_LatestBySlot(t *testing.T) {
+	db := getCoachingTestDB(t)
+	repo := persistence.NewCheckInRepository(db)
+	ctx := context.Background()
+	userID := uuid.NewString()
+	now := time.Date(2026, 11, 25, 3, 0, 0, 0, time.UTC)
+
+	older := newStuckSlot(t, db, userID, "wed:17:30-19:00", now.Add(-48*time.Hour))
+	oi := older.Info()
+	oi.Status = checkin.StatusWithdrawn
+	require.NoError(t, repo.Create(ctx, checkin.Rehydrate(&oi)))
+	otherSlot := newStuckSlot(t, db, userID, "mon:06:00-07:00", now.Add(-24*time.Hour))
+	osi := otherSlot.Info()
+	osi.Status = checkin.StatusDeclined
+	require.NoError(t, repo.Create(ctx, checkin.Rehydrate(&osi)))
+	newer := newStuckSlot(t, db, userID, "wed:17:30-19:00", now)
+	require.NoError(t, repo.Create(ctx, newer))
+
+	got, err := repo.LatestBySlot(ctx, userID, "wed:17:30")
+	require.NoError(t, err)
+	require.NotNil(t, got)
+	assert.Equal(t, newer.Info().ID, got.Info().ID)
+
+	startOnly := newStuckSlot(t, db, userID, "mon:06:00", now.Add(time.Hour))
+	si := startOnly.Info()
+	si.Status = checkin.StatusWithdrawn
+	require.NoError(t, repo.Create(ctx, checkin.Rehydrate(&si)))
+	got, err = repo.LatestBySlot(ctx, userID, "mon:06:00")
+	require.NoError(t, err)
+	require.NotNil(t, got)
+	assert.Equal(t, startOnly.Info().ID, got.Info().ID)
+
+	none, err := repo.LatestBySlot(ctx, userID, "fri:06:00")
+	require.NoError(t, err)
+	assert.Nil(t, none)
+}
+
+func TestCheckInRepository_DeclineSlotIdempotent(t *testing.T) {
+	db := getCoachingTestDB(t)
+	repo := persistence.NewCheckInRepository(db)
+	ctx := context.Background()
+	userID := uuid.NewString()
+	t.Cleanup(func() { db.Exec("DELETE FROM coaching.declined_check_in_slots WHERE user_id = ?", userID) })
+	now := time.Date(2026, 11, 25, 3, 0, 0, 0, time.UTC)
+
+	empty, err := repo.DeclinedSlots(ctx, userID)
+	require.NoError(t, err)
+	assert.Empty(t, empty)
+
+	require.NoError(t, repo.DeclineSlot(ctx, userID, "wed:17:30-19:00", now))
+	require.NoError(t, repo.DeclineSlot(ctx, userID, "wed:17:30-19:00", now.Add(time.Hour)))
+	require.NoError(t, repo.DeclineSlot(ctx, userID, "mon:06:00-07:00", now))
+	require.NoError(t, repo.DeclineSlot(ctx, uuid.NewString(), "fri:06:00-07:00", now))
+
+	got, err := repo.DeclinedSlots(ctx, userID)
+	require.NoError(t, err)
+	assert.Equal(t, map[string]bool{"wed:17:30-19:00": true, "mon:06:00-07:00": true}, got)
 }

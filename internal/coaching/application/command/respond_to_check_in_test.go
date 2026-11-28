@@ -68,7 +68,7 @@ func newRespEnv(t *testing.T, rms ...*roadmap.Roadmap) *respEnv {
 	}
 	stored.byID["ci-1"] = c
 	e := &respEnv{repo: repo, stored: stored, outbox: &captureOutbox{}}
-	e.h = NewRespondToCheckInHandler(fakeTx{}, repo, stored, stepCatalog{}, e.outbox, &fakeClock{t: ciNow()})
+	e.h = NewRespondToCheckInHandler(fakeTx{}, repo, stored, stepCatalog{}, slotProfiles{}, &recordingSlots{}, e.outbox, &fakeClock{t: ciNow()})
 	return e
 }
 
@@ -146,7 +146,7 @@ func TestRespond_EaseCutsWeightByLoadStep(t *testing.T) {
 
 func TestRespond_CatalogOutage_FailsClosed(t *testing.T) {
 	e := newRespEnv(t, weighted(t))
-	e.h = NewRespondToCheckInHandler(fakeTx{}, e.repo, e.stored, stepCatalog{fail: true}, e.outbox, &fakeClock{t: ciNow()})
+	e.h = NewRespondToCheckInHandler(fakeTx{}, e.repo, e.stored, stepCatalog{fail: true}, slotProfiles{}, &recordingSlots{}, e.outbox, &fakeClock{t: ciNow()})
 
 	if _, err := e.respond(ciUser, checkin.ChoiceEaseNext7Days); err == nil {
 		t.Fatal("want the catalog error")
@@ -162,7 +162,7 @@ func TestRespond_CatalogOutage_FailsClosed(t *testing.T) {
 
 func TestRespond_ExerciseNotInCatalog_KeepsWeight(t *testing.T) {
 	e := newRespEnv(t, weighted(t))
-	e.h = NewRespondToCheckInHandler(fakeTx{}, e.repo, e.stored, stepCatalog{notFound: true}, e.outbox, &fakeClock{t: ciNow()})
+	e.h = NewRespondToCheckInHandler(fakeTx{}, e.repo, e.stored, stepCatalog{notFound: true}, slotProfiles{}, &recordingSlots{}, e.outbox, &fakeClock{t: ciNow()})
 
 	if _, err := e.respond(ciUser, checkin.ChoiceEaseNext7Days); err != nil {
 		t.Fatal(err)
@@ -223,7 +223,7 @@ func (r *recordingTx) WithTransaction(ctx context.Context, fn func(context.Conte
 func TestRespond_LostRace_RollsBackTheEase(t *testing.T) {
 	e := newRespEnv(t, activeWithUpcoming(t))
 	tx := &recordingTx{}
-	e.h = NewRespondToCheckInHandler(tx, e.repo, racedCheckIns{e.stored}, stepCatalog{}, e.outbox, &fakeClock{t: ciNow()})
+	e.h = NewRespondToCheckInHandler(tx, e.repo, racedCheckIns{e.stored}, stepCatalog{}, slotProfiles{}, &recordingSlots{}, e.outbox, &fakeClock{t: ciNow()})
 
 	if _, err := e.respond(ciUser, checkin.ChoiceEaseNext7Days); !errors.Is(err, checkin.ErrNotPending) {
 		t.Errorf("err = %v, want ErrNotPending", err)
@@ -273,7 +273,7 @@ func TestRespond_Twice(t *testing.T) {
 
 func TestRespond_WeeksLater_StillAnswerable(t *testing.T) {
 	e := newRespEnv(t, activeWithUpcoming(t))
-	e.h = NewRespondToCheckInHandler(fakeTx{}, e.repo, e.stored, stepCatalog{}, e.outbox, &fakeClock{t: ciDay(30)})
+	e.h = NewRespondToCheckInHandler(fakeTx{}, e.repo, e.stored, stepCatalog{}, slotProfiles{}, &recordingSlots{}, e.outbox, &fakeClock{t: ciDay(30)})
 
 	if _, err := e.respond(ciUser, checkin.ChoiceKeep); err != nil {
 		t.Errorf("err = %v, want a late answer accepted", err)

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 	"time"
 
 	"github.com/viethung213/gym-companion/internal/coaching/application/port"
@@ -20,6 +21,7 @@ type RespondToCheckInCommand struct {
 	UserID    string
 	CheckInID string
 	Choice    checkin.Choice
+	MoveTo    *time.Weekday // MOVE_SLOT only
 }
 
 // RespondToCheckInResult is the answered check-in and the sessions it eased.
@@ -28,42 +30,59 @@ type RespondToCheckInResult struct {
 	EasedSessionIDs []string
 }
 
-// RespondToCheckInHandler accepts (ease the next 7 days) or declines a check-in.
+// RespondToCheckInHandler answers a check-in: B1 eases the next 7 days, B2 moves or
+// removes the profile slot, and KEEP declines.
 type RespondToCheckInHandler struct {
 	tx       port.TransactionManager
 	roadmaps port.RoadmapRepository
 	checkIns port.CheckInRepository
 	catalog  port.ExerciseCatalogReader
+	profiles port.UserProfileReader
+	slots    port.WorkoutSlotWriter
 	outbox   port.OutboxWriter
 	clock    port.Clock
 }
 
 // NewRespondToCheckInHandler wires the handler.
 func NewRespondToCheckInHandler(tx port.TransactionManager, roadmaps port.RoadmapRepository,
-	checkIns port.CheckInRepository, catalog port.ExerciseCatalogReader, outbox port.OutboxWriter, clock port.Clock,
+	checkIns port.CheckInRepository, catalog port.ExerciseCatalogReader, profiles port.UserProfileReader,
+	slots port.WorkoutSlotWriter, outbox port.OutboxWriter, clock port.Clock,
 ) *RespondToCheckInHandler {
-	return &RespondToCheckInHandler{tx: tx, roadmaps: roadmaps, checkIns: checkIns, catalog: catalog, outbox: outbox, clock: clock}
+	return &RespondToCheckInHandler{
+		tx: tx, roadmaps: roadmaps, checkIns: checkIns, catalog: catalog,
+		profiles: profiles, slots: slots, outbox: outbox, clock: clock,
+	}
 }
 
-// Handle answers the check-in; an accept eases the roadmap in the same transaction.
+// Handle answers the check-in. A B1 accept eases the roadmap in the same transaction; a
+// B2 accept changes the profile first and is recorded only once that succeeded.
 func (h *RespondToCheckInHandler) Handle(ctx context.Context, cmd RespondToCheckInCommand) (*RespondToCheckInResult, error) {
+	if cmd.Choice == checkin.ChoiceMoveSlot || cmd.Choice == checkin.ChoiceRemoveSlot {
+		c, err := h.changeSlot(ctx, cmd)
+		if err != nil {
+			return nil, fmt.Errorf("respond to check-in: %w", err)
+		}
+		return &RespondToCheckInResult{CheckIn: c}, nil
+	}
+
 	now := h.clock.Now()
 	res := &RespondToCheckInResult{}
-
 	err := h.tx.WithTransaction(ctx, func(txCtx context.Context) error {
-		c, err := h.checkIns.FindByID(txCtx, cmd.CheckInID)
+		c, err := h.load(txCtx, cmd)
 		if err != nil {
 			return err
 		}
-		if c.Info().UserID != cmd.UserID {
-			return checkin.ErrNotFound
-		}
-		err = c.Respond(cmd.Choice, now)
+		err = c.Respond(cmd.Choice, cmd.MoveTo, now)
 		if err != nil {
 			return err
 		}
 		if cmd.Choice == checkin.ChoiceEaseNext7Days {
 			if res.EasedSessionIDs, err = h.ease(txCtx, cmd.UserID, now); err != nil {
+				return err
+			}
+		}
+		if info := c.Info(); info.Kind == checkin.KindStuckSlot && info.Status == checkin.StatusDeclined {
+			if err := h.checkIns.DeclineSlot(txCtx, cmd.UserID, checkin.SlotKeyOf(info.Slot), now); err != nil {
 				return err
 			}
 		}
@@ -78,6 +97,101 @@ func (h *RespondToCheckInHandler) Handle(ctx context.Context, cmd RespondToCheck
 		return nil, fmt.Errorf("respond to check-in: %w", err)
 	}
 	return res, nil
+}
+
+func (h *RespondToCheckInHandler) load(ctx context.Context, cmd RespondToCheckInCommand) (*checkin.CheckIn, error) {
+	c, err := h.checkIns.FindByID(ctx, cmd.CheckInID)
+	if err != nil {
+		return nil, err
+	}
+	if c.Info().UserID != cmd.UserID {
+		return nil, checkin.ErrNotFound
+	}
+	return c, nil
+}
+
+// changeSlot validates a B2 move or remove against the current profile, writes it to the
+// profile, then marks the check-in ACCEPTED. A slot the profile no longer has withdraws it.
+func (h *RespondToCheckInHandler) changeSlot(ctx context.Context, cmd RespondToCheckInCommand) (*checkin.CheckIn, error) {
+	now := h.clock.Now()
+	c, err := h.load(ctx, cmd)
+	if err != nil {
+		return nil, err
+	}
+	stored := c.Info()
+	if respondErr := c.Respond(cmd.Choice, cmd.MoveTo, now); respondErr != nil {
+		return nil, respondErr
+	}
+
+	slots, err := h.profileSlots(ctx, cmd.UserID)
+	if err != nil {
+		return nil, err
+	}
+	from, ok := checkin.FindSlot(slots, stored.Slot)
+	if !ok {
+		return h.settle(ctx, c, &stored, slots)
+	}
+	to := ""
+	switch cmd.Choice {
+	case checkin.ChoiceRemoveSlot:
+		if !checkin.CanRemove(slots) {
+			return nil, fmt.Errorf("%w: the last slot cannot be removed", checkin.ErrInvalidChoice)
+		}
+	case checkin.ChoiceMoveSlot:
+		if !slices.Contains(checkin.MoveOptions(from, slots), *cmd.MoveTo) {
+			return nil, fmt.Errorf("%w: %s already has a slot at %s", checkin.ErrInvalidChoice, *cmd.MoveTo, from.Start)
+		}
+		to = checkin.CanonicalSlot(checkin.SlotDef{Day: *cmd.MoveTo, Start: from.Start, End: from.End})
+	}
+
+	err = h.slots.ReplaceSlot(ctx, cmd.UserID, checkin.CanonicalSlot(from), to)
+	if errors.Is(err, port.ErrSlotNotReplaceable) {
+		if slots, err = h.profileSlots(ctx, cmd.UserID); err != nil {
+			return nil, err
+		}
+		return h.settle(ctx, c, &stored, slots)
+	}
+	if err != nil {
+		return nil, fmt.Errorf("replace profile slot: %w", err)
+	}
+	if err := h.checkIns.Transition(ctx, c); err != nil {
+		return nil, err
+	}
+	return c, nil
+}
+
+func (h *RespondToCheckInHandler) profileSlots(ctx context.Context, userID string) ([]checkin.SlotDef, error) {
+	profile, err := h.profiles.GetProfile(ctx, userID)
+	if err != nil {
+		return nil, fmt.Errorf("read profile slots: %w", err)
+	}
+	return profile.CheckInSlots(), nil
+}
+
+// settle accepts the answered c when the profile already shows its change (an earlier
+// attempt wrote it); otherwise the slot is gone and the stored check-in is withdrawn.
+func (h *RespondToCheckInHandler) settle(ctx context.Context, c *checkin.CheckIn, stored *checkin.Info,
+	slots []checkin.SlotDef,
+) (*checkin.CheckIn, error) {
+	if !checkin.ChangeApplied(slots, stored.Slot, c.Info().MoveTo) {
+		return nil, h.withdraw(ctx, stored)
+	}
+	if err := h.checkIns.Transition(ctx, c); err != nil {
+		return nil, err
+	}
+	return c, nil
+}
+
+// withdraw closes the stored check-in because its slot is gone, and reports ErrSlotGone.
+func (h *RespondToCheckInHandler) withdraw(ctx context.Context, stored *checkin.Info) error {
+	c := checkin.Rehydrate(stored)
+	if err := c.Withdraw(); err != nil {
+		return err
+	}
+	if err := h.checkIns.Transition(ctx, c); err != nil {
+		return err
+	}
+	return fmt.Errorf("%w: %s", checkin.ErrSlotGone, stored.Slot)
 }
 
 // ease lightens the upcoming sessions, saves the roadmap and enqueues the adjustment.

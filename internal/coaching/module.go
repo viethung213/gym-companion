@@ -45,6 +45,7 @@ type ModuleDeps struct {
 	GatewayURL     string
 	InternalSecret string
 	ProfileReader  port.UserProfileReader
+	SlotWriter     port.WorkoutSlotWriter
 	SessionReader  port.WorkoutSessionReader
 	CatalogReader  port.ExerciseCatalogReader
 	RoadmapRepo    port.RoadmapRepository
@@ -77,7 +78,12 @@ func Initialize(ctx context.Context, deps *ModuleDeps) (*coachingGrpc.Server, po
 	if deps.ProfileReader == nil {
 		deps.ProfileReader = adapters.NewConnectUserProfileReader(deps.GatewayURL, deps.InternalSecret, nil)
 	}
-	// Every flow sees the same assumptions for fields a profile leaves empty.
+	if deps.SlotWriter == nil {
+		deps.SlotWriter = adapters.NewConnectWorkoutSlotWriter(deps.GatewayURL, deps.InternalSecret, nil)
+	}
+	// Check-ins ask about the slots the athlete chose, never the default ones.
+	storedProfiles := deps.ProfileReader
+	// Every other flow sees the same assumptions for fields a profile leaves empty.
 	deps.ProfileReader = athlete.WithProfileDefaults(deps.ProfileReader)
 
 	if deps.SessionReader == nil {
@@ -224,14 +230,15 @@ func Initialize(ctx context.Context, deps *ModuleDeps) (*coachingGrpc.Server, po
 	var respondCheckInHandler *command.RespondToCheckInHandler
 	var getCheckInHandler *query.GetActiveCheckInHandler
 	if deps.RoadmapRepo != nil && deps.CheckInRepo != nil && txMgr != nil {
-		getCheckInHandler = query.NewGetActiveCheckInHandler(deps.CheckInRepo, deps.RoadmapRepo, clock)
+		getCheckInHandler = query.NewGetActiveCheckInHandler(deps.CheckInRepo, deps.RoadmapRepo, storedProfiles, clock)
 		if deps.OutboxWriter != nil {
 			detectCheckInsHandler = command.NewDetectCheckInsHandler(
-				txMgr, deps.RoadmapRepo, deps.CheckInRepo, deps.OutboxWriter, clock, deps.IDGenerator,
+				txMgr, deps.RoadmapRepo, deps.CheckInRepo, storedProfiles, deps.OutboxWriter, clock, deps.IDGenerator,
 			)
 			if deps.CatalogReader != nil {
 				respondCheckInHandler = command.NewRespondToCheckInHandler(
-					txMgr, deps.RoadmapRepo, deps.CheckInRepo, deps.CatalogReader, deps.OutboxWriter, clock,
+					txMgr, deps.RoadmapRepo, deps.CheckInRepo, deps.CatalogReader, storedProfiles, deps.SlotWriter,
+					deps.OutboxWriter, clock,
 				)
 			}
 		}

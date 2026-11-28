@@ -119,9 +119,19 @@ type checkInRecord struct {
 	Kind        string     `gorm:"column:kind;not null"`
 	Status      string     `gorm:"column:status;not null"`
 	Evidence    []byte     `gorm:"column:evidence;type:jsonb;not null"`
+	Slot        string     `gorm:"column:slot;not null"`
 	Choice      string     `gorm:"column:choice;not null"`
+	MoveTo      *int16     `gorm:"column:move_to"`
 	CreatedAt   time.Time  `gorm:"column:created_at;not null"`
 	RespondedAt *time.Time `gorm:"column:responded_at"`
 }
 
 func (checkInRecord) TableName() string { return "coaching.check_ins" }
+
+type declinedSlotRecord struct {
+	UserID     string    `gorm:"column:user_id;primaryKey"`
+	Slot       string    `gorm:"column:slot;primaryKey"` // checkin.SlotKey, "wed:17:30"
+	DeclinedAt time.Time `gorm:"column:declined_at;not null"`
+}
+
+func (declinedSlotRecord) TableName() string { return "coaching.declined_check_in_slots" }

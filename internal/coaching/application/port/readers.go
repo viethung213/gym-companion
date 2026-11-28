@@ -5,6 +5,7 @@ import (
 	"errors"
 	"time"
 
+	"github.com/viethung213/gym-companion/internal/coaching/domain/checkin"
 	"github.com/viethung213/gym-companion/internal/coaching/domain/service"
 	"github.com/viethung213/gym-companion/internal/coaching/domain/taxonomy"
 )
@@ -68,6 +69,30 @@ func (p *Profile) Athlete() service.Athlete {
 		}
 	}
 	return athlete
+}
+
+// CheckInSlots returns the weekly slots as check-in slots.
+func (p *Profile) CheckInSlots() []checkin.SlotDef {
+	out := make([]checkin.SlotDef, len(p.AvailableSlots))
+	for i, s := range p.AvailableSlots {
+		out[i] = checkin.SlotDef{Day: s.DayOfWeek, Start: s.StartTime, End: s.EndTime}
+	}
+	return out
+}
+
+// HasSlotFor reports whether a session on the calendar day date (stored as
+// midnight UTC of the athlete's local day) at slotTime ("17:30-19:00") sits on
+// one of the weekly slots. A profile without slots matches everything.
+func (p *Profile) HasSlotFor(date time.Time, slotTime string) bool {
+	if len(p.AvailableSlots) == 0 {
+		return true
+	}
+	for _, s := range p.CheckInSlots() {
+		if s.Holds(date, slotTime) {
+			return true
+		}
+	}
+	return false
 }
 
 // Zone returns the athlete's time zone, UTC when unknown.

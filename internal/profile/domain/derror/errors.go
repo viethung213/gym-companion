@@ -14,4 +14,12 @@ var (
 	ErrInvalidTaxonomy     = errors.New("invalid taxonomy value")
 	ErrInvalidTimezone     = errors.New("invalid IANA time zone")
 	ErrTooManyWorkoutSlots = errors.New("too many weekly workout slots")
+	// ErrWorkoutSlotNotFound: the slot to replace is not among the weekly slots.
+	ErrWorkoutSlotNotFound = errors.New("workout slot not found")
+	// ErrLastWorkoutSlot: the only weekly slot cannot be removed.
+	ErrLastWorkoutSlot = errors.New("cannot remove the last workout slot")
+	// ErrDuplicateWorkoutSlot: the new slot is already among the weekly slots.
+	ErrDuplicateWorkoutSlot = errors.New("workout slot already selected")
+	// ErrInvalidWorkoutSlot: the slot is not a day and an HH:MM start, e.g. "wed:17:30-19:00".
+	ErrInvalidWorkoutSlot = errors.New("invalid workout slot")
 )

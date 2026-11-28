@@ -52,6 +52,12 @@ type CheckInRepository interface {
 	FindPendingByUser(ctx context.Context, userID string) (*checkin.CheckIn, error)
 	// LatestByKind returns the newest check-in of the kind, or nil, nil.
 	LatestByKind(ctx context.Context, userID string, kind checkin.Kind) (*checkin.CheckIn, error)
+	// LatestBySlot returns the newest B2 check-in whose slot has the checkin.SlotKey key.
+	LatestBySlot(ctx context.Context, userID, key string) (*checkin.CheckIn, error)
+	// DeclineSlot records that B2 never asks about the slot key again; repeating it is a no-op.
+	DeclineSlot(ctx context.Context, userID, key string, at time.Time) error
+	// DeclinedSlots returns the user's declined slot keys as a set.
+	DeclinedSlots(ctx context.Context, userID string) (map[string]bool, error)
 }
 
 // RoadmapRepository persists the Roadmap aggregate tree.

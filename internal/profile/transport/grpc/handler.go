@@ -33,6 +33,7 @@ type GRPCHandler struct {
 	getProfileHandler            *query.GetProfileHandler
 	getBodyMetricsHistoryHandler *query.GetBodyMetricsHistoryHandler
 	getInjuryHistoryHandler      *query.GetInjuryHistoryHandler
+	replaceWorkoutSlotHandler    *command.ReplaceWorkoutSlotHandler
 }
 
 func NewGRPCHandler(
@@ -45,6 +46,7 @@ func NewGRPCHandler(
 	getProfileHandler *query.GetProfileHandler,
 	getBodyMetricsHistoryHandler *query.GetBodyMetricsHistoryHandler,
 	getInjuryHistoryHandler *query.GetInjuryHistoryHandler,
+	replaceWorkoutSlotHandler *command.ReplaceWorkoutSlotHandler,
 ) *GRPCHandler {
 	return &GRPCHandler{
 		saveHealthProfileHandler:     saveHealthProfileHandler,
@@ -56,6 +58,7 @@ func NewGRPCHandler(
 		getProfileHandler:            getProfileHandler,
 		getBodyMetricsHistoryHandler: getBodyMetricsHistoryHandler,
 		getInjuryHistoryHandler:      getInjuryHistoryHandler,
+		replaceWorkoutSlotHandler:    replaceWorkoutSlotHandler,
 	}
 }
 
@@ -243,6 +246,37 @@ func (h *GRPCHandler) UpdateProfile(ctx context.Context, req *profilev1message.U
 		Success: true,
 		Message: "Profile updated successfully",
 	}, nil
+}
+
+// ReplaceWorkoutSlot swaps or removes one weekly slot of the caller, or of any user for an admin.
+func (h *GRPCHandler) ReplaceWorkoutSlot(
+	ctx context.Context,
+	req *profilev1message.ReplaceWorkoutSlotRequest,
+) (*profilev1message.ReplaceWorkoutSlotResponse, error) {
+	targetUserID, err := resolveUserID(ctx, req.GetUserId())
+	if err != nil {
+		return nil, err
+	}
+
+	err = h.replaceWorkoutSlotHandler.Handle(ctx, command.ReplaceWorkoutSlotCommand{
+		UserID:   targetUserID,
+		FromSlot: req.GetFromSlot(),
+		ToSlot:   req.GetToSlot(),
+	})
+	switch {
+	case err == nil:
+		return &profilev1message.ReplaceWorkoutSlotResponse{}, nil
+	case errors.Is(err, derror.ErrProfileNotFound):
+		return nil, status.Error(codes.NotFound, "user profile not found")
+	case errors.Is(err, derror.ErrWorkoutSlotNotFound),
+		errors.Is(err, derror.ErrLastWorkoutSlot),
+		errors.Is(err, derror.ErrDuplicateWorkoutSlot):
+		return nil, status.Error(codes.FailedPrecondition, err.Error())
+	case errors.Is(err, derror.ErrInvalidWorkoutSlot), errors.Is(err, derror.ErrTooManyWorkoutSlots):
+		return nil, status.Error(codes.InvalidArgument, err.Error())
+	default:
+		return nil, status.Errorf(codes.Internal, "replace workout slot failed: %v", err)
+	}
 }
 
 func (h *GRPCHandler) UpdateIdentity(
@@ -564,6 +598,13 @@ func (c *ConnectProfileHandler) UpdateProfile(
 		return nil, err
 	}
 	return res, nil
+}
+
+func (c *ConnectProfileHandler) ReplaceWorkoutSlot(
+	ctx context.Context,
+	req *profilev1message.ReplaceWorkoutSlotRequest,
+) (*profilev1message.ReplaceWorkoutSlotResponse, error) {
+	return c.grpcHandler.ReplaceWorkoutSlot(ctx, req)
 }
 
 func (c *ConnectProfileHandler) UpdateIdentity(

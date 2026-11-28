@@ -11,6 +11,7 @@ import (
 	"github.com/viethung213/gym-companion/internal/coaching/application/port"
 	"github.com/viethung213/gym-companion/internal/coaching/domain/checkin"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 )
 
 // pendingCheckInConstraint is the index allowing one PENDING check-in per user.
@@ -69,6 +70,7 @@ func (r *CheckInRepository) Transition(ctx context.Context, c *checkin.CheckIn) 
 		Updates(map[string]any{
 			"status":       string(info.Status),
 			"choice":       string(info.Choice),
+			"move_to":      weekdayToRecord(info.MoveTo),
 			"responded_at": info.RespondedAt,
 		})
 	if res.Error != nil {
@@ -104,6 +106,39 @@ func (r *CheckInRepository) LatestByKind(ctx context.Context, userID string, kin
 	return r.findOne(r.getDB(ctx).Where("user_id = ? AND kind = ?", userID, string(kind)).Order("created_at DESC"))
 }
 
+// LatestBySlot returns the newest B2 check-in whose canonical slot is key or "key-HH:MM".
+func (r *CheckInRepository) LatestBySlot(ctx context.Context, userID, key string) (*checkin.CheckIn, error) {
+	return r.findOne(r.getDB(ctx).
+		Where("user_id = ? AND kind = ? AND (slot = ? OR slot LIKE ?)",
+			userID, string(checkin.KindStuckSlot), key, key+"-%").
+		Order("created_at DESC"))
+}
+
+// DeclineSlot records the declined slot key; a key already declined is kept as is.
+func (r *CheckInRepository) DeclineSlot(ctx context.Context, userID, key string, at time.Time) error {
+	rec := declinedSlotRecord{UserID: userID, Slot: key, DeclinedAt: at}
+	if err := r.getDB(ctx).Clauses(clause.OnConflict{DoNothing: true}).Create(&rec).Error; err != nil {
+		return fmt.Errorf("decline check-in slot: %w", err)
+	}
+
+	return nil
+}
+
+// DeclinedSlots returns the user's declined slot keys as a set.
+func (r *CheckInRepository) DeclinedSlots(ctx context.Context, userID string) (map[string]bool, error) {
+	var slots []string
+	err := r.getDB(ctx).Model(&declinedSlotRecord{}).Where("user_id = ?", userID).Pluck("slot", &slots).Error
+	if err != nil {
+		return nil, fmt.Errorf("find declined check-in slots: %w", err)
+	}
+	out := make(map[string]bool, len(slots))
+	for _, s := range slots {
+		out[s] = true
+	}
+
+	return out, nil
+}
+
 func (r *CheckInRepository) findOne(q *gorm.DB) (*checkin.CheckIn, error) {
 	var recs []checkInRecord
 	if err := q.Limit(1).Find(&recs).Error; err != nil {
@@ -136,7 +171,9 @@ func toCheckInRecord(info *checkin.Info) (checkInRecord, error) {
 		Kind:        string(info.Kind),
 		Status:      string(info.Status),
 		Evidence:    raw,
+		Slot:        info.Slot,
 		Choice:      string(info.Choice),
+		MoveTo:      weekdayToRecord(info.MoveTo),
 		CreatedAt:   info.CreatedAt,
 		RespondedAt: info.RespondedAt,
 	}, nil
@@ -162,8 +199,26 @@ func fromCheckInRecord(rec *checkInRecord) (checkin.Info, error) {
 		Kind:        checkin.Kind(rec.Kind),
 		Status:      checkin.Status(rec.Status),
 		Evidence:    evidence,
+		Slot:        rec.Slot,
 		Choice:      checkin.Choice(rec.Choice),
+		MoveTo:      weekdayFromRecord(rec.MoveTo),
 		CreatedAt:   rec.CreatedAt,
 		RespondedAt: rec.RespondedAt,
 	}, nil
+}
+
+func weekdayToRecord(d *time.Weekday) *int16 {
+	if d == nil {
+		return nil
+	}
+	v := int16(*d)
+	return &v
+}
+
+func weekdayFromRecord(v *int16) *time.Weekday {
+	if v == nil {
+		return nil
+	}
+	d := time.Weekday(*v)
+	return &d
 }

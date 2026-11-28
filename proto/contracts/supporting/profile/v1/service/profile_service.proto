@@ -57,6 +57,14 @@ service ProfileService {
     };
   }
 
+  // Đổi hoặc bỏ một khung giờ tập trong tuần
+  rpc ReplaceWorkoutSlot (contracts.supporting.profile.v1.message.ReplaceWorkoutSlotRequest) returns (contracts.supporting.profile.v1.message.ReplaceWorkoutSlotResponse) {
+    option (google.api.http) = {
+      post: "/api/v1/profile/workout-slots/replace"
+      body: "*"
+    };
+  }
+
   // Cập nhật thông tin định danh cá nhân (Họ tên, ảnh đại diện)
   rpc UpdateIdentity (contracts.supporting.profile.v1.message.UpdateIdentityRequest) returns (contracts.supporting.profile.v1.message.UpdateIdentityResponse) {
     option (google.api.http) = {

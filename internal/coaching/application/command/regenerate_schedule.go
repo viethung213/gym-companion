@@ -200,7 +200,11 @@ func (h *RegenerateScheduleHandler) regenerate(ctx context.Context, cmd Regenera
 	pending := rm.UpcomingPendingSessions(now)
 	drafts = dropFinished(before, pending, drafts)
 
-	if aligned, ok := alignDrafts(pending, drafts); ok {
+	aligned, ok := alignDrafts(pending, drafts)
+	if ok && !allOnSlots(pending, &profile) {
+		ok = false // a removed slot's sessions must go, not stay as the agent skipped them
+	}
+	if ok {
 		applied, rwErr := rewriteInPlace(pending, aligned, now)
 		if rwErr != nil {
 			return nil, rwErr
@@ -242,6 +246,20 @@ func (h *RegenerateScheduleHandler) regenerate(ctx context.Context, cmd Regenera
 	}
 
 	return &RegenerateScheduleResult{Roadmap: rm}, nil
+}
+
+// allOnSlots reports whether every coach-scheduled session sits on one of the profile's slots.
+func allOnSlots(sessions []*roadmap.SessionPlan, profile *port.Profile) bool {
+	for _, s := range sessions {
+		info := s.Info()
+		if info.Source != roadmap.SessionPlanSourceScheduled {
+			continue
+		}
+		if !profile.HasSlotFor(info.ScheduledDate, info.SlotTime) {
+			return false
+		}
+	}
+	return true
 }
 
 // deferRegeneration keeps the change on the athlete's active roadmap for the

@@ -33,7 +33,10 @@ func date(m time.Month, d int) time.Time { return time.Date(2026, m, d, 0, 0, 0,
 
 // regenFixture is a UTC roadmap from Mon 2026-11-23 with a completed Monday
 // session and pending Thursday / next-Monday sessions at 17:30.
-func regenFixture(t *testing.T) *roadmap.Roadmap {
+func regenFixture(t *testing.T) *roadmap.Roadmap { return buildRegenFixture(t, false) }
+
+// buildRegenFixture is regenFixture, plus pending Wednesday sessions when withWed.
+func buildRegenFixture(t *testing.T, withWed bool) *roadmap.Roadmap {
 	t.Helper()
 	start := date(time.November, 23)
 	weeks := make([]*roadmap.WeekPlan, 0, roadmap.WeeksPerRoadmap)
@@ -73,6 +76,10 @@ func regenFixture(t *testing.T) *roadmap.Roadmap {
 	add(0, "done", start, roadmap.SessionPlanStatusCompleted)
 	add(0, "thu", date(time.November, 26), roadmap.SessionPlanStatusPending)
 	add(1, "mon", date(time.November, 30), roadmap.SessionPlanStatusPending)
+	if withWed {
+		add(0, "wed1", date(time.November, 25), roadmap.SessionPlanStatusPending)
+		add(1, "wed2", date(time.December, 2), roadmap.SessionPlanStatusPending)
+	}
 
 	rm, err := roadmap.RehydrateRoadmap(&roadmap.Info{
 		RoadmapID: "rm-1", UserID: "u-1", Status: roadmap.StatusActive,
@@ -118,6 +125,27 @@ func TestRegenerateSchedule_RewritesInPlaceWhenSlotsUnchanged(t *testing.T) {
 	}
 }
 
+func TestRegenerateSchedule_RewritesInPlaceWhenPendingSessionsStayOnSlots(t *testing.T) {
+	rm := regenFixture(t)
+	drafts := []*roadmap.SessionPlanInfo{
+		{ScheduledDate: date(time.November, 26), SlotTime: "17:30-19:00", Reasoning: "new thu"},
+		{ScheduledDate: date(time.November, 30), SlotTime: "17:30-19:00", Reasoning: "new mon"},
+	}
+	h, _, _ := newRegenHandler(t, rm, drafts, time.UTC)
+	h.profiles = slotProfiles{slots: []port.Slot{
+		{DayOfWeek: time.Thursday, StartTime: "17:30", EndTime: "19:00"},
+		{DayOfWeek: time.Monday, StartTime: "17:30", EndTime: "19:00"},
+	}}
+
+	res, err := h.Handle(context.Background(), RegenerateScheduleCommand{UserID: "u-1", Reason: "profile_updated"})
+	if err != nil {
+		t.Fatalf("Handle: %v", err)
+	}
+	if thu, ok := res.Roadmap.FindSession("thu"); !ok || thu.Info().Reasoning != "new thu" {
+		t.Fatalf("thu should keep its ID and be rewritten in place, got ok=%v", ok)
+	}
+}
+
 func TestRegenerateSchedule_ReschedulesWhenSlotsChanged(t *testing.T) {
 	rm := regenFixture(t)
 	ict, err := time.LoadLocation("Asia/Ho_Chi_Minh")
@@ -156,6 +184,34 @@ func TestRegenerateSchedule_ReschedulesWhenSlotsChanged(t *testing.T) {
 
 // A draft the agent could not salvage is missing: the session it would have
 // rewritten stays as it was, and nothing is deleted or shifted.
+// The profile dropped Mon and Thu: the agent answers for the Wednesday sessions
+// only, which align as a subset, yet the sessions on the removed slots must go.
+func TestRegenerateSchedule_RemovedSlotSessionsAreReplaced(t *testing.T) {
+	rm := buildRegenFixture(t, true)
+	drafts := []*roadmap.SessionPlanInfo{
+		{ScheduledDate: date(time.November, 25), SlotTime: "17:30-19:00", Reasoning: "new wed1"},
+		{ScheduledDate: date(time.December, 2), SlotTime: "17:30-19:00", Reasoning: "new wed2"},
+	}
+	h, repo, _ := newRegenHandler(t, rm, drafts, time.UTC)
+	h.profiles = slotProfiles{slots: []port.Slot{wedSlot()}}
+
+	if _, err := h.Handle(context.Background(), RegenerateScheduleCommand{UserID: "u-1", Reason: "profile_updated"}); err != nil {
+		t.Fatalf("Handle: %v", err)
+	}
+	saved, _ := repo.FindActiveByUser(context.Background(), "u-1")
+	upcoming := saved.UpcomingPendingSessions(time.Date(2026, 11, 24, 2, 0, 0, 0, time.UTC))
+	got := make([]string, 0, len(upcoming))
+	for _, s := range upcoming {
+		if wd := s.Info().ScheduledDate.Weekday(); wd != time.Wednesday {
+			t.Errorf("pending session left on %s", wd)
+		}
+		got = append(got, s.Info().Reasoning)
+	}
+	if len(got) != 2 || got[0] != "new wed1" || got[1] != "new wed2" {
+		t.Fatalf("upcoming sessions = %v, want [new wed1 new wed2]", got)
+	}
+}
+
 func TestRegenerateSchedule_DroppedDraftLeavesItsSessionUntouched(t *testing.T) {
 	rm := regenFixture(t)
 	drafts := []*roadmap.SessionPlanInfo{
@@ -326,5 +382,20 @@ func TestRegenerateSchedule_SkipsChangesTheRoadmapAlreadyReflects(t *testing.T) 
 	}
 	if len(outbox.events) == 0 {
 		t.Fatal("a change stamped 100 ms before planning may be missing from it and must regenerate")
+	}
+}
+
+func TestAllOnSlots_IgnoresSessionsNotScheduledByTheCoach(t *testing.T) {
+	adhoc, err := roadmap.RehydrateSessionPlan(&roadmap.SessionPlanInfo{
+		SessionPlanID: "adhoc", DayPlanID: "d", WeekPlanID: "w", RoadmapID: "rm-1", UserID: "u-1",
+		ScheduledDate: date(time.November, 26), SlotTime: "06:00-07:00",
+		Status: roadmap.SessionPlanStatusPending, Source: roadmap.SessionPlanSourceAdHoc,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	profile := port.Profile{AvailableSlots: []port.Slot{{DayOfWeek: time.Monday, StartTime: "17:30"}}}
+	if !allOnSlots([]*roadmap.SessionPlan{adhoc}, &profile) {
+		t.Error("an ad-hoc session off the slots must not force a reschedule")
 	}
 }

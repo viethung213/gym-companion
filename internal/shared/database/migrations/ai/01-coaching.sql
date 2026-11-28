@@ -173,3 +173,14 @@ CREATE TABLE IF NOT EXISTS coaching.check_ins (
 ALTER TABLE coaching.check_ins DROP COLUMN IF EXISTS expires_at;
 CREATE UNIQUE INDEX IF NOT EXISTS ux_check_ins_user_pending ON coaching.check_ins(user_id) WHERE status = 'PENDING';
 CREATE INDEX IF NOT EXISTS ix_check_ins_user_kind_created ON coaching.check_ins(user_id, kind, created_at DESC);
+-- B2 (stuck slot): the canonical profile slot and, for MOVE_SLOT, the new weekday (0 = Sunday).
+ALTER TABLE coaching.check_ins ADD COLUMN IF NOT EXISTS slot VARCHAR(32) NOT NULL DEFAULT '';
+ALTER TABLE coaching.check_ins ADD COLUMN IF NOT EXISTS move_to SMALLINT NULL;
+
+-- Slot keys ("wed:17:30") the athlete chose to keep: B2 never asks about them again.
+CREATE TABLE IF NOT EXISTS coaching.declined_check_in_slots (
+    user_id     VARCHAR(36) NOT NULL,
+    slot        VARCHAR(32) NOT NULL,
+    declined_at TIMESTAMPTZ NOT NULL,
+    PRIMARY KEY (user_id, slot)
+);

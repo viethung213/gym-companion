@@ -466,7 +466,7 @@ func TestNotificationEventConsumer(t *testing.T) {
 		evStr := []byte(`{
 			"id":"e-checkin",
 			"type":"contracts.core.coaching.v1.event.CheckInProposed",
-			"data":{"checkInId":"ci-1","userId":"usr-ci","kind":"EASE_LOAD","proposedAt":"2026-11-28T08:00:00Z"}
+			"data":{"checkInId":"ci-1","userId":"usr-ci","kind":"B2_STUCK_SLOT","proposedAt":"2026-11-28T08:00:00Z"}
 		}`)
 
 		if err := c.ProcessMessage(ctx, evStr); err != nil {
@@ -485,7 +485,7 @@ func TestNotificationEventConsumer(t *testing.T) {
 		if want := "Tap to see how we can get you back on track."; item.Body() != want {
 			t.Errorf("got body %q, want %q", item.Body(), want)
 		}
-		for k, want := range map[string]string{"checkInId": "ci-1", "kind": "EASE_LOAD", "url": "/home"} {
+		for k, want := range map[string]string{"checkInId": "ci-1", "kind": "B2_STUCK_SLOT", "url": "/home"} {
 			if item.Data()[k] != want {
 				t.Errorf("data[%s] = %q, want %q", k, item.Data()[k], want)
 			}

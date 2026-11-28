@@ -45,6 +45,7 @@ func Initialize(ctx context.Context, deps ModuleDeps) (*profileGRPC.GRPCHandler,
 	logPeriodicMetricsHandler := command.NewLogPeriodicMetricsHandler(userRepo, eventRecorder, txManager)
 	reportInjuryHandler := command.NewReportInjuryHandler(userRepo, eventRecorder, txManager)
 	recoverInjuryHandler := command.NewRecoverInjuryHandler(userRepo, eventRecorder, txManager)
+	replaceWorkoutSlotHandler := command.NewReplaceWorkoutSlotHandler(userRepo, eventRecorder, txManager)
 
 	getProfileHandler := query.NewGetProfileHandler(userRepo)
 	getBodyMetricsHistoryHandler := query.NewGetBodyMetricsHistoryHandler(userRepo)
@@ -101,6 +102,7 @@ func Initialize(ctx context.Context, deps ModuleDeps) (*profileGRPC.GRPCHandler,
 		getProfileHandler,
 		getBodyMetricsHistoryHandler,
 		getInjuryHistoryHandler,
+		replaceWorkoutSlotHandler,
 	)
 	slog.Info("Profile Bounded Context initialized successfully.")
 	return grpcHandler, shutdown, nil

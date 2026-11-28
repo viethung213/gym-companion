@@ -3,10 +3,13 @@ package command
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"strings"
 	"testing"
 	"time"
 
+	"github.com/viethung213/gym-companion/internal/coaching/application/port"
 	"github.com/viethung213/gym-companion/internal/coaching/domain/checkin"
 	domainevent "github.com/viethung213/gym-companion/internal/coaching/domain/event"
 	"github.com/viethung213/gym-companion/internal/coaching/domain/roadmap"
@@ -40,9 +43,67 @@ func (l *listRepo) ListByUser(_ context.Context, userID string, statuses []roadm
 }
 
 // memCheckIns stores copies like a database, so an in-memory mutation never reaches a row.
-type memCheckIns struct{ byID map[string]*checkin.CheckIn }
+type memCheckIns struct {
+	byID     map[string]*checkin.CheckIn
+	declined map[string]bool // keyed user|slot
+}
 
-func newMemCheckIns() *memCheckIns { return &memCheckIns{byID: map[string]*checkin.CheckIn{}} }
+func newMemCheckIns() *memCheckIns {
+	return &memCheckIns{byID: map[string]*checkin.CheckIn{}, declined: map[string]bool{}}
+}
+
+func (m *memCheckIns) LatestBySlot(_ context.Context, userID, key string) (*checkin.CheckIn, error) {
+	var latest *checkin.CheckIn
+	for _, c := range m.byID {
+		i := c.Info()
+		if i.UserID == userID && i.Kind == checkin.KindStuckSlot && checkin.SlotKeyOf(i.Slot) == key &&
+			(latest == nil || i.CreatedAt.After(latest.Info().CreatedAt)) {
+			latest = c
+		}
+	}
+	if latest == nil {
+		return nil, nil
+	}
+	return cloneCheckIn(latest), nil
+}
+
+func (m *memCheckIns) DeclineSlot(_ context.Context, userID, slot string, _ time.Time) error {
+	m.declined[userID+"|"+slot] = true
+	return nil
+}
+
+func (m *memCheckIns) DeclinedSlots(_ context.Context, userID string) (map[string]bool, error) {
+	out := map[string]bool{}
+	for k := range m.declined {
+		if u, slot, _ := strings.Cut(k, "|"); u == userID {
+			out[slot] = true
+		}
+	}
+	return out, nil
+}
+
+// slotProfiles reports a profile holding the given weekly slots, or fails with err.
+type slotProfiles struct {
+	slots []port.Slot
+	err   error
+}
+
+func (s slotProfiles) GetProfile(_ context.Context, userID string) (port.Profile, error) {
+	if s.err != nil {
+		return port.Profile{}, s.err
+	}
+	return port.Profile{UserID: userID, AvailableSlots: s.slots}, nil
+}
+
+func wedSlot() port.Slot {
+	return port.Slot{DayOfWeek: time.Wednesday, StartTime: "17:30", EndTime: "19:00"}
+}
+
+func monSlot() port.Slot {
+	return port.Slot{DayOfWeek: time.Monday, StartTime: "17:30", EndTime: "19:00"}
+}
+
+const wedKey = "wed:17:30-19:00"
 
 func (m *memCheckIns) Create(_ context.Context, c *checkin.CheckIn) error {
 	info := c.Info()
@@ -190,7 +251,8 @@ func newCIEnv(rms ...*roadmap.Roadmap) *ciEnv {
 		repo.order = append(repo.order, r.ID())
 	}
 	e := &ciEnv{repo: repo, checkIns: newMemCheckIns(), outbox: &captureOutbox{}, clock: &fakeClock{t: ciNow()}}
-	e.h = NewDetectCheckInsHandler(fakeTx{}, repo, e.checkIns, e.outbox, e.clock, &incrIDs{})
+	e.h = NewDetectCheckInsHandler(fakeTx{}, repo, e.checkIns, slotProfiles{slots: []port.Slot{wedSlot(), monSlot()}},
+		e.outbox, e.clock, &incrIDs{})
 	return e
 }
 
@@ -423,7 +485,7 @@ func TestDetectCheckIns_WithdrawLosesToResponse_NoError(t *testing.T) {
 	e := newCIEnv(ciRoadmap(t, "rm", roadmap.StatusActive, ciDay(2), append(threeMisses(),
 		ciSession{"done", ciDay(8), "completed", "", "", time.Time{}}, upcoming())...))
 	e.seed(t, "old", ciDay(5), checkin.StatusPending)
-	e.h = NewDetectCheckInsHandler(fakeTx{}, e.repo, losingCheckIns{e.checkIns}, e.outbox, e.clock, &incrIDs{})
+	e.h = NewDetectCheckInsHandler(fakeTx{}, e.repo, losingCheckIns{e.checkIns}, slotProfiles{}, e.outbox, e.clock, &incrIDs{})
 
 	res, err := e.h.Handle(context.Background(), ciUser)
 	if err != nil {
@@ -436,7 +498,7 @@ func TestDetectCheckIns_WithdrawLosesToResponse_NoError(t *testing.T) {
 
 func TestDetectCheckIns_ConcurrentWinnerIsNotAnError(t *testing.T) {
 	e := newCIEnv(ciRoadmap(t, "rm", roadmap.StatusActive, ciDay(2), append(threeMisses(), upcoming())...))
-	e.h = NewDetectCheckInsHandler(fakeTx{}, e.repo, losingCheckIns{e.checkIns}, e.outbox, e.clock, &incrIDs{})
+	e.h = NewDetectCheckInsHandler(fakeTx{}, e.repo, losingCheckIns{e.checkIns}, slotProfiles{}, e.outbox, e.clock, &incrIDs{})
 
 	res, err := e.h.Handle(context.Background(), ciUser)
 	if err != nil {
@@ -444,5 +506,246 @@ func TestDetectCheckIns_ConcurrentWinnerIsNotAnError(t *testing.T) {
 	}
 	if res.Proposed != nil || len(e.outbox.events) != 0 {
 		t.Errorf("res %+v, events %d, want nothing proposed", res, len(e.outbox.events))
+	}
+}
+
+// ---- B2 ----
+
+// stuckWed is an active roadmap from Nov 2: Wednesdays Nov 4, 11 and 18 skipped, then a
+// Monday completed, so B1 does not fire. The clock is Thursday Nov 26.
+func stuckWed(t *testing.T) *ciEnv {
+	t.Helper()
+	e := newCIEnv(ciRoadmap(t, "rm", roadmap.StatusActive, ciDay(2),
+		ciSession{"w1", ciDay(4), "skipped", "", "", time.Time{}},
+		ciSession{"w2", ciDay(11), "skipped", "", "", time.Time{}},
+		ciSession{"w3", ciDay(18), "skipped", "", "", time.Time{}},
+		ciSession{"mon", ciDay(23), "completed", "", "", time.Time{}}))
+	e.clock.t = ciDay(26).Add(12 * time.Hour)
+	return e
+}
+
+func (e *ciEnv) seedStuck(t *testing.T, id string, created time.Time, status checkin.Status) {
+	t.Helper()
+	c, err := checkin.NewStuckSlot(id, ciUser, wedKey, []time.Time{ciDay(1)}, created)
+	if err != nil {
+		t.Fatal(err)
+	}
+	info := c.Info()
+	info.Status = status
+	e.checkIns.byID[id] = checkin.Rehydrate(&info)
+}
+
+func (e *ciEnv) withProfiles(p slotProfiles) *ciEnv {
+	e.h = NewDetectCheckInsHandler(fakeTx{}, e.repo, e.checkIns, p, e.outbox, e.clock, &incrIDs{})
+	return e
+}
+
+func TestDetectCheckIns_B2ProposedWhenB1IsNot(t *testing.T) {
+	e := stuckWed(t)
+
+	res := e.run(t)
+	if res.Proposed == nil {
+		t.Fatal("want a B2 proposal")
+	}
+	info := res.Proposed.Info()
+	if info.Kind != checkin.KindStuckSlot || info.Slot != wedKey || info.Status != checkin.StatusPending {
+		t.Errorf("got %+v", info)
+	}
+	if len(info.Evidence) != 3 || !info.Evidence[0].Equal(ciDay(4)) || !info.Evidence[2].Equal(ciDay(18)) {
+		t.Errorf("evidence %v", info.Evidence)
+	}
+	if len(e.outbox.events) != 1 {
+		t.Fatalf("events %d", len(e.outbox.events))
+	}
+	if ev, ok := e.outbox.events[0].(*domainevent.CheckInProposed); !ok || ev.Kind != string(checkin.KindStuckSlot) {
+		t.Errorf("event %#v", e.outbox.events[0])
+	}
+	if saved, _ := e.checkIns.FindPendingByUser(context.Background(), ciUser); saved == nil || saved.Info().Slot != wedKey {
+		t.Error("B2 check-in not saved with its slot")
+	}
+}
+
+func TestDetectCheckIns_B1WinsWhenBothFire(t *testing.T) {
+	e := newCIEnv(ciRoadmap(t, "rm", roadmap.StatusActive, ciDay(2),
+		ciSession{"w1", ciDay(4), "skipped", "", "", time.Time{}},
+		ciSession{"w2", ciDay(11), "skipped", "", "", time.Time{}},
+		ciSession{"w3", ciDay(18), "skipped", "", "", time.Time{}},
+		ciSession{"up", ciDay(27), "pending", "", "", time.Time{}}))
+	e.clock.t = ciDay(26).Add(12 * time.Hour)
+
+	res := e.run(t)
+	if res.Proposed == nil || res.Proposed.Info().Kind != checkin.KindMissedStreak {
+		t.Fatalf("want B1, got %+v", res.Proposed)
+	}
+	if len(e.checkIns.byID) != 1 {
+		t.Errorf("check-ins %d, want 1", len(e.checkIns.byID))
+	}
+}
+
+func TestDetectCheckIns_DeclinedSlotSkipped(t *testing.T) {
+	e := stuckWed(t)
+	_ = e.checkIns.DeclineSlot(context.Background(), ciUser, checkin.SlotKeyOf(wedKey), ciDay(1))
+
+	if res := e.run(t); res.Proposed != nil {
+		t.Errorf("declined slot proposed: %+v", res.Proposed.Info())
+	}
+}
+
+func TestDetectCheckIns_SlotNotInProfileSkipped(t *testing.T) {
+	e := stuckWed(t).withProfiles(slotProfiles{slots: []port.Slot{monSlot()}})
+
+	if res := e.run(t); res.Proposed != nil {
+		t.Errorf("got %+v", res.Proposed.Info())
+	}
+}
+
+func TestDetectCheckIns_AlreadyProposedStreakSkipped(t *testing.T) {
+	e := stuckWed(t)
+	e.seedStuck(t, "old", ciDay(19), checkin.StatusWithdrawn)
+
+	if res := e.run(t); res.Proposed != nil {
+		t.Errorf("the same streak was proposed on Nov 19, got %+v", res.Proposed.Info())
+	}
+}
+
+func TestDetectCheckIns_NewerMissAfterWithdrawalProposesAgain(t *testing.T) {
+	e := stuckWed(t)
+	e.seedStuck(t, "old", ciDay(12), checkin.StatusWithdrawn)
+
+	res := e.run(t)
+	if res.Proposed == nil || res.Proposed.Info().Kind != checkin.KindStuckSlot {
+		t.Fatalf("the Nov 18 miss is newer than the Nov 12 proposal, want B2, got %+v", res.Proposed)
+	}
+}
+
+func TestDetectCheckIns_ProfileReadError_NoB2NoError(t *testing.T) {
+	e := stuckWed(t).withProfiles(slotProfiles{err: errors.New("profile down")})
+
+	res, err := e.h.Handle(context.Background(), ciUser)
+	if err != nil {
+		t.Fatalf("err = %v, want nil", err)
+	}
+	if res.Proposed != nil || len(e.outbox.events) != 0 {
+		t.Errorf("res %+v", res)
+	}
+}
+
+func TestDetectCheckIns_ProfileReadError_B1StillProposed(t *testing.T) {
+	e := newCIEnv(ciRoadmap(t, "rm", roadmap.StatusActive, ciDay(2), append(threeMisses(), upcoming())...)).
+		withProfiles(slotProfiles{err: errors.New("profile down")})
+
+	if res := e.run(t); res.Proposed == nil || res.Proposed.Info().Kind != checkin.KindMissedStreak {
+		t.Errorf("B1 must not depend on the profile, got %+v", res.Proposed)
+	}
+}
+
+// wedShort is the Wednesday slot after the athlete moved its end from 19:00 to 18:30.
+func wedShort() port.Slot {
+	return port.Slot{DayOfWeek: time.Wednesday, StartTime: "17:30", EndTime: "18:30"}
+}
+
+func TestDetectCheckIns_DeclinedSlotSurvivesEndTimeEdit(t *testing.T) {
+	e := stuckWed(t).withProfiles(slotProfiles{slots: []port.Slot{wedShort(), monSlot()}})
+	_ = e.checkIns.DeclineSlot(context.Background(), ciUser, checkin.SlotKeyOf(wedKey), ciDay(1))
+
+	if res := e.run(t); res.Proposed != nil {
+		t.Errorf("declined slot proposed after an end-time edit: %+v", res.Proposed.Info())
+	}
+}
+
+func TestDetectCheckIns_AlreadyProposedSurvivesEndTimeEdit(t *testing.T) {
+	e := stuckWed(t).withProfiles(slotProfiles{slots: []port.Slot{wedShort(), monSlot()}})
+	e.seedStuck(t, "old", ciDay(19), checkin.StatusWithdrawn)
+
+	if res := e.run(t); res.Proposed != nil {
+		t.Errorf("the streak proposed on Nov 19 was proposed again: %+v", res.Proposed.Info())
+	}
+}
+
+func TestDetectCheckIns_NoB2DuringTotalMissStreak(t *testing.T) {
+	e := newCIEnv(ciRoadmap(t, "rm", roadmap.StatusActive, ciDay(2),
+		ciSession{"w1", ciDay(4), "skipped", "", "", time.Time{}},
+		ciSession{"w2", ciDay(11), "skipped", "", "", time.Time{}},
+		ciSession{"w3", ciDay(18), "skipped", "", "", time.Time{}},
+		ciSession{"up", ciDay(27), "pending", "", "", time.Time{}}))
+	e.clock.t = ciDay(26).Add(12 * time.Hour)
+	e.seed(t, "b1", ciDay(19), checkin.StatusWithdrawn) // B1 not re-armed: nothing completed since
+
+	if res := e.run(t); res.Proposed != nil {
+		t.Errorf("B2 during a missed streak: %+v", res.Proposed.Info())
+	}
+}
+
+func TestDetectCheckIns_WithdrawsPendingB2WhoseSlotIsGone(t *testing.T) {
+	e := stuckWed(t).withProfiles(slotProfiles{slots: []port.Slot{monSlot()}})
+	e.seedStuck(t, "old", ciDay(19), checkin.StatusPending)
+
+	res := e.run(t)
+	if got := e.checkIns.byID["old"].Info().Status; got != checkin.StatusWithdrawn || res.Withdrawn != 1 {
+		t.Errorf("stale B2 status %s (withdrawn %d), want WITHDRAWN", got, res.Withdrawn)
+	}
+	if res.Proposed != nil {
+		t.Errorf("the slot is gone, want no new proposal, got %+v", res.Proposed.Info())
+	}
+}
+
+func TestDetectCheckIns_WithdrawsPendingB2OnceItsSlotIsTrained(t *testing.T) {
+	e := newCIEnv(ciRoadmap(t, "rm", roadmap.StatusActive, ciDay(2),
+		ciSession{"w1", ciDay(4), "skipped", "", "", time.Time{}},
+		ciSession{"w2", ciDay(11), "skipped", "", "", time.Time{}},
+		ciSession{"w3", ciDay(18), "skipped", "", "", time.Time{}},
+		ciSession{"w4", ciDay(25), "completed", "", "", ciDay(25).Add(18 * time.Hour)}))
+	e.clock.t = ciDay(26).Add(12 * time.Hour)
+	e.seedStuck(t, "old", ciDay(19), checkin.StatusPending)
+
+	res := e.run(t)
+	if got := e.checkIns.byID["old"].Info().Status; got != checkin.StatusWithdrawn {
+		t.Errorf("status %s, want WITHDRAWN once the Wednesday was trained", got)
+	}
+	if res.Proposed != nil {
+		t.Errorf("the streak is broken, want no proposal, got %+v", res.Proposed.Info())
+	}
+}
+
+func TestDetectCheckIns_PendingB2StaysUntilSettled(t *testing.T) {
+	e := stuckWed(t) // the Monday completed on Nov 23 is not the Wednesday slot
+	e.seedStuck(t, "old", ciDay(19), checkin.StatusPending)
+
+	res := e.run(t)
+	if res.Withdrawn != 0 || res.Proposed != nil || e.checkIns.byID["old"].Info().Status != checkin.StatusPending {
+		t.Errorf("res %+v, want the B2 left pending", res)
+	}
+}
+
+func TestDetectCheckIns_B1StreakReplacesPendingB2(t *testing.T) {
+	e := newCIEnv(ciRoadmap(t, "rm", roadmap.StatusActive, ciDay(2), append(threeMisses(), upcoming())...)).
+		withProfiles(slotProfiles{slots: []port.Slot{wedShort()}})
+	e.seedStuck(t, "old", ciDay(8), checkin.StatusPending)
+
+	res := e.run(t)
+	if got := e.checkIns.byID["old"].Info().Status; got != checkin.StatusWithdrawn {
+		t.Errorf("B2 status %s, want WITHDRAWN for the B1 streak", got)
+	}
+	if res.Proposed == nil || res.Proposed.Info().Kind != checkin.KindMissedStreak {
+		t.Errorf("want B1 in the same run, got %+v", res.Proposed)
+	}
+}
+
+func TestStuckSlots_ChainSpansPreviousRoadmap(t *testing.T) {
+	prev := ciRoadmap(t, "prev", roadmap.StatusCompleted, ciDay(2),
+		ciSession{"w1", ciDay(4), "skipped", "", "", time.Time{}},
+		ciSession{"w2", ciDay(11), "skipped", "", "", time.Time{}})
+	active := ciRoadmap(t, "rm", roadmap.StatusActive, ciDay(16),
+		ciSession{"w3", ciDay(18), "skipped", "", "", time.Time{}},
+		ciSession{"mon", ciDay(23), "completed", "", "", time.Time{}})
+	e := newCIEnv(active, prev)
+	e.clock.t = ciDay(26).Add(12 * time.Hour)
+
+	res := e.run(t)
+	if res.Proposed == nil || res.Proposed.Info().Kind != checkin.KindStuckSlot {
+		t.Fatalf("want B2 over both roadmaps, got %+v", res.Proposed)
+	}
+	if ev := res.Proposed.Info().Evidence; len(ev) != 3 || !ev[0].Equal(ciDay(4)) || !ev[2].Equal(ciDay(18)) {
+		t.Errorf("evidence %v", ev)
 	}
 }
