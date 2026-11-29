@@ -43,19 +43,22 @@ func pendingCI(t *testing.T) *checkin.CheckIn {
 	return c
 }
 
-func roadmapWithUpcoming(t *testing.T) *roadmap.Roadmap {
+func roadmapWithUpcoming(t *testing.T) *roadmap.Roadmap { return roadmapWithSession(t, day(19)) }
+
+// roadmapWithSession is an active roadmap holding one pending 17:30 session on date.
+func roadmapWithSession(t *testing.T, date time.Time) *roadmap.Roadmap {
 	sp, err := roadmap.NewSessionPlan(&roadmap.SessionPlanInfo{
 		SessionPlanID: "up", DayPlanID: "d", WeekPlanID: "w", RoadmapID: "rm", UserID: "u",
-		ScheduledDate: day(19), SlotTime: "17:30-19:00", EstimatedDurationMinutes: 60,
+		ScheduledDate: date, SlotTime: "17:30-19:00", EstimatedDurationMinutes: 60,
 		Prescription: roadmap.WorkoutPrescription{MainExercises: []roadmap.PrescribedExercise{{
 			ExerciseID: "ex", ExerciseName: "Squat", TargetSets: 3, TargetReps: 8, TargetRPE: 6,
 		}}},
-	}, day(19))
+	}, date)
 	if err != nil {
 		t.Fatal(err)
 	}
 	d, err := roadmap.RehydrateDayPlan(&roadmap.DayPlanInfo{
-		DayPlanID: "d", WeekPlanID: "w", RoadmapID: "rm", UserID: "u", ScheduledDate: day(19),
+		DayPlanID: "d", WeekPlanID: "w", RoadmapID: "rm", UserID: "u", ScheduledDate: date,
 	}, []*roadmap.SessionPlan{sp})
 	if err != nil {
 		t.Fatal(err)
@@ -184,5 +187,28 @@ func TestGetActiveCheckIn_StuckSlotProfileError(t *testing.T) {
 	}
 	if v.Slot != "wed:17:30-19:00" || len(v.MoveOptions) != 0 || v.CanRemove {
 		t.Errorf("view %+v, want the slot with no options", v)
+	}
+}
+
+func TestGetActiveCheckIn_StuckSlotHiddenOnceItsSlotIsTrained(t *testing.T) {
+	profile := profileSlots{slots: []port.Slot{{DayOfWeek: time.Wednesday, StartTime: "17:30", EndTime: "19:00"}}}
+	completedOn := func(date time.Time) *roadmap.Roadmap {
+		rm := roadmapWithSession(t, date)
+		if err := rm.Weeks()[0].Days()[0].Sessions()[0].MarkCompleted(100, 0, date.Add(18*time.Hour)); err != nil {
+			t.Fatal(err)
+		}
+		return rm
+	}
+
+	h := NewGetActiveCheckInHandler(pendingCheckIns{c: stuckCI(t)}, activeRoadmap{rm: completedOn(day(25))}, profile,
+		&fakeClock{t: day(26)})
+	if v, err := h.Handle(context.Background(), "u"); err != nil || v != nil {
+		t.Errorf("Wed Nov 25 trained after the proposal: view %+v err %v, want hidden", v, err)
+	}
+
+	h = NewGetActiveCheckInHandler(pendingCheckIns{c: stuckCI(t)}, activeRoadmap{rm: completedOn(day(26))}, profile,
+		&fakeClock{t: day(27)})
+	if v, err := h.Handle(context.Background(), "u"); err != nil || v == nil {
+		t.Errorf("a Thursday session is not the slot: view %+v err %v, want the card", v, err)
 	}
 }
