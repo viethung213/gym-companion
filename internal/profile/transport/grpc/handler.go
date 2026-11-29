@@ -123,11 +123,13 @@ func (h *GRPCHandler) SaveHealthProfile(
 		TargetBodyFatPercent:  float64(req.GetTargetBodyFatPercent()),
 		Injuries:              injuries,
 		Timezone:              tz,
+		FinishOnboarding:      req.GetFinishOnboarding(),
 	}
 
 	res, err := h.saveHealthProfileHandler.Handle(ctx, cmd)
 	if err != nil {
-		if errors.Is(err, derror.ErrInvalidTaxonomy) || errors.Is(err, derror.ErrTooManyWorkoutSlots) {
+		if errors.Is(err, derror.ErrInvalidTaxonomy) || errors.Is(err, derror.ErrTooManyWorkoutSlots) ||
+			errors.Is(err, derror.ErrInvalidBiological) {
 			return nil, status.Error(codes.InvalidArgument, err.Error())
 		}
 		return nil, status.Errorf(codes.Internal, "save health profile failed: %v", err)
@@ -138,6 +140,8 @@ func (h *GRPCHandler) SaveHealthProfile(
 		CompletionRate:   float32(res.CompletionRate),
 		AiCoachActivated: res.AICoachActivated,
 		Message:          "Health profile saved successfully",
+		MissingForPlan:   res.MissingForPlan,
+		MissingForMenu:   res.MissingForMenu,
 	}, nil
 }
 
@@ -194,7 +198,18 @@ func (h *GRPCHandler) GetProfile(ctx context.Context, req *profilev1message.GetP
 		FullName:              profile.FullName(),
 		AvatarUrl:             profile.AvatarURL(),
 		Timezone:              profile.Timezone().String(),
+		MissingForPlan:        profile.MissingForPlan(),
+		MissingForMenu:        profile.MissingForMenu(),
+		OnboardingFinishedAt:  formatOptionalTime(profile.OnboardingFinishedAt()),
 	}, nil
+}
+
+// formatOptionalTime renders t as RFC3339, or "" when unset.
+func formatOptionalTime(t time.Time) string {
+	if t.IsZero() {
+		return ""
+	}
+	return t.UTC().Format(time.RFC3339)
 }
 
 func (h *GRPCHandler) UpdateProfile(ctx context.Context, req *profilev1message.UpdateProfileRequest) (*profilev1message.UpdateProfileResponse, error) {

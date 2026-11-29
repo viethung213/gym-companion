@@ -51,6 +51,19 @@ func (r *PostgresUserProfileRepository) Save(ctx context.Context, profile *aggre
 	return nil
 }
 
+// CreateIfAbsent inserts a profile row unless the user already has one; the
+// registration consumer may run after the athlete already saved onboarding data.
+func (r *PostgresUserProfileRepository) CreateIfAbsent(ctx context.Context, profile *aggregate.UserProfile) error {
+	userModel, _, _, err := ToPersistenceModels(profile)
+	if err != nil {
+		return fmt.Errorf("map domain to persistence: %w", err)
+	}
+	if err := GetDB(ctx, r.db).Clauses(clause.OnConflict{DoNothing: true}).Create(userModel).Error; err != nil {
+		return fmt.Errorf("create user profile if absent: %w", err)
+	}
+	return nil
+}
+
 func (r *PostgresUserProfileRepository) FindByUserID(ctx context.Context, userID string) (*aggregate.UserProfile, error) {
 	db := GetDB(ctx, r.db)
 	var userModel UserProfileModel
@@ -140,9 +153,12 @@ func (r *PostgresUserProfileRepository) AddPeriodicMetric(
 		return fmt.Errorf("insert periodic metric: %w", err)
 	}
 
-	now := time.Now()
-	if err := db.Model(&UserProfileModel{}).Where("user_id = ?", userID).Update("updated_at", now).Error; err != nil {
-		return fmt.Errorf("update user profile timestamp on periodic metric: %w", err)
+	updates := map[string]any{"updated_at": time.Now()}
+	if updatedBio.HeightCm() > 0 {
+		updates["height_cm"] = updatedBio.HeightCm()
+	}
+	if err := db.Model(&UserProfileModel{}).Where("user_id = ?", userID).Updates(updates).Error; err != nil {
+		return fmt.Errorf("update user profile on periodic metric: %w", err)
 	}
 
 	return nil

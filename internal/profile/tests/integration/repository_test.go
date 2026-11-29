@@ -63,6 +63,11 @@ func ensureTablesExist(db *gorm.DB) {
 		updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
 	);`)
 
+	db.Exec("ALTER TABLE profile.users ADD COLUMN IF NOT EXISTS height_cm NUMERIC(5,2) NOT NULL DEFAULT 0;")
+	db.Exec("ALTER TABLE profile.users ADD COLUMN IF NOT EXISTS onboarding_finished_at TIMESTAMP WITH TIME ZONE;")
+	db.Exec("ALTER TABLE profile.users ADD COLUMN IF NOT EXISTS full_name VARCHAR(255) DEFAULT '';")
+	db.Exec("ALTER TABLE profile.users ADD COLUMN IF NOT EXISTS avatar_url TEXT DEFAULT '';")
+
 	db.Exec(`CREATE TABLE IF NOT EXISTS profile.body_metrics (
 		id VARCHAR(255) PRIMARY KEY,
 		user_id VARCHAR(255) NOT NULL REFERENCES profile.users(user_id) ON DELETE CASCADE,

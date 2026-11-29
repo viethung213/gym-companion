@@ -12,6 +12,8 @@ type UserProfileRepository interface {
 	// Lifecycle & Reconstitution
 	Save(ctx context.Context, profile *aggregate.UserProfile) error
 	FindByUserID(ctx context.Context, userID string) (*aggregate.UserProfile, error)
+	// CreateIfAbsent stores a new profile unless one already exists for the user.
+	CreateIfAbsent(ctx context.Context, profile *aggregate.UserProfile) error
 
 	// Surgical persistence methods (eliminate write amplification & cascade overhead)
 	UpdateProfile(ctx context.Context, profile *aggregate.UserProfile) error

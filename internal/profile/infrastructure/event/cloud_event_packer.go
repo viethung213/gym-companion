@@ -70,6 +70,7 @@ func PackCloudEvent(ev any) (*OutboxRecordData, error) {
 			Goals:          e.Goals(),
 			CompletionRate: float32(e.CompletionRate()),
 			UpdatedAt:      timestamppb.New(e.UpdatedAt()),
+			ChangedFields:  e.ChangedFields(),
 		}
 
 		payloadBytes, err = protojson.Marshal(payloadProto)

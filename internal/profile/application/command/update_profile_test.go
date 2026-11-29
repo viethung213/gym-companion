@@ -13,7 +13,7 @@ import (
 	"github.com/viethung213/gym-companion/internal/profile/domain/vo"
 )
 
-func TestUpdateProfileHandler_FiresEventOnReaching80Percent(t *testing.T) {
+func TestUpdateProfileHandler_NoCompletedBeforeOnboardingFinishes(t *testing.T) {
 	repo := newMockRepo()
 	eventPub := &mockEventPub{}
 	txManager := &mockTxManager{}
@@ -67,6 +67,6 @@ func TestUpdateProfileHandler_FiresEventOnReaching80Percent(t *testing.T) {
 	assert.True(t, updatedProfile.AICoachActivated())
 	assert.GreaterOrEqual(t, updatedProfile.CompletionRate(), 80.0)
 
-	// Verify ProfileUpdatedEvent & ProfileCompletedEvent were fired and published to Outbox
-	assert.Len(t, eventPub.published, 2)
+	// Onboarding was never finished, so only ProfileUpdated is published.
+	assert.Len(t, eventPub.published, 1)
 }

@@ -3,7 +3,6 @@ package command
 import (
 	"context"
 	"fmt"
-	"time"
 
 	"github.com/viethung213/gym-companion/internal/profile/application/port"
 	"github.com/viethung213/gym-companion/internal/profile/domain/derror"
@@ -59,16 +58,9 @@ func (h *UpdateProfileHandler) Handle(ctx context.Context, cmd UpdateProfileComm
 		return fmt.Errorf("invalid bio metrics: %w", derror.ErrInvalidBiological)
 	}
 
-	var bio vo.BiologicalMetrics
-	if cmd.DateOfBirth != "" {
-		dob, parseErr := time.Parse("2006-01-02", cmd.DateOfBirth)
-		if parseErr == nil {
-			bio, _ = vo.NewBiologicalMetricsWithDOB(cmd.WeightKg, cmd.HeightCm, dob, cmd.Gender)
-		} else {
-			bio, _ = vo.NewBiologicalMetrics(cmd.WeightKg, cmd.HeightCm, cmd.Age, cmd.Gender)
-		}
-	} else {
-		bio, _ = vo.NewBiologicalMetrics(cmd.WeightKg, cmd.HeightCm, cmd.Age, cmd.Gender)
+	bio, err := biologicalMetricsOf(cmd.WeightKg, cmd.HeightCm, cmd.DateOfBirth, cmd.Age, cmd.Gender)
+	if err != nil {
+		return fmt.Errorf("invalid bio metrics: %w", err)
 	}
 
 	profile.SetTimezone(cmd.Timezone)

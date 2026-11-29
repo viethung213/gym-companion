@@ -3,7 +3,6 @@ package consumer
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"log/slog"
 	"time"
@@ -12,9 +11,7 @@ import (
 	authv1event "github.com/viethung213/gym-companion/internal/gen/go/contracts/generic/auth/v1/event"
 	"github.com/viethung213/gym-companion/internal/profile/application/port"
 	"github.com/viethung213/gym-companion/internal/profile/domain/aggregate"
-	"github.com/viethung213/gym-companion/internal/profile/domain/derror"
 	"github.com/viethung213/gym-companion/internal/profile/domain/repository"
-	"github.com/viethung213/gym-companion/internal/profile/domain/vo"
 	sharedKafka "github.com/viethung213/gym-companion/internal/shared/kafka"
 	"google.golang.org/protobuf/encoding/protojson"
 )
@@ -116,35 +113,15 @@ func (c *UserRegisteredConsumer) ProcessMessage(ctx context.Context, msg kafka.M
 
 	for attempt := 1; attempt <= maxRetries; attempt++ {
 		processErr = c.txManager.WithTransaction(ctx, func(txCtx context.Context) error {
-			// Check if profile already exists in domain repo
-			_, findErr := c.userRepo.FindByUserID(txCtx, data.GetUserId())
-			if findErr != nil {
-				if errors.Is(findErr, derror.ErrProfileNotFound) {
-					// Create initial blank profile
-					bio, _ := vo.NewBiologicalMetrics(1.0, 1.0, 0, "")
-					blankProfile, createErr := aggregate.NewUserProfile(
-						data.GetUserId(),
-						bio,
-						"BEGINNER",
-						[]string{},
-						[]string{},
-						nil,
-						nil,
-						"FRIENDLY",
-						0,
-						0,
-						nil,
-					)
-					if createErr != nil {
-						return fmt.Errorf("create blank profile: %w", createErr)
-					}
-					blankProfile.SetIdentity(data.GetFullName(), data.GetAvatarUrl())
-					if saveErr := c.userRepo.Save(txCtx, blankProfile); saveErr != nil {
-						return fmt.Errorf("save blank profile: %w", saveErr)
-					}
-				} else {
-					return fmt.Errorf("check profile existence: %w", findErr)
-				}
+			// Name and avatar only: onboarding asks for everything else. The
+			// athlete may already have saved onboarding data; that row is kept.
+			blankProfile, createErr := aggregate.NewBlankUserProfile(data.GetUserId(), time.Now())
+			if createErr != nil {
+				return fmt.Errorf("create blank profile: %w", createErr)
+			}
+			blankProfile.SetIdentity(data.GetFullName(), data.GetAvatarUrl())
+			if saveErr := c.userRepo.CreateIfAbsent(txCtx, blankProfile); saveErr != nil {
+				return fmt.Errorf("save blank profile: %w", saveErr)
 			}
 
 			// Record processed event in outbox_log for idempotency

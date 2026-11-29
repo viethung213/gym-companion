@@ -29,6 +29,13 @@ func (m *mockRepo) Save(ctx context.Context, p *aggregate.UserProfile) error {
 	return nil
 }
 
+func (m *mockRepo) CreateIfAbsent(_ context.Context, p *aggregate.UserProfile) error {
+	if _, ok := m.profiles[p.UserID()]; !ok {
+		m.profiles[p.UserID()] = p
+	}
+	return nil
+}
+
 func (m *mockRepo) FindByUserID(ctx context.Context, userID string) (*aggregate.UserProfile, error) {
 	if m.failRepo {
 		return nil, errors.New("db error")
