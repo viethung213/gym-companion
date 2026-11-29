@@ -60,7 +60,10 @@ message SaveHealthProfileRequest {
   float body_fat_percent = 14;
   repeated contracts.supporting.exercise.v1.message.Equipment available_equipment = 15;
   repeated contracts.supporting.exercise.v1.message.MuscleGroup preferred_muscle_groups = 16;
-  string timezone = 17; // IANA name from the browser, e.g. "Asia/Ho_Chi_Minh"; empty = UTC
+  string timezone = 17; // IANA name from the browser, e.g. "Asia/Ho_Chi_Minh"; empty keeps the stored zone
+  // Marks onboarding as finished (once; never cleared). Fields left at their
+  // zero value keep what is stored, so a skipped step sends nothing.
+  bool finish_onboarding = 18;
 }
 
 message SaveHealthProfileResponse {
@@ -68,6 +71,10 @@ message SaveHealthProfileResponse {
   float completion_rate = 2;
   bool ai_coach_activated = 3;
   string message = 4;
+  // Field codes still needed before a roadmap / a menu can be generated:
+  // goal, experience_level, workout_times, equipment, weight, height, date_of_birth, gender.
+  repeated string missing_for_plan = 5;
+  repeated string missing_for_menu = 6;
 }
 
 message GetProfileRequest {
@@ -99,6 +106,9 @@ message GetProfileResponse {
   repeated contracts.supporting.exercise.v1.message.Equipment available_equipment = 22;
   repeated contracts.supporting.exercise.v1.message.MuscleGroup preferred_muscle_groups = 23;
   string timezone = 24; // IANA name; slot times and scheduled dates are wall clock in this zone
+  repeated string missing_for_plan = 25; // see SaveHealthProfileResponse.missing_for_plan
+  repeated string missing_for_menu = 26;
+  string onboarding_finished_at = 27; // RFC3339; empty until onboarding is finished or skipped
 }
 
 message UpdateProfileRequest {

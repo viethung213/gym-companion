@@ -804,3 +804,21 @@ func (c *ConnectCoachingHandler) RespondToCheckIn(
 	}
 	return res, nil
 }
+
+func (c *ConnectCoachingHandler) StartRoadmapGeneration(
+	context.Context, *pbmsg.StartRoadmapGenerationRequest,
+) (*pbmsg.StartRoadmapGenerationResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "StartRoadmapGeneration is not wired yet")
+}
+
+func (c *ConnectCoachingHandler) GetRoadmapGeneration(
+	context.Context, *pbmsg.GetRoadmapGenerationRequest,
+) (*pbmsg.GetRoadmapGenerationResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "GetRoadmapGeneration is not wired yet")
+}
+
+func (c *ConnectCoachingHandler) CancelRoadmapGeneration(
+	context.Context, *pbmsg.CancelRoadmapGenerationRequest,
+) (*pbmsg.CancelRoadmapGenerationResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "CancelRoadmapGeneration is not wired yet")
+}

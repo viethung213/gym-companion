@@ -668,3 +668,9 @@ func (c *ConnectNutritionHandler) UpdateUserAllergies(
 ) (*nutritionv1msg.UpdateUserAllergiesResponse, error) {
 	return c.grpcHandler.UpdateUserAllergies(ctx, req)
 }
+
+func (c *ConnectNutritionHandler) GenerateTodayMenu(
+	context.Context, *nutritionv1msg.GenerateTodayMenuRequest,
+) (*nutritionv1msg.GenerateTodayMenuResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "GenerateTodayMenu is not wired yet")
+}

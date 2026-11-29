@@ -13,7 +13,8 @@ message UserRegistered {
   string full_name = 4;
   google.protobuf.Timestamp registered_at = 5;
   string avatar_url = 6;
+  // Deprecated: onboarding asks for gender and date of birth; kept for wire compatibility.
   string gender = 7;
-  string date_of_birth = 8;
+  string date_of_birth = 8; // Deprecated: see gender.
   string role = 9;
 }

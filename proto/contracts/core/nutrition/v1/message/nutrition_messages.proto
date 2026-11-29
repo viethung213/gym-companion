@@ -36,6 +36,14 @@ message GetTodayMenuResponse {
   DailyMeals meals = 3;
 }
 
+message GenerateTodayMenuRequest {}
+
+message GenerateTodayMenuResponse {
+  float target_calories = 1;
+  Macros macros = 2;
+  DailyMeals meals = 3;
+}
+
 message LogMealRequest {
   string meal_name = 1;
   string meal_type = 2; // "BREAKFAST", "LUNCH", "DINNER", "SNACK"

@@ -15,4 +15,8 @@ message ProfileUpdated {
   repeated string goals = 6;
   float completion_rate = 7;
   google.protobuf.Timestamp updated_at = 8;
+  // Codes of the fields this update changed: weight, height, date_of_birth, gender, goals,
+  // experience_level, workout_times, equipment, muscle_groups, coach_style, target_weight,
+  // target_body_fat, body_fat.
+  repeated string changed_fields = 9;
 }

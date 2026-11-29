@@ -46,6 +46,15 @@ service NutritionService {
     };
   }
 
+  // Build today's menu now when the profile is ready for one (FAILED_PRECONDITION
+  // otherwise); returns the existing menu when there is one.
+  rpc GenerateTodayMenu (contracts.core.nutrition.v1.message.GenerateTodayMenuRequest) returns (contracts.core.nutrition.v1.message.GenerateTodayMenuResponse) {
+    option (google.api.http) = {
+      post: "/api/v1/nutrition/today:generate"
+      body: "*"
+    };
+  }
+
   // Ghi chép bữa ăn thực tế đã tiêu thụ
   rpc LogMeal (contracts.core.nutrition.v1.message.LogMealRequest) returns (contracts.core.nutrition.v1.message.LogMealResponse) {
     option (google.api.http) = {

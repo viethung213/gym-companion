@@ -12,6 +12,17 @@ message RoadmapInitiated {
   string user_id = 2;
   google.protobuf.Timestamp initiated_at = 3;
   contracts.core.coaching.v1.message.Roadmap roadmap = 4;
+  // The generation job that produced it; empty when a planned block was rolled over.
+  string generation_id = 5;
+}
+
+// RoadmapGenerationFailed is published when a queued roadmap generation ends
+// without a roadmap (not when the athlete cancels it).
+message RoadmapGenerationFailed {
+  string user_id = 1;
+  string generation_id = 2;
+  string reason = 3;
+  google.protobuf.Timestamp failed_at = 4;
 }
 
 message RoadmapAdjusted {
