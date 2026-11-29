@@ -7,11 +7,10 @@ import (
 	"testing"
 
 	"github.com/google/uuid"
+	workoutexecutionv1message "github.com/viethung213/gym-companion/internal/gen/go/contracts/core/workout_execution/v1/message"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/status"
-
-	workoutexecutionv1message "github.com/viethung213/gym-companion/internal/gen/go/contracts/core/workout_execution/v1/message"
 )
 
 func TestActiveSessionCancel_E2E(t *testing.T) {
