@@ -124,7 +124,8 @@ func TestConnectUserProfileReader_Success(t *testing.T) {
 						Severity: exercisemsg.InjurySeverity_INJURY_SEVERITY_MILD,
 					},
 				},
-				UpdatedAt: time.Now().Format(time.RFC3339),
+				UpdatedAt:      time.Now().Format(time.RFC3339),
+				MissingForPlan: []string{"experience_level"},
 			}, nil
 		},
 	}
@@ -153,6 +154,7 @@ func TestConnectUserProfileReader_Success(t *testing.T) {
 	assert.Equal(t, taxonomy.JointRegionShoulder, profile.ActiveInjuries[0].Region)
 	assert.Equal(t, taxonomy.MuscleGroupShoulders, profile.ActiveInjuries[0].Muscle)
 	assert.Equal(t, taxonomy.InjurySeverityMild, profile.ActiveInjuries[0].Severity)
+	assert.Equal(t, []string{"experience_level"}, profile.MissingForPlan, "readiness comes from the profile context")
 }
 
 func TestConnectUserProfileReader_NotFound_Error(t *testing.T) {

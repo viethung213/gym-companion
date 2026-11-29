@@ -8,6 +8,7 @@ import (
 
 	"github.com/viethung213/gym-companion/internal/coaching/domain/checkin"
 	"github.com/viethung213/gym-companion/internal/coaching/domain/event"
+	"github.com/viethung213/gym-companion/internal/coaching/domain/generation"
 	"github.com/viethung213/gym-companion/internal/coaching/domain/roadmap"
 )
 
@@ -163,4 +164,33 @@ type RoadmapLifecycleStore interface {
 type RoadmapRef struct {
 	RoadmapID string
 	UserID    string
+}
+
+// GenerationQueue stores roadmap generations: it is both the queue the
+// dispatcher draws from and the status the athlete reads. Every transition out
+// of RUNNING applies only while the generation is still RUNNING (false
+// otherwise: it was cancelled or settled elsewhere).
+type GenerationQueue interface {
+	// Enqueue queues a generation, or returns the athlete's unfinished one. A
+	// sourceEventID already used returns generation.ErrDuplicateEvent.
+	Enqueue(ctx context.Context, userID string, trigger generation.Trigger, sourceEventID string, now time.Time) (generation.Generation, error)
+	// Latest returns the athlete's newest generation; nil when there is none.
+	Latest(ctx context.Context, userID string) (*generation.Generation, error)
+	// Get returns a generation by id; nil when there is none.
+	Get(ctx context.Context, id string) (*generation.Generation, error)
+	// Cancel ends the athlete's queued or running generation.
+	Cancel(ctx context.Context, id, userID string, now time.Time) (bool, error)
+	// ClaimNext moves the oldest due queued generation to RUNNING; nil when none is due.
+	ClaimNext(ctx context.Context, now time.Time) (*generation.Generation, error)
+	// Succeed records the roadmap; pending reports a profile change waiting on it.
+	Succeed(ctx context.Context, id, roadmapID string, now time.Time) (pending, ok bool, err error)
+	Fail(ctx context.Context, id, reason string, now time.Time) (bool, error)
+	// Requeue puts a running generation back in the queue until at.
+	Requeue(ctx context.Context, id string, at time.Time, reason string) (bool, error)
+	// FailStale fails the generations RUNNING since before startedBefore and returns them.
+	FailStale(ctx context.Context, startedBefore, now time.Time) ([]generation.Generation, error)
+	// MarkPendingChange flags the athlete's running generation; false when none runs.
+	MarkPendingChange(ctx context.Context, userID string) (bool, error)
+	// QueueStats reports the queued count and the oldest queued creation time.
+	QueueStats(ctx context.Context) (queued int, oldest *time.Time, err error)
 }

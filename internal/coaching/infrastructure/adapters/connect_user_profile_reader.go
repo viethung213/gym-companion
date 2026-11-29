@@ -74,6 +74,7 @@ func (c *ConnectUserProfileReader) GetProfile(ctx context.Context, userID string
 		HeightCm:        float64(data.GetHeightCm()),
 		Age:             int(data.GetAge()),
 		ExperienceLevel: strings.TrimSpace(data.GetExperienceLevel()),
+		MissingForPlan:  data.GetMissingForPlan(),
 	}
 
 	if profile.UserID == "" {

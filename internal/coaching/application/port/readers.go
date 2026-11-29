@@ -54,6 +54,9 @@ type Profile struct {
 	Location       *time.Location
 	ActiveInjuries []InjuryStatus
 	UpdatedAt      time.Time
+	// MissingForPlan lists the profile fields a roadmap still needs, as the
+	// Profile context reports them (empty when ready). Defaults never fill it.
+	MissingForPlan []string
 }
 
 // Athlete returns the eligibility view of the profile: owned equipment,
