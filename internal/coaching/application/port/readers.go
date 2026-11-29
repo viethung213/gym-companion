@@ -106,6 +106,10 @@ func (p *Profile) Zone() *time.Location {
 	return p.Location
 }
 
+// ErrProfileNotFound means the athlete has no profile yet (registration is
+// still being processed): nothing a roadmap needs is known.
+var ErrProfileNotFound = errors.New("profile not found")
+
 // UserProfileReader is the port for querying the Profile bounded context.
 type UserProfileReader interface {
 	GetProfile(ctx context.Context, userID string) (Profile, error)

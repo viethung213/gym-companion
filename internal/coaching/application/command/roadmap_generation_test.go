@@ -3,6 +3,7 @@ package command
 import (
 	"context"
 	"errors"
+	"fmt"
 	"sync"
 	"testing"
 	"time"
@@ -166,10 +167,16 @@ func (q *memQueue) status(id string) generation.Status {
 	return g.Status
 }
 
-// readinessProfiles reports the missing list it holds.
-type readinessProfiles struct{ missing []string }
+// readinessProfiles reports the missing list it holds, or err.
+type readinessProfiles struct {
+	missing []string
+	err     error
+}
 
 func (r *readinessProfiles) GetProfile(_ context.Context, userID string) (port.Profile, error) {
+	if r.err != nil {
+		return port.Profile{}, r.err
+	}
 	return port.Profile{UserID: userID, MissingForPlan: r.missing}, nil
 }
 
@@ -416,5 +423,25 @@ func TestCancel_OwnedOnly(t *testing.T) {
 	g, err := cancel.Handle(context.Background(), "user-1", job.ID)
 	if err != nil || g.Status != generation.StatusCancelled {
 		t.Fatalf("cancel = %v %v, want CANCELLED", g.Status, err)
+	}
+}
+
+func TestStart_MissingProfileIsIncomplete(t *testing.T) {
+	f := newGenFixture()
+	f.profiles.err = fmt.Errorf("gateway: %w", port.ErrProfileNotFound)
+	_, err := f.start.Handle(context.Background(), StartRoadmapGenerationCommand{UserID: "user-1", Trigger: generation.TriggerUser})
+	if !errors.Is(err, generation.ErrProfileIncomplete) {
+		t.Fatalf("err = %v, want ErrProfileIncomplete for an athlete with no profile yet", err)
+	}
+}
+
+func TestRun_MissingProfileFails(t *testing.T) {
+	f := newGenFixture()
+	job := f.claim(t)
+	f.profiles.err = fmt.Errorf("gateway: %w", port.ErrProfileNotFound)
+	f.run.Handle(context.Background(), job)
+	g, _ := f.queue.Get(context.Background(), job.ID)
+	if g.Status != generation.StatusFailed || g.Error != generation.ReasonProfileIncomplete {
+		t.Fatalf("got %s %q, want FAILED profile_incomplete (not a retry)", g.Status, g.Error)
 	}
 }

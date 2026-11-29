@@ -62,6 +62,9 @@ func (c *ConnectUserProfileReader) GetProfile(ctx context.Context, userID string
 	info.RequestHeader().Set(middleware.HeaderInternalToken, tokenStr)
 
 	res, err := c.client.GetProfile(ctx, req)
+	if connect.CodeOf(err) == connect.CodeNotFound {
+		return port.Profile{}, fmt.Errorf("gateway get profile for coaching user %s: %w", userID, port.ErrProfileNotFound)
+	}
 	if err != nil {
 		return port.Profile{}, fmt.Errorf("gateway get profile for coaching user %s: %w", userID, err)
 	}

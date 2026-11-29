@@ -174,7 +174,7 @@ func TestConnectUserProfileReader_NotFound_Error(t *testing.T) {
 	reader := adapters.NewConnectUserProfileReader(server.URL, "test-secret", server.Client())
 	_, err := reader.GetProfile(context.Background(), "unknown-user")
 
-	require.Error(t, err)
+	require.ErrorIs(t, err, port.ErrProfileNotFound)
 }
 
 func TestConnectUserProfileReader_EmptyUserID(t *testing.T) {

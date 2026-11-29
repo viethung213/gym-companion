@@ -49,6 +49,9 @@ func (h *StartRoadmapGenerationHandler) Handle(ctx context.Context, cmd StartRoa
 		return generation.Generation{}, errors.New("user_id is required")
 	}
 	profile, err := h.profiles.GetProfile(ctx, cmd.UserID)
+	if errors.Is(err, port.ErrProfileNotFound) {
+		return generation.Generation{}, fmt.Errorf("%w: no profile yet", generation.ErrProfileIncomplete)
+	}
 	if err != nil {
 		return generation.Generation{}, fmt.Errorf("read profile: %w", err)
 	}
@@ -141,11 +144,11 @@ func (h *RunRoadmapGenerationHandler) Handle(ctx context.Context, job generation
 	store := context.WithoutCancel(ctx)
 
 	profile, err := h.profiles.GetProfile(ctx, job.UserID)
-	if err != nil {
+	if err != nil && !errors.Is(err, port.ErrProfileNotFound) {
 		h.retryOrFail(store, &job, fmt.Errorf("read profile: %w", err), true)
 		return
 	}
-	if len(profile.MissingForPlan) > 0 {
+	if err != nil || len(profile.MissingForPlan) > 0 {
 		// The profile changed while the generation waited in the queue.
 		h.fail(store, &job, generation.ReasonProfileIncomplete)
 		return
