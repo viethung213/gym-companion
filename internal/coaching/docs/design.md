@@ -60,14 +60,14 @@ flowchart LR
 
 | Signal / Event | Nguồn Event (Context) | Quy tắc Nghiệp vụ (SSOT) | Tóm tắt Xử lý |
 |---|---|---|---|
-| `ProfileUpdated` | `Profile Context` | [FR-AC-06](../../../docs/NGHIEP_VU_COT_LOI_BABOK.md#L79) | Re-generate giáo án tất cả các buổi chưa tập trong 4 tuần (`scheduled_date >= today` & `PENDING`) phù hợp với dụng cụ/lịch rảnh mới |
-| `InjuryReported` | `Profile Context` | [FR-AC-03](../../../docs/NGHIEP_VU_COT_LOI_BABOK.md#L76) | Khóa bài vi phạm tác động vào vùng chấn thương, Agent tìm bài thay thế an toàn |
-| `InjuryRecovered` (Post-Injury) | `Profile Context` | [BR-AC-09](../../../docs/NGHIEP_VU_COT_LOI_BABOK.md#L140) | Áp dụng cơ chế bảo vệ 3 buổi đầu ($\le 50\%$ tạ PR, Machine/Cable, $RPE \le 7$) |
-| B1 — Bỏ tập cấp tính / Mất tích | `Coaching Context` | [BR-AC-05](../../../docs/NGHIEP_VU_COT_LOI_BABOK.md#L136) | Tập tiếp từ buổi gần nhất hoặc đặt lại lịch tuần này |
-| B2 — Schedule mismatch | `Coaching Context` | [BR-AC-06](../../../docs/NGHIEP_VU_COT_LOI_BABOK.md#L137) | Dời slot sang ngày rảnh khác |
-| B3 — Tập ngoài lịch (Unscheduled Workout) | `Workout Execution` | [BR-AC-07](../../../docs/NGHIEP_VU_COT_LOI_BABOK.md#L138) | Check-in phân loại 3 nguyên nhân (quá nhẹ, thừa thời gian, quá sức/nguy hiểm) |
-| B4 — Chai lỳ cơ (Plateau) | `Workout Execution` | [BR-AC-08](../../../docs/NGHIEP_VU_COT_LOI_BABOK.md#L139) | Đổi biến thể bài tập tương đương, điều chỉnh rep/set, hoặc đổi thứ tự bài |
-| Trigger A — Đánh giá định kỳ | `Coaching Context` | [BR-AC-04](../../../docs/NGHIEP_VU_COT_LOI_BABOK.md#L135) | Tính $SCR$ và $\Delta RPE$, tăng tải theo double progression do code tính (tăng rep trong dải của số rep đã kê: 4–6, 8–12 hoặc 15–20; chạm đỉnh dải thì lên 1 nấc tạ và rep về đáy dải), Deload khi 3 buổi vượt RPE kê cao nhất ≥ 1 hoặc ΔRPE ≥ +2 (code tự cắt 30% set chính trừ tuần DELOAD, 10% tạ), hoặc giảm 1 buổi/tuần ($SCR < 50\%$) |
+| `ProfileUpdated` | `Profile Context` | [FR-AC-06](../../../docs/NGHIEP_VU_COT_LOI_BABOK.md#L81) | Re-generate giáo án tất cả các buổi chưa tập trong 4 tuần (`scheduled_date >= today` & `PENDING`) phù hợp với dụng cụ/lịch rảnh mới |
+| `InjuryReported` | `Profile Context` | [FR-AC-03](../../../docs/NGHIEP_VU_COT_LOI_BABOK.md#L78) | Khóa bài vi phạm tác động vào vùng chấn thương, Agent tìm bài thay thế an toàn |
+| `InjuryRecovered` (Post-Injury) | `Profile Context` | [BR-AC-09](../../../docs/NGHIEP_VU_COT_LOI_BABOK.md#L144) | Áp dụng cơ chế bảo vệ 3 buổi đầu ($\le 50\%$ tạ PR, Machine/Cable, $RPE \le 7$) |
+| B1 — Bỏ tập liên tiếp | `Coaching Context` | [BR-AC-05](../../../docs/NGHIEP_VU_COT_LOI_BABOK.md#L140) | Đề xuất check-in: đồng ý thì code giảm tải các buổi training chưa tập trong 7 ngày tới, trừ tuần DELOAD (−30% set chính, −10% tạ theo nấc, RPE về đáy pha; không gọi AI); không tự đổi lịch khi chưa đồng ý |
+| B2 — Schedule mismatch | `Coaching Context` | [BR-AC-06](../../../docs/NGHIEP_VU_COT_LOI_BABOK.md#L141) | Đề xuất check-in theo slot: dời hoặc bỏ slot trong hồ sơ (qua `ProfileUpdated`); từ chối thì không hỏi lại slot đó |
+| B3 — Tập ngoài lịch (Unscheduled Workout) | `Workout Execution` | [BR-AC-07](../../../docs/NGHIEP_VU_COT_LOI_BABOK.md#L142) | Check-in phân loại 3 nguyên nhân (quá nhẹ, thừa thời gian, quá sức/nguy hiểm) |
+| B4 — Chai lỳ cơ (Plateau) | `Workout Execution` | [BR-AC-08](../../../docs/NGHIEP_VU_COT_LOI_BABOK.md#L143) | Đổi biến thể bài tập tương đương, điều chỉnh rep/set, hoặc đổi thứ tự bài |
+| Trigger A — Đánh giá định kỳ | `Coaching Context` | [BR-AC-04](../../../docs/NGHIEP_VU_COT_LOI_BABOK.md#L139) | Tính $SCR$ và $\Delta RPE$, tăng tải theo double progression do code tính (tăng rep trong dải của số rep đã kê: 4–6, 8–12 hoặc 15–20; chạm đỉnh dải thì lên 1 nấc tạ và rep về đáy dải), Deload khi 3 buổi vượt RPE kê cao nhất ≥ 1 hoặc ΔRPE ≥ +2 (code tự cắt 30% set chính trừ tuần DELOAD, 10% tạ), hoặc giảm 1 buổi/tuần ($SCR < 50\%$) |
 
 ---
 
