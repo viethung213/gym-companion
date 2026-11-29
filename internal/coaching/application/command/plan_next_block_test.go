@@ -9,6 +9,7 @@ import (
 
 	"github.com/viethung213/gym-companion/internal/coaching/application/port"
 	domainevent "github.com/viethung213/gym-companion/internal/coaching/domain/event"
+	"github.com/viethung213/gym-companion/internal/coaching/domain/generation"
 	"github.com/viethung213/gym-companion/internal/coaching/domain/guardrail"
 	"github.com/viethung213/gym-companion/internal/coaching/domain/roadmap"
 	"github.com/viethung213/gym-companion/internal/coaching/domain/service"
@@ -411,41 +412,38 @@ func TestCreateAdhoc_AfterTheBlockEndedLandsInTheNextOne(t *testing.T) {
 	}
 }
 
-// freshStarter stands in for InitiateRoadmapHandler: it activates roadmap rm.
+// freshStarter stands in for StartRoadmapGenerationHandler: it records the request.
 type freshStarter struct {
-	repo  *rotationRepo
-	rm    *roadmap.Roadmap
-	calls int
+	calls    int
+	triggers []generation.Trigger
 }
 
-func (f *freshStarter) Handle(context.Context, InitiateRoadmapCommand) (*InitiateRoadmapResult, error) {
+func (f *freshStarter) Handle(_ context.Context, cmd StartRoadmapGenerationCommand) (generation.Generation, error) {
 	f.calls++
-	f.repo.byID[f.rm.ID()] = f.rm
-	return &InitiateRoadmapResult{Roadmap: f.rm}, nil
+	f.triggers = append(f.triggers, cmd.Trigger)
+	return generation.Generation{ID: "gen-1", UserID: cmd.UserID, Status: generation.StatusQueued}, nil
 }
 
 // Seen in review: an ad-hoc session asked for after a trained block ended with
 // no successor rolled it over, but the fresh roadmap StartFresh asks for was
-// never started, and the worker no longer saw the block. It is started here.
-func TestCreateAdhoc_AfterTheBlockEndedStartsAFreshRoadmap(t *testing.T) {
+// never started, and the worker no longer saw the block. It is queued here;
+// the session waits for the roadmap instead of the request waiting for the model.
+func TestCreateAdhoc_AfterTheBlockEndedQueuesAFreshRoadmap(t *testing.T) {
 	repo := newRotationRepo(blockA(t))
 	now := time.Date(2026, 11, 30, 0, 10, 0, 0, time.UTC)
-	starter := &freshStarter{repo: repo, rm: blockStarting(t, "c", time.Date(2026, 11, 30, 0, 0, 0, 0, time.UTC))}
+	starter := &freshStarter{}
 	n := 0
 	h := NewCreateAdhocSessionHandler(fakeTx{}, repo, benchOnly(), zoneProfiles{loc: time.UTC},
 		&idGeneratorMock{fn: func() string { n++; return fmt.Sprintf("id-%d", n) }}, &clockMock{now: now}).
 		WithRollover(newRollOver(repo, &captureOutbox{}, now)).
 		WithFreshStart(starter)
 
-	res, err := h.Handle(context.Background(), CreateAdhocSessionCommand{UserID: "u-1", ExerciseIDs: []string{"ex-1"}})
-	if err != nil {
-		t.Fatalf("Handle: %v", err)
+	_, err := h.Handle(context.Background(), CreateAdhocSessionCommand{UserID: "u-1", ExerciseIDs: []string{"ex-1"}})
+	if !errors.Is(err, roadmap.ErrRoadmapNotFound) {
+		t.Fatalf("err = %v, want ErrRoadmapNotFound while the fresh roadmap is generated", err)
 	}
-	if starter.calls != 1 {
-		t.Errorf("fresh starts = %d, want 1", starter.calls)
-	}
-	if got := res.SessionPlan.Info().RoadmapID; got != "c" {
-		t.Errorf("session placed in roadmap %s, want the fresh roadmap c", got)
+	if starter.calls != 1 || starter.triggers[0] != generation.TriggerBlockEnded {
+		t.Errorf("fresh starts = %d %v, want 1 BLOCK_ENDED", starter.calls, starter.triggers)
 	}
 }
 

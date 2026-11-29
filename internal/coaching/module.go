@@ -227,8 +227,8 @@ func Initialize(ctx context.Context, deps *ModuleDeps) (*coachingGrpc.Server, po
 		}
 		if createAdhocHandler != nil {
 			createAdhocHandler.WithRollover(rollOverHandler)
-			if initiateHandler != nil {
-				createAdhocHandler.WithFreshStart(initiateHandler)
+			if startGenerationHandler != nil {
+				createAdhocHandler.WithFreshStart(startGenerationHandler)
 			}
 		}
 	}
@@ -313,8 +313,8 @@ func Initialize(ctx context.Context, deps *ModuleDeps) (*coachingGrpc.Server, po
 			txMgr, deps.RoadmapRepo, lifecycle, coachAgent, guard, deps.ProfileReader, clock,
 		)
 		lifecycleWorker = worker.NewRoadmapLifecycleWorker(lifecycle, rollOverHandler, reviewHandler, planHandler, lifecycleInterval)
-		if initiateHandler != nil {
-			lifecycleWorker.WithInitiator(initiateHandler)
+		if startGenerationHandler != nil {
+			lifecycleWorker.WithInitiator(startGenerationHandler)
 		}
 		if regenerateHandler != nil {
 			lifecycleWorker.WithRegenerator(regenerateHandler)
@@ -341,10 +341,14 @@ func Initialize(ctx context.Context, deps *ModuleDeps) (*coachingGrpc.Server, po
 			}
 		}
 
+		var applyProfileChange *command.ApplyProfileChangeHandler
+		if regenerateHandler != nil {
+			applyProfileChange = command.NewApplyProfileChangeHandler(genQueue, regenerateHandler)
+		}
 		consumerMgr = consumer.NewConsumerManager(
 			deps.KafkaRegistry,
-			initiateHandler,
-			regenerateHandler,
+			startGenerationHandler,
+			applyProfileChange,
 			completeSessionHandler,
 			abortSessionHandler,
 			outboxRepo,
