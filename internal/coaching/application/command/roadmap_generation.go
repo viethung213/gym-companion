@@ -158,6 +158,9 @@ func (h *RunRoadmapGenerationHandler) Handle(ctx context.Context, job generation
 	defer cancel()
 	draft, err := h.drafts.Draft(draftCtx, job.UserID)
 	switch {
+	case err != nil && errors.Is(ctx.Err(), context.Canceled):
+		// The athlete cancelled it: the generation is already CANCELLED.
+		slog.InfoContext(store, "Roadmap generation stopped: cancelled", slog.String("generation_id", job.ID))
 	case errors.Is(err, roadmap.ErrActiveRoadmapExists):
 		h.adoptActive(store, &job)
 	case err != nil:

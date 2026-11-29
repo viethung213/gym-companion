@@ -104,6 +104,17 @@ func (r *GenerationRepository) Enqueue(
 			return generation.Generation{}, err
 		}
 		if unfinished != nil {
+			if source.Valid && unfinished.SourceEventID == "" {
+				// Remember the event on the job it joined, so its redelivery after a
+				// cancel queues nothing. A conflict (another job took this id) is fine.
+				if err := r.getDB(ctx).Exec(`UPDATE coaching.roadmap_generations SET source_event_id = ?
+					WHERE id = ? AND source_event_id IS NULL
+					AND NOT EXISTS (SELECT 1 FROM coaching.roadmap_generations WHERE source_event_id = ?)`,
+					source, unfinished.ID, sourceEventID).Error; err != nil {
+					return generation.Generation{}, fmt.Errorf("record event on roadmap generation: %w", err)
+				}
+				unfinished.SourceEventID = sourceEventID
+			}
 			return *unfinished, nil
 		}
 		if source.Valid {

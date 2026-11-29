@@ -216,3 +216,24 @@ func TestGenerationQueue_FailStaleAndRequeue(t *testing.T) {
 	assert.True(t, at.Equal(got.NextRunAt))
 	assert.Nil(t, got.StartedAt)
 }
+
+// The athlete started a generation; the ProfileCompleted event arrives while it
+// is unfinished. After a cancel, a redelivery of that event must queue nothing.
+func TestGenerationQueue_EventJoiningAnUnfinishedJobIsRemembered(t *testing.T) {
+	t0 := genT0()
+	q, db := generationQueue(t)
+	ctx := context.Background()
+	user := newUser(t, db)
+	event := uuid.NewString()
+
+	started, err := q.Enqueue(ctx, user, generation.TriggerUser, "", t0)
+	require.NoError(t, err)
+	joined, err := q.Enqueue(ctx, user, generation.TriggerProfileReady, event, t0.Add(time.Second))
+	require.NoError(t, err)
+	require.Equal(t, started.ID, joined.ID)
+
+	_, err = q.Cancel(ctx, started.ID, user, t0.Add(2*time.Second))
+	require.NoError(t, err)
+	_, err = q.Enqueue(ctx, user, generation.TriggerProfileReady, event, t0.Add(3*time.Second))
+	assert.ErrorIs(t, err, generation.ErrDuplicateEvent)
+}

@@ -445,3 +445,20 @@ func TestRun_MissingProfileFails(t *testing.T) {
 		t.Fatalf("got %s %q, want FAILED profile_incomplete (not a retry)", g.Status, g.Error)
 	}
 }
+
+func TestRun_CancelledContextWritesNothing(t *testing.T) {
+	f := newGenFixture()
+	job := f.claim(t)
+	_, _ = f.queue.Cancel(context.Background(), job.ID, "user-1", f.clock.t)
+	ctx, cancel := context.WithCancel(context.Background())
+	f.agent.during = cancel
+	f.agent.err = context.Canceled
+
+	f.run.Handle(ctx, job)
+	if got := f.queue.status(job.ID); got != generation.StatusCancelled {
+		t.Fatalf("status = %s, want CANCELLED", got)
+	}
+	if len(f.outbox.events) != 0 {
+		t.Fatalf("events = %v, want none", f.outbox.events)
+	}
+}
