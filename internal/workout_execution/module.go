@@ -90,6 +90,7 @@ func Initialize(ctx context.Context, deps ModuleDeps) (*workoutGRPC.GRPCHandler,
 	listMotionSpecsQuery := query.NewListMotionSpecificationsQueryHandler(motionRepo)
 	searchMotionSpecsQuery := query.NewSearchMotionSpecificationsQueryHandler(motionRepo)
 	getMotionSpecStatsQuery := query.NewGetMotionSpecificationStatsQueryHandler(motionRepo)
+	getActiveSessionQuery := query.NewGetActiveWorkoutSessionQueryHandler(sessionRepo)
 	getPresignedUploadURLQuery := query.NewGetPresignedUploadURLQueryHandler(storageProvider)
 
 	// Solo Match streaming dependencies (Redis-backed distributed live sync via ModuleDeps)
@@ -130,6 +131,7 @@ func Initialize(ctx context.Context, deps ModuleDeps) (*workoutGRPC.GRPCHandler,
 		getPresignedUploadURLQuery,
 		patchMotionSpecAssetHandler,
 		soloTrackingService,
+		getActiveSessionQuery,
 	)
 
 	// Kafka Setup

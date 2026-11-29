@@ -71,6 +71,13 @@ service WorkoutExecutionService {
     };
   }
 
+  // Buổi tập đang diễn ra của user (nếu có), dùng để tiếp tục hoặc hủy khi xung đột
+  rpc GetActiveWorkoutSession (contracts.core.workout_execution.v1.message.GetActiveWorkoutSessionRequest) returns (contracts.core.workout_execution.v1.message.GetActiveWorkoutSessionResponse) {
+    option (google.api.http) = {
+      get: "/api/v1/execution/active-session"
+    };
+  }
+
   // Kết thúc buổi tập và xuất báo cáo
   rpc CompleteWorkoutSession (contracts.core.workout_execution.v1.message.CompleteWorkoutSessionRequest) returns (contracts.core.workout_execution.v1.message.CompleteWorkoutSessionResponse) {
     option (google.api.http) = {

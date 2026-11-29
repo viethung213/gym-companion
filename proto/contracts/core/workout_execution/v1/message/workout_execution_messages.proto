@@ -60,6 +60,20 @@ message AbortWorkoutSessionResponse {
   google.protobuf.Timestamp aborted_at = 2;
 }
 
+// Request/Response cho GetActiveWorkoutSession
+message GetActiveWorkoutSessionRequest {}
+
+message GetActiveWorkoutSessionResponse {
+  ActiveWorkoutSession session = 1; // unset when the user has no session in progress
+}
+
+message ActiveWorkoutSession {
+  string session_id = 1;
+  string plan_id = 2;
+  google.protobuf.Timestamp started_at = 3;
+  google.protobuf.Timestamp updated_at = 4;
+}
+
 // Request/Response cho CompleteWorkoutSession
 message CompleteWorkoutSessionRequest {
   string session_id = 1;
