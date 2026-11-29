@@ -3,7 +3,6 @@ package service
 import (
 	"reflect"
 	"testing"
-	"time"
 )
 
 func TestEvaluateTriggerA_ProgressiveOverload(t *testing.T) {
@@ -93,31 +92,6 @@ func TestEvaluateTriggerA_EmptyReturnsNoOp(t *testing.T) {
 
 	if d.Kind != AdaptationNoOp {
 		t.Errorf("expected NoOp, got %v", d.Kind)
-	}
-}
-
-func TestDetectSignalB2_SameWeekdaySkipped(t *testing.T) {
-	e := NewAdaptiveCoachEngine()
-
-	base := time.Date(2026, 7, 6, 0, 0, 0, 0, time.UTC) // Monday
-	// 3 weeks with Monday always skipped, other days sometimes completed.
-
-	history := []SessionOutcome{
-		{ScheduledDate: base, Skipped: true, Weekday: time.Monday},
-		{ScheduledDate: base.AddDate(0, 0, 2), WasCompleted: true, Weekday: time.Wednesday},
-		{ScheduledDate: base.AddDate(0, 0, 7), Skipped: true, Weekday: time.Monday},
-		{ScheduledDate: base.AddDate(0, 0, 9), WasCompleted: true, Weekday: time.Wednesday},
-		{ScheduledDate: base.AddDate(0, 0, 14), Skipped: true, Weekday: time.Monday},
-	}
-
-	d := e.DetectSignalB2(history)
-
-	if d.Kind != AdaptationSignalB2ScheduleMismatch {
-		t.Fatalf("expected B2, got %v", d.Kind)
-	}
-
-	if d.Params.StaleWeekday != time.Monday {
-		t.Errorf("expected Monday, got %v", d.Params.StaleWeekday)
 	}
 }
 

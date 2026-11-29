@@ -125,6 +125,16 @@ message UpdateProfileResponse {
   string message = 2;
 }
 
+// ReplaceWorkoutSlotRequest swaps one weekly slot, e.g. "wed:17:30-19:00"; an empty
+// to_slot removes it.
+message ReplaceWorkoutSlotRequest {
+  string user_id = 1; // empty means the caller
+  string from_slot = 2;
+  string to_slot = 3;
+}
+
+message ReplaceWorkoutSlotResponse {}
+
 message LogPeriodicMetricsRequest {
   float weight_kg = 1;
   float body_fat_percent = 2;

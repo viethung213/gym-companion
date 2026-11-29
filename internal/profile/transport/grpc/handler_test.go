@@ -158,6 +158,7 @@ func setupGRPCHandler(repo *mockRepo) *grpc.GRPCHandler {
 	getHandler := query.NewGetProfileHandler(repo)
 	getMetricsHandler := query.NewGetBodyMetricsHistoryHandler(repo)
 	getInjuriesHandler := query.NewGetInjuryHistoryHandler(repo)
+	replaceSlotHandler := command.NewReplaceWorkoutSlotHandler(repo, eventRecorder, txManager)
 
 	return grpc.NewGRPCHandler(
 		saveHandler,
@@ -169,6 +170,7 @@ func setupGRPCHandler(repo *mockRepo) *grpc.GRPCHandler {
 		getHandler,
 		getMetricsHandler,
 		getInjuriesHandler,
+		replaceSlotHandler,
 	)
 }
 
@@ -485,4 +487,57 @@ func TestGRPCHandler_Endpoints(t *testing.T) {
 		assert.Equal(t, "grpc-user-1", cRes.GetUserId())
 		assert.Equal(t, name, cRes.GetFullName())
 	})
+}
+
+func TestGRPCHandler_ReplaceWorkoutSlot(t *testing.T) {
+	repo := &mockRepo{profiles: make(map[string]*aggregate.UserProfile)}
+	handler := setupGRPCHandler(repo)
+	bio, err := vo.NewBiologicalMetrics(70, 172, 25, "MALE")
+	require.NoError(t, err)
+	p, err := aggregate.NewUserProfile("slot-user", bio, "BEGINNER", nil,
+		[]string{"mon:06:00-07:00", "wed:17:30-19:00"}, nil, nil, "", 0, 0, nil)
+	require.NoError(t, err)
+	repo.profiles["slot-user"] = p
+	self := middleware.WithActor(context.Background(), "slot-user", "User")
+
+	_, err = handler.ReplaceWorkoutSlot(self, &profilev1message.ReplaceWorkoutSlotRequest{
+		FromSlot: "wed:17:30-19:00", ToSlot: "thu:17:30-19:00",
+	})
+	require.NoError(t, err)
+	assert.Equal(t, []string{"mon:06:00-07:00", "thu:17:30-19:00"}, repo.profiles["slot-user"].PreferredWorkoutTimes())
+
+	// Coaching calls with an internal admin token on the athlete's behalf.
+	admin := middleware.WithActor(context.Background(), "slot-user", "Admin")
+	_, err = handler.ReplaceWorkoutSlot(admin, &profilev1message.ReplaceWorkoutSlotRequest{
+		UserId: "slot-user", FromSlot: "thu:17:30-19:00",
+	})
+	require.NoError(t, err)
+	assert.Equal(t, []string{"mon:06:00-07:00"}, repo.profiles["slot-user"].PreferredWorkoutTimes())
+
+	require.NoError(t, repo.profiles["slot-user"].ReplaceWorkoutSlot("mon:06:00-07:00", "tue:06:00-07:00"))
+	for name, req := range map[string]*profilev1message.ReplaceWorkoutSlotRequest{
+		"not found": {FromSlot: "fri:06:00-07:00", ToSlot: "sat:06:00-07:00"},
+		"last slot": {FromSlot: "tue:06:00-07:00"},
+		"duplicate": {FromSlot: "tue:06:00-07:00", ToSlot: "TUE 06:00-07:00"},
+	} {
+		_, err = handler.ReplaceWorkoutSlot(self, req)
+		assert.Equal(t, codes.FailedPrecondition, status.Code(err), name)
+	}
+	_, err = handler.ReplaceWorkoutSlot(self, &profilev1message.ReplaceWorkoutSlotRequest{
+		FromSlot: "tue:06:00-07:00", ToSlot: "someday",
+	})
+	assert.Equal(t, codes.InvalidArgument, status.Code(err), "unreadable target")
+
+	other := middleware.WithActor(context.Background(), "intruder", "User")
+	_, err = handler.ReplaceWorkoutSlot(other, &profilev1message.ReplaceWorkoutSlotRequest{
+		UserId: "slot-user", FromSlot: "tue:06:00-07:00",
+	})
+	assert.Equal(t, codes.PermissionDenied, status.Code(err))
+
+	_, err = handler.ReplaceWorkoutSlot(context.Background(), &profilev1message.ReplaceWorkoutSlotRequest{})
+	assert.Equal(t, codes.Unauthenticated, status.Code(err))
+
+	nobody := middleware.WithActor(context.Background(), "nobody", "User")
+	_, err = handler.ReplaceWorkoutSlot(nobody, &profilev1message.ReplaceWorkoutSlotRequest{FromSlot: "mon:06:00-07:00"})
+	assert.Equal(t, codes.NotFound, status.Code(err))
 }

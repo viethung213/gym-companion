@@ -198,12 +198,15 @@ message SuggestAdHocSessionResponse {
 enum CheckInKind {
   CHECK_IN_KIND_UNSPECIFIED = 0;
   CHECK_IN_KIND_MISSED_STREAK = 1;
+  CHECK_IN_KIND_STUCK_SLOT = 2;
 }
 
 enum CheckInChoice {
   CHECK_IN_CHOICE_UNSPECIFIED = 0;
   CHECK_IN_CHOICE_EASE_NEXT_7_DAYS = 1;
   CHECK_IN_CHOICE_KEEP = 2;
+  CHECK_IN_CHOICE_MOVE_SLOT = 3;
+  CHECK_IN_CHOICE_REMOVE_SLOT = 4;
 }
 
 message CheckIn {
@@ -213,6 +216,9 @@ message CheckIn {
   int32 sessions_to_ease = 4;
   reserved 5;
   reserved "expires_at";
+  string slot = 6;                  // STUCK_SLOT only, e.g. "wed:17:30-19:00"
+  repeated int32 move_options = 7;  // STUCK_SLOT only: weekdays (0 = Sunday) it can move to
+  bool can_remove = 8;              // STUCK_SLOT only: the profile has another slot
 }
 
 message GetActiveCheckInRequest {}
@@ -224,6 +230,7 @@ message GetActiveCheckInResponse {
 message RespondToCheckInRequest {
   string check_in_id = 1;
   CheckInChoice choice = 2;
+  optional int32 move_to = 3; // MOVE_SLOT only: weekday, 0 = Sunday
 }
 
 message RespondToCheckInResponse {

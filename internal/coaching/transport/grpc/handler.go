@@ -4,6 +4,7 @@ package grpc
 import (
 	"context"
 	"errors"
+	"time"
 	"unicode/utf8"
 
 	"github.com/viethung213/gym-companion/internal/coaching/application/command"
@@ -266,9 +267,17 @@ func (s *Server) RespondToCheckIn(ctx context.Context, req *pbmsg.RespondToCheck
 	if !ok {
 		return nil, status.Error(codes.InvalidArgument, "choice required")
 	}
+	var moveTo *time.Weekday
+	if req.MoveTo != nil {
+		if req.GetMoveTo() < int32(time.Sunday) || req.GetMoveTo() > int32(time.Saturday) {
+			return nil, status.Error(codes.InvalidArgument, "move_to must be a weekday, 0 (Sunday) to 6")
+		}
+		day := time.Weekday(req.GetMoveTo())
+		moveTo = &day
+	}
 
 	res, err := s.respondCheck.Handle(ctx, command.RespondToCheckInCommand{
-		UserID: actor.UserID, CheckInID: req.GetCheckInId(), Choice: choice,
+		UserID: actor.UserID, CheckInID: req.GetCheckInId(), Choice: choice, MoveTo: moveTo,
 	})
 	if err != nil {
 		return nil, mapDomainErr(err)
@@ -292,7 +301,8 @@ func mapDomainErr(err error) error {
 	case errors.Is(err, checkin.ErrNotFound):
 		return status.Error(codes.NotFound, err.Error())
 
-	case errors.Is(err, checkin.ErrNotPending):
+	case errors.Is(err, checkin.ErrNotPending),
+		errors.Is(err, checkin.ErrSlotGone):
 		return status.Error(codes.FailedPrecondition, err.Error())
 
 	case errors.Is(err, checkin.ErrInvalidChoice):
@@ -337,26 +347,38 @@ func toPBCheckIn(v *query.ActiveCheckInView) *pbmsg.CheckIn {
 		CheckInId:      info.ID,
 		Kind:           domainCheckInKindToPB(info.Kind),
 		SessionsToEase: int32(v.SessionsToEase),
+		Slot:           v.Slot,
+		CanRemove:      v.CanRemove,
 	}
 	for _, d := range info.Evidence {
 		pb.MissedDates = append(pb.MissedDates, dateToPB(d.Year(), int(d.Month()), d.Day()))
+	}
+	for _, d := range v.MoveOptions {
+		pb.MoveOptions = append(pb.MoveOptions, int32(d))
 	}
 
 	return pb
 }
 
 func domainCheckInKindToPB(k checkin.Kind) pbmsg.CheckInKind {
-	if k == checkin.KindMissedStreak {
+	switch k {
+	case checkin.KindMissedStreak:
 		return pbmsg.CheckInKind_CHECK_IN_KIND_MISSED_STREAK
+	case checkin.KindStuckSlot:
+		return pbmsg.CheckInKind_CHECK_IN_KIND_STUCK_SLOT
+	default:
+		return pbmsg.CheckInKind_CHECK_IN_KIND_UNSPECIFIED
 	}
-
-	return pbmsg.CheckInKind_CHECK_IN_KIND_UNSPECIFIED
 }
 
 func pbChoiceToDomain(c pbmsg.CheckInChoice) (checkin.Choice, bool) {
 	switch c {
 	case pbmsg.CheckInChoice_CHECK_IN_CHOICE_EASE_NEXT_7_DAYS:
 		return checkin.ChoiceEaseNext7Days, true
+	case pbmsg.CheckInChoice_CHECK_IN_CHOICE_MOVE_SLOT:
+		return checkin.ChoiceMoveSlot, true
+	case pbmsg.CheckInChoice_CHECK_IN_CHOICE_REMOVE_SLOT:
+		return checkin.ChoiceRemoveSlot, true
 	case pbmsg.CheckInChoice_CHECK_IN_CHOICE_KEEP:
 		return checkin.ChoiceKeep, true
 	default:

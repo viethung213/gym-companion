@@ -458,6 +458,13 @@ func (p *UserProfile) UpdateProfile(
 	if targetBodyFatPercent > 0 {
 		p.targetBodyFatPercent = targetBodyFatPercent
 	}
+	p.recordUpdate(prevActivated, prevRate)
+	return nil
+}
+
+// recordUpdate stamps the change, recomputes completion and records ProfileUpdated, plus
+// ProfileCompleted when the profile has just become complete.
+func (p *UserProfile) recordUpdate(prevActivated bool, prevRate float64) {
 	p.updatedAt = time.Now()
 
 	calc := service.NewCompletionCalculator()
@@ -482,8 +489,105 @@ func (p *UserProfile) UpdateProfile(
 			p.userID, p.biologicalMetrics, p.goals, p.injuries, p.preferredWorkoutTimes, p.updatedAt,
 		))
 	}
+}
 
+// ReplaceWorkoutSlot swaps the weekly slot from for to, keeping the order of the others;
+// an empty to removes it. Slots match in canonical form ("wed:17:30-19:00").
+func (p *UserProfile) ReplaceWorkoutSlot(from, to string) error {
+	key, ok := canonicalWorkoutSlot(from)
+	if !ok {
+		return fmt.Errorf("%w: %q", derror.ErrWorkoutSlotNotFound, from)
+	}
+	target := ""
+	if to != "" {
+		if target, ok = canonicalWorkoutSlot(to); !ok {
+			return fmt.Errorf("%w: %q", derror.ErrInvalidWorkoutSlot, to)
+		}
+	}
+
+	at := -1
+	for i, t := range p.preferredWorkoutTimes {
+		c, _ := canonicalWorkoutSlot(t)
+		switch {
+		case target != "" && c == target:
+			return fmt.Errorf("%w: %s", derror.ErrDuplicateWorkoutSlot, target)
+		case c == key && at < 0:
+			at = i
+		}
+	}
+	if at < 0 {
+		return fmt.Errorf("%w: %s", derror.ErrWorkoutSlotNotFound, key)
+	}
+
+	next := copyStringSlice(p.preferredWorkoutTimes)
+	if target == "" {
+		if len(next) <= 1 {
+			return derror.ErrLastWorkoutSlot
+		}
+		next = slices.Delete(next, at, at+1)
+	} else {
+		next[at] = target
+	}
+	if err := validateWorkoutTimes(next); err != nil {
+		return err
+	}
+
+	prevActivated, prevRate := p.aiCoachActivated, p.completionRate
+	p.preferredWorkoutTimes = next
+	p.recordUpdate(prevActivated, prevRate)
 	return nil
+}
+
+// workoutDay returns the short day code of a day name, short name or number (0 or 7 = Sunday).
+func workoutDay(s string) (string, bool) {
+	switch strings.ToLower(strings.TrimSpace(s)) {
+	case "mon", "monday", "1":
+		return "mon", true
+	case "tue", "tuesday", "2":
+		return "tue", true
+	case "wed", "wednesday", "3":
+		return "wed", true
+	case "thu", "thursday", "4":
+		return "thu", true
+	case "fri", "friday", "5":
+		return "fri", true
+	case "sat", "saturday", "6":
+		return "sat", true
+	case "sun", "sunday", "0", "7":
+		return "sun", true
+	default:
+		return "", false
+	}
+}
+
+// canonicalWorkoutSlot reads "wed:17:30-19:00" or "WED 17:30-19:00" (end optional) the way
+// coaching does, and renders it as "wed:17:30-19:00".
+func canonicalWorkoutSlot(s string) (string, bool) {
+	s = strings.TrimSpace(s)
+	day, rng, found := strings.Cut(s, ":")
+	if _, ok := workoutDay(day); !found || !ok {
+		fields := strings.Fields(s)
+		if len(fields) != 2 {
+			return "", false
+		}
+		day, rng = fields[0], fields[1]
+	}
+	code, ok := workoutDay(day)
+	if !ok {
+		return "", false
+	}
+	start, end, hasEnd := strings.Cut(strings.TrimSpace(rng), "-")
+	start, end = strings.TrimSpace(start), strings.TrimSpace(end)
+	if _, err := time.Parse("15:04", start); err != nil {
+		return "", false
+	}
+	if !hasEnd {
+		return code + ":" + start, true
+	}
+	if _, err := time.Parse("15:04", end); err != nil {
+		return "", false
+	}
+	return code + ":" + start + "-" + end, true
 }
 
 //nolint:gocritic // heavy value object passed by value

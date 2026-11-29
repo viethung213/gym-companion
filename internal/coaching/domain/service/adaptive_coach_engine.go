@@ -1,7 +1,5 @@
 package service
 
-import "time"
-
 // AdaptationKind classifies a decision emitted by AdaptiveCoachEngine.
 type AdaptationKind int
 
@@ -18,8 +16,6 @@ const (
 	AdaptationProposeExpressFormat
 	// AdaptationSignalB1AcuteDropout indicates 3 consecutive skips or 7d inactivity.
 	AdaptationSignalB1AcuteDropout
-	// AdaptationSignalB2ScheduleMismatch indicates same-weekday skip 3+ weeks.
-	AdaptationSignalB2ScheduleMismatch
 	// AdaptationSignalB4Plateau indicates 1RM stagnation ≥ 2 weeks (SCR ≥ 80%).
 	AdaptationSignalB4Plateau
 	// AdaptationPostInjuryProtect indicates 3-session protective window (BR-AC-09).
@@ -37,12 +33,11 @@ type AdaptationDecision struct {
 // AdaptationParams carries per-kind numeric knobs. Only the fields relevant to
 // Kind are meaningful; the rest are zero.
 type AdaptationParams struct {
-	WeightPctChange float64      // e.g. -0.10 for Deload
-	VolumePctChange float64      // e.g. -0.30 for Deload
-	SessionsToDrop  int          // for Express/reduce recommendation
-	StaleWeekday    time.Weekday // for B2 mismatch
-	SessionIDs      []string     // affected session IDs
-	MuscleGroup     string       // for post-injury
+	WeightPctChange float64  // e.g. -0.10 for Deload
+	VolumePctChange float64  // e.g. -0.30 for Deload
+	SessionsToDrop  int      // for Express/reduce recommendation
+	SessionIDs      []string // affected session IDs
+	MuscleGroup     string   // for post-injury
 }
 
 // WeeklyMetrics is the per-week aggregate used by Trigger A (BR-AC-04).
@@ -111,41 +106,6 @@ func (e *AdaptiveCoachEngine) EvaluateTriggerA(weeks []WeeklyMetrics) Adaptation
 	}
 
 	return AdaptationDecision{Kind: AdaptationNoOp, Reason: "no rule matched"}
-}
-
-// SessionOutcome is a compact history entry used by signal detectors.
-type SessionOutcome struct {
-	SessionPlanID string
-	ScheduledDate time.Time
-	Skipped       bool
-	Aborted       bool
-	WasCompleted  bool
-	Weekday       time.Weekday
-}
-
-// DetectSignalB2 checks for the same weekday skipped/aborted in 3+ consecutive weeks.
-func (e *AdaptiveCoachEngine) DetectSignalB2(history []SessionOutcome) AdaptationDecision {
-	// Group by weekday: for each weekday, count consecutive weeks where it was skipped/aborted.
-	// Assume history is chronological.
-	skippedByWeek := map[time.Weekday]int{}
-	completedByWeek := map[time.Weekday]int{}
-	for _, s := range history {
-		if s.Skipped || s.Aborted {
-			skippedByWeek[s.Weekday]++
-		} else if s.WasCompleted {
-			completedByWeek[s.Weekday]++
-		}
-	}
-	for wd, skips := range skippedByWeek {
-		if skips >= 3 && completedByWeek[wd] == 0 {
-			return AdaptationDecision{
-				Kind:   AdaptationSignalB2ScheduleMismatch,
-				Reason: "same weekday skipped 3+ times",
-				Params: AdaptationParams{StaleWeekday: wd},
-			}
-		}
-	}
-	return AdaptationDecision{Kind: AdaptationNoOp}
 }
 
 // PlateauInput carries per-week 1RM data for one exercise.

@@ -13,4 +13,6 @@ var (
 	ErrNotFound = errors.New("check-in not found")
 	// ErrOpenCheckInExists indicates the user already has a pending check-in.
 	ErrOpenCheckInExists = errors.New("an open check-in already exists")
+	// ErrSlotGone indicates the proposed slot is no longer in the profile.
+	ErrSlotGone = errors.New("check-in slot is no longer in the profile")
 )

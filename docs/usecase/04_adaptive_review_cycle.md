@@ -69,7 +69,7 @@
 | | |
 |---|---|
 | **Actor** | System (AI Coach), User |
-| **Precondition** | 3 buổi theo lịch gần nhất của cùng một slot (thứ + giờ), mỗi buổi cách nhau đúng 7 ngày, đều bị lỡ (định nghĩa như UC-04.2). Slot đó vẫn còn trong hồ sơ và chưa từng bị user từ chối. User không có đề xuất check-in nào đang chờ. |
+| **Precondition** | 3 buổi theo lịch gần nhất của cùng một slot (thứ + giờ), mỗi buổi cách nhau đúng 7 ngày, đều bị lỡ (định nghĩa như UC-04.2). Slot đó (nhận diện theo thứ + giờ bắt đầu) vẫn còn trong hồ sơ và chưa từng bị user từ chối. User không có đề xuất check-in nào đang chờ và không đang trong chuỗi bỏ tập của UC-04.2. |
 
 **Main Flow**
 1. `RoadmapLifecycleWorker` kiểm tra Signal B2 theo từng slot trong hồ sơ, cùng lượt với B1 (B1 được ưu tiên).
