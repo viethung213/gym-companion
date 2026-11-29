@@ -42,33 +42,27 @@ func TestConnectAuthHandler_StructVerification(t *testing.T) {
 	})
 }
 
+// Gender is asked in onboarding, so registration may leave it unset; a value
+// outside the enum is still refused. A handler with no register command
+// answers Unimplemented once the request passes validation.
 func TestGRPCHandler_Register_GenderValidation(t *testing.T) {
 	h := &GRPCHandler{}
 
 	tests := []struct {
-		name        string
-		gender      authv1message.Gender
-		expectError bool
+		name   string
+		gender authv1message.Gender
+		want   codes.Code
 	}{
-		{
-			name:        "Unspecified gender rejected",
-			gender:      authv1message.Gender_GENDER_UNSPECIFIED,
-			expectError: true,
-		},
-		{
-			name:        "Invalid gender int value rejected",
-			gender:      authv1message.Gender(99),
-			expectError: true,
-		},
+		{name: "Unspecified gender allowed", gender: authv1message.Gender_GENDER_UNSPECIFIED, want: codes.Unimplemented},
+		{name: "Male allowed", gender: authv1message.Gender_GENDER_MALE, want: codes.Unimplemented},
+		{name: "Invalid gender int value rejected", gender: authv1message.Gender(99), want: codes.InvalidArgument},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			_, err := h.Register(nil, &authv1message.RegisterRequest{
-				Gender: tt.gender,
-			})
-			if tt.expectError && err == nil {
-				t.Fatalf("expected error for gender %v, got nil", tt.gender)
+			_, err := h.Register(context.Background(), &authv1message.RegisterRequest{Gender: tt.gender})
+			if got := status.Code(err); got != tt.want {
+				t.Fatalf("gender %v: got %v, want %v", tt.gender, got, tt.want)
 			}
 		})
 	}
