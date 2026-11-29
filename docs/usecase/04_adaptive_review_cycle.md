@@ -40,11 +40,11 @@
 | | |
 |---|---|
 | **Actor** | System (AI Coach), User |
-| **Precondition** | 3 buổi theo lịch (`COACH_SCHEDULED`) gần nhất đã qua đều bị lỡ: `SKIPPED`, `ABORTED` không vì đau, hoặc `PENDING` đã qua ngày (buổi dừng vì đau không tính). User không có đề xuất check-in nào đang chờ, và đã hoàn thành ít nhất 1 buổi kể từ đề xuất B1 trước. Trong 7 ngày tới có ít nhất 1 buổi training chưa tập, không thuộc tuần `DELOAD`. |
+| **Precondition** | 3 buổi theo lịch (`COACH_SCHEDULED`) gần nhất đã qua đều bị lỡ: `SKIPPED`, `ABORTED` không vì đau, hoặc `PENDING` đã qua ngày (buổi dừng vì đau không tính). User không có đề xuất check-in nào đang chờ (một đề xuất B2 đang chờ được rút lại để nhường B1), và đã hoàn thành ít nhất 1 buổi kể từ đề xuất B1 trước. Trong 7 ngày tới có ít nhất 1 buổi training chưa tập, không thuộc tuần `DELOAD`. |
 
 **Main Flow**
 1. `RoadmapLifecycleWorker` kiểm tra Signal B1 (tối đa 1 lần/user/ngày).
-2. System tạo đề xuất check-in B1 (hết hạn sau 7 ngày), hiện thẻ trên Home và gửi 1 push. Lời nhắn theo `coach_style`.
+2. System tạo đề xuất check-in B1 (không có hạn), hiện thẻ trên Home và gửi 1 push. Lời nhắn theo `coach_style`.
 3. User chọn:
    - **"Lên lại lịch giúp tôi"** → System giảm tải ngay, bằng code (không gọi AI, không đổi bài), các buổi training chưa tập trong 7 ngày tới, trừ tuần `DELOAD`:
      - tổng set chính còn tối đa 70%, cắt từ bài nhiều set nhất, mỗi bài tối thiểu 1 set;
@@ -55,8 +55,8 @@
    - **"Giữ nguyên"** (hoặc đóng thẻ) → không đổi gì.
 
 **Error / Edge Cases**
-- E1: User không trả lời trong 7 ngày → đề xuất hết hạn, lịch giữ nguyên, không nhắc lại.
-- E2: User sửa hồ sơ trong 7 ngày đó → lịch được soạn lại theo hồ sơ mới; mức giảm tải không được giữ.
+- E1: User không trả lời → thẻ vẫn nằm trên Home, không gửi nhắc. Nếu user hoàn thành 1 buổi bất kỳ trước khi trả lời → đề xuất tự rút lại (`WITHDRAWN`, ẩn khỏi Home ngay), lịch giữ nguyên.
+- E2: User sửa hồ sơ khi đề xuất còn chờ → lịch được soạn lại theo hồ sơ mới; mức giảm tải không được giữ.
 
 **Postcondition**: Lịch chỉ đổi khi user đồng ý.
 
@@ -81,9 +81,9 @@
 
 **Error / Edge Cases**
 - E1: Không còn thứ nào hợp lệ để dời → chỉ hiện "Bỏ hẳn" và "Giữ nguyên".
-- E2: Slot đã bị user tự đổi trong hồ sơ trước khi trả lời → đề xuất đóng thành `EXPIRED`, không đổi gì.
+- E2: Slot đã bị user tự đổi trong hồ sơ trước khi trả lời → đề xuất rút lại thành `WITHDRAWN`, không đổi gì.
 - E3: Gọi Profile thất bại → đề xuất vẫn chờ, thẻ cho thử lại.
-- E4: User không trả lời trong 7 ngày → đề xuất hết hạn, không gửi nhắc. Hết hạn không tính là từ chối: slot chỉ được đề xuất lại khi có thêm buổi lỡ mới ở slot đó.
+- E4: User không trả lời → thẻ vẫn nằm trên Home, không gửi nhắc. Đề xuất tự rút lại (`WITHDRAWN`) khi user tập đúng slot đó, hoặc khi xuất hiện chuỗi B1 (B1 thay thế). Bị rút lại không tính là từ chối: slot chỉ được đề xuất lại khi có thêm buổi lỡ mới ở slot đó.
 
 **Domain Events**: `CheckInProposed`, `ProfileUpdated` (từ Profile), `RoadmapAdjusted` (khi xếp lại xong)
 
