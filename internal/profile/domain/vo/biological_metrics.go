@@ -7,6 +7,7 @@ import (
 	"github.com/viethung213/gym-companion/internal/profile/domain/derror"
 )
 
+// BiologicalMetrics holds body measurements; a zero weight or height means not entered yet.
 type BiologicalMetrics struct {
 	weightKg    float64
 	heightCm    float64
@@ -16,11 +17,8 @@ type BiologicalMetrics struct {
 }
 
 func NewBiologicalMetrics(weightKg, heightCm float64, age int32, gender string) (BiologicalMetrics, error) {
-	if weightKg <= 0 || weightKg > 500 {
-		return BiologicalMetrics{}, fmt.Errorf("%w: weight must be between 0 and 500kg", derror.ErrInvalidBiological)
-	}
-	if heightCm <= 0 || heightCm > 300 {
-		return BiologicalMetrics{}, fmt.Errorf("%w: height must be between 0 and 300cm", derror.ErrInvalidBiological)
+	if err := validateMeasures(weightKg, heightCm); err != nil {
+		return BiologicalMetrics{}, err
 	}
 	return BiologicalMetrics{
 		weightKg:    weightKg,
@@ -31,11 +29,8 @@ func NewBiologicalMetrics(weightKg, heightCm float64, age int32, gender string) 
 }
 
 func NewBiologicalMetricsWithDOB(weightKg, heightCm float64, dateOfBirth time.Time, gender string) (BiologicalMetrics, error) {
-	if weightKg <= 0 || weightKg > 500 {
-		return BiologicalMetrics{}, fmt.Errorf("%w: weight must be between 0 and 500kg", derror.ErrInvalidBiological)
-	}
-	if heightCm <= 0 || heightCm > 300 {
-		return BiologicalMetrics{}, fmt.Errorf("%w: height must be between 0 and 300cm", derror.ErrInvalidBiological)
+	if err := validateMeasures(weightKg, heightCm); err != nil {
+		return BiologicalMetrics{}, err
 	}
 	return BiologicalMetrics{
 		weightKg:    weightKg,
@@ -74,4 +69,15 @@ func (b BiologicalMetrics) Age() int32 {
 		return 0
 	}
 	return int32(years)
+}
+
+// validateMeasures accepts 0 as "not entered" and rejects negative or implausible values.
+func validateMeasures(weightKg, heightCm float64) error {
+	if weightKg < 0 || weightKg > 500 {
+		return fmt.Errorf("%w: weight must be between 0 and 500kg", derror.ErrInvalidBiological)
+	}
+	if heightCm < 0 || heightCm > 300 {
+		return fmt.Errorf("%w: height must be between 0 and 300cm", derror.ErrInvalidBiological)
+	}
+	return nil
 }
