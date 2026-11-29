@@ -71,8 +71,8 @@ func TestUpdateMotionSpecificationHandler(t *testing.T) {
 
 	t.Run("Update non-existing spec returns error", func(t *testing.T) {
 		cmd := command.UpdateMotionSpecificationCommand{
-			ExerciseID:      "non-existent-ex",
-			OnnxDetectorURL: "http://cdn/detector.onnx",
+			ExerciseID:  "non-existent-ex",
+			OnnxPoseURL: "http://cdn/detector.onnx",
 		}
 
 		_, err := handler.Handle(context.Background(), cmd)
@@ -87,8 +87,8 @@ func TestUpdateMotionSpecificationHandler(t *testing.T) {
 
 		cmd := command.UpdateMotionSpecificationCommand{
 			ExerciseID:             "ex-lunge",
-			OnnxDetectorURL:        "http://cdn/detector.onnx",
-			OnnxSkeletonURL:        "http://cdn/skeleton.onnx",
+			OnnxPoseURL:            "http://cdn/detector.onnx",
+			OnnxReidURL:            "http://cdn/skeleton.onnx",
 			LocalRulesURL:          "http://cdn/lunge.json",
 			DialogueEngineURL:      "http://cdn/lunge_dialogue.json",
 			RecommendedCameraAngle: "front",
@@ -98,8 +98,8 @@ func TestUpdateMotionSpecificationHandler(t *testing.T) {
 		if err != nil {
 			t.Fatalf("unexpected error: %v", err)
 		}
-		if spec.OnnxDetectorURL() != "http://cdn/detector.onnx" {
-			t.Errorf("got Detector URL = %s, want http://cdn/detector.onnx", spec.OnnxDetectorURL())
+		if spec.OnnxPoseURL() != "http://cdn/detector.onnx" {
+			t.Errorf("got Pose URL = %s, want http://cdn/detector.onnx", spec.OnnxPoseURL())
 		}
 		if !spec.IsReady() {
 			t.Error("want spec.IsReady = true after all URLs are set")
@@ -116,8 +116,8 @@ func TestUpdateMotionSpecificationHandler(t *testing.T) {
 
 		cmd := command.UpdateMotionSpecificationCommand{
 			ExerciseID:             "ex-squat",
-			OnnxDetectorURL:        "http://cdn/detector-v2.onnx",
-			OnnxSkeletonURL:        "http://cdn/skeleton-v2.onnx",
+			OnnxPoseURL:            "http://cdn/detector-v2.onnx",
+			OnnxReidURL:            "http://cdn/skeleton-v2.onnx",
 			LocalRulesURL:          "http://cdn/squat-v2.json",
 			DialogueEngineURL:      "http://cdn/squat_dialogue-v2.json",
 			RecommendedCameraAngle: "side",
@@ -141,8 +141,8 @@ func TestUpdateMotionSpecificationHandler(t *testing.T) {
 
 		cmd := command.UpdateMotionSpecificationCommand{
 			ExerciseID:             "ex-deadlift",
-			OnnxDetectorURL:        "http://cdn/detector.onnx",
-			OnnxSkeletonURL:        "http://cdn/skeleton.onnx",
+			OnnxPoseURL:            "http://cdn/detector.onnx",
+			OnnxReidURL:            "http://cdn/skeleton.onnx",
 			LocalRulesURL:          "http://cdn/deadlift.json",
 			DialogueEngineURL:      "http://cdn/deadlift_dialogue.json",
 			RecommendedCameraAngle: "side",

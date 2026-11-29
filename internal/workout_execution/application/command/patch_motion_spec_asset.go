@@ -149,7 +149,7 @@ func (h *PatchMotionSpecificationAssetHandler) Handle(
 		dialogueURL = publicFileURL
 	}
 
-	spec.UpdateSpec(spec.OnnxDetectorURL(), spec.OnnxSkeletonURL(), rulesURL, dialogueURL, spec.RecommendedCameraAngle())
+	spec.UpdateSpec(spec.OnnxPoseURL(), spec.OnnxReidURL(), rulesURL, dialogueURL, spec.RecommendedCameraAngle())
 
 	// 8. Persist spec & domain events
 	var saveErr error

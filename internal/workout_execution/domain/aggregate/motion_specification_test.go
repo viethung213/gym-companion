@@ -25,15 +25,15 @@ func TestMotionSpecification(t *testing.T) {
 
 	}
 
-	if got, want := spec.OnnxDetectorURL(), "http://detector.onnx"; got != want {
+	if got, want := spec.OnnxPoseURL(), "http://detector.onnx"; got != want {
 
-		t.Errorf("got OnnxDetectorURL = %v, want %v", got, want)
+		t.Errorf("got OnnxPoseURL = %v, want %v", got, want)
 
 	}
 
-	if got, want := spec.OnnxSkeletonURL(), "http://skeleton.onnx"; got != want {
+	if got, want := spec.OnnxReidURL(), "http://skeleton.onnx"; got != want {
 
-		t.Errorf("got OnnxSkeletonURL = %v, want %v", got, want)
+		t.Errorf("got OnnxReidURL = %v, want %v", got, want)
 
 	}
 
@@ -135,11 +135,11 @@ func TestMotionSpecification_UpdateSpec_PartialUpdates(t *testing.T) {
 	// Partial update: empty strings should not overwrite existing URLs
 	spec.UpdateSpec("", "", "http://rules2.json", "", "")
 
-	if got, want := spec.OnnxDetectorURL(), "http://det1.onnx"; got != want {
-		t.Errorf("got OnnxDetectorURL = %v, want %v", got, want)
+	if got, want := spec.OnnxPoseURL(), "http://det1.onnx"; got != want {
+		t.Errorf("got OnnxPoseURL = %v, want %v", got, want)
 	}
-	if got, want := spec.OnnxSkeletonURL(), "http://skel1.onnx"; got != want {
-		t.Errorf("got OnnxSkeletonURL = %v, want %v", got, want)
+	if got, want := spec.OnnxReidURL(), "http://skel1.onnx"; got != want {
+		t.Errorf("got OnnxReidURL = %v, want %v", got, want)
 	}
 	if got, want := spec.LocalRulesURL(), "http://rules2.json"; got != want {
 		t.Errorf("got LocalRulesURL = %v, want %v", got, want)
@@ -159,48 +159,48 @@ func TestMotionSpecification_UpdateSpec_PartialUpdates(t *testing.T) {
 func TestMotionSpecification_IsComplete(t *testing.T) {
 	tests := []struct {
 		name              string
-		detectorURL       string
-		skeletonURL       string
+		poseURL           string
+		reidURL           string
 		localRulesURL     string
 		dialogueEngineURL string
 		want              bool
 	}{
 		{
 			name:              "all URLs populated",
-			detectorURL:       "http://det.onnx",
-			skeletonURL:       "http://skel.onnx",
+			poseURL:           "http://det.onnx",
+			reidURL:           "http://skel.onnx",
 			localRulesURL:     "http://rules.json",
 			dialogueEngineURL: "http://dialogue.json",
 			want:              true,
 		},
 		{
-			name:              "missing detector URL",
-			detectorURL:       "",
-			skeletonURL:       "http://skel.onnx",
+			name:              "missing pose URL",
+			poseURL:           "",
+			reidURL:           "http://skel.onnx",
 			localRulesURL:     "http://rules.json",
 			dialogueEngineURL: "http://dialogue.json",
 			want:              false,
 		},
 		{
-			name:              "missing skeleton URL",
-			detectorURL:       "http://det.onnx",
-			skeletonURL:       "",
+			name:              "missing reid URL",
+			poseURL:           "http://det.onnx",
+			reidURL:           "",
 			localRulesURL:     "http://rules.json",
 			dialogueEngineURL: "http://dialogue.json",
 			want:              false,
 		},
 		{
 			name:              "missing local rules URL",
-			detectorURL:       "http://det.onnx",
-			skeletonURL:       "http://skel.onnx",
+			poseURL:           "http://det.onnx",
+			reidURL:           "http://skel.onnx",
 			localRulesURL:     "",
 			dialogueEngineURL: "http://dialogue.json",
 			want:              false,
 		},
 		{
 			name:              "missing dialogue engine URL",
-			detectorURL:       "http://det.onnx",
-			skeletonURL:       "http://skel.onnx",
+			poseURL:           "http://det.onnx",
+			reidURL:           "http://skel.onnx",
 			localRulesURL:     "http://rules.json",
 			dialogueEngineURL: "",
 			want:              false,
@@ -213,8 +213,8 @@ func TestMotionSpecification_IsComplete(t *testing.T) {
 			spec := aggregate.RestoreMotionSpecification(
 				"ex-test",
 				"Exercise Test",
-				tt.detectorURL,
-				tt.skeletonURL,
+				tt.poseURL,
+				tt.reidURL,
 				tt.localRulesURL,
 				tt.dialogueEngineURL,
 				"front",

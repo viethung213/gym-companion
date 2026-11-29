@@ -7,13 +7,13 @@ import (
 
 // Config holds all environmental parameters dedicated to the Workout Execution module.
 type Config struct {
-	S3BucketName           string
-	S3Region               string
-	S3AccessKey            string
-	S3SecretKey            string
-	S3Endpoint             string
-	DefaultONNXDetectorURL string
-	DefaultONNXSkeletonURL string
+	S3BucketName       string
+	S3Region           string
+	S3AccessKey        string
+	S3SecretKey        string
+	S3Endpoint         string
+	DefaultONNXPoseURL string
+	DefaultONNXReidURL string
 }
 
 // LoadConfig loads environment variables for the Workout Execution module with default fallbacks.
@@ -30,12 +30,12 @@ func LoadConfig() Config {
 	}
 
 	return Config{
-		S3BucketName:           bucket,
-		S3Region:               region,
-		S3AccessKey:            os.Getenv("AWS_ACCESS_KEY_ID"),
-		S3SecretKey:            os.Getenv("AWS_SECRET_ACCESS_KEY"),
-		S3Endpoint:             endpoint,
-		DefaultONNXDetectorURL: os.Getenv("DEFAULT_ONNX_DETECTOR_URL"),
-		DefaultONNXSkeletonURL: os.Getenv("DEFAULT_ONNX_SKELETON_URL"),
+		S3BucketName:       bucket,
+		S3Region:           region,
+		S3AccessKey:        os.Getenv("AWS_ACCESS_KEY_ID"),
+		S3SecretKey:        os.Getenv("AWS_SECRET_ACCESS_KEY"),
+		S3Endpoint:         endpoint,
+		DefaultONNXPoseURL: os.Getenv("DEFAULT_ONNX_POSE_URL"),
+		DefaultONNXReidURL: os.Getenv("DEFAULT_ONNX_REID_URL"),
 	}
 }

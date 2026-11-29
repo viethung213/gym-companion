@@ -15,8 +15,8 @@ import (
 // UpdateMotionSpecificationCommand contains parameters to update an existing MotionSpecification.
 type UpdateMotionSpecificationCommand struct {
 	ExerciseID             string
-	OnnxDetectorURL        string
-	OnnxSkeletonURL        string
+	OnnxPoseURL            string
+	OnnxReidURL            string
 	LocalRulesURL          string
 	DialogueEngineURL      string
 	RecommendedCameraAngle string
@@ -60,8 +60,8 @@ func (h *UpdateMotionSpecificationHandler) Handle(
 	}
 
 	spec.UpdateSpec(
-		cmd.OnnxDetectorURL,
-		cmd.OnnxSkeletonURL,
+		cmd.OnnxPoseURL,
+		cmd.OnnxReidURL,
 		cmd.LocalRulesURL,
 		cmd.DialogueEngineURL,
 		cmd.RecommendedCameraAngle,

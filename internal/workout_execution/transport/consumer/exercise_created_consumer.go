@@ -162,7 +162,7 @@ func (c *ExerciseCreatedConsumer) OnExerciseCreated(ctx context.Context, exercis
 	}
 
 	cfg := config.LoadConfig()
-	draft := aggregate.NewDraftMotionSpecification(exerciseID, exerciseName, cfg.DefaultONNXDetectorURL, cfg.DefaultONNXSkeletonURL)
+	draft := aggregate.NewDraftMotionSpecification(exerciseID, exerciseName, cfg.DefaultONNXPoseURL, cfg.DefaultONNXReidURL)
 	if err := c.motionRepo.Save(ctx, draft); err != nil {
 		return fmt.Errorf("exercise created consumer save draft: %w", err)
 	}

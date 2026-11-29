@@ -188,8 +188,8 @@ func TestPostgresMotionSpecificationRepository_Integration(t *testing.T) {
 	if err != nil || found == nil {
 		t.Fatalf("FindByExerciseID failed: err=%v, found=%v", err, found)
 	}
-	if found.OnnxDetectorURL() != "http://detector.onnx" {
-		t.Errorf("got detector URL = %v, want http://detector.onnx", found.OnnxDetectorURL())
+	if found.OnnxPoseURL() != "http://detector.onnx" {
+		t.Errorf("got pose URL = %v, want http://detector.onnx", found.OnnxPoseURL())
 	}
 
 	missingSpec, err := repo.FindByExerciseID(ctx, "non-existent-ex")

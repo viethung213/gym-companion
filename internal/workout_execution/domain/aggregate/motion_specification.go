@@ -10,8 +10,8 @@ import (
 type MotionSpecification struct {
 	exerciseID             string
 	exerciseName           string
-	onnxDetectorURL        string
-	onnxSkeletonURL        string
+	onnxPoseURL            string
+	onnxReidURL            string
 	localRulesURL          string
 	dialogueEngineURL      string
 	recommendedCameraAngle string
@@ -22,25 +22,25 @@ type MotionSpecification struct {
 }
 
 // NewDraftMotionSpecification creates an initial draft (is_ready = false) with provided ONNX model URLs.
-func NewDraftMotionSpecification(exerciseID, exerciseName, detectorURL, skeletonURL string) *MotionSpecification {
+func NewDraftMotionSpecification(exerciseID, exerciseName, poseURL, reidURL string) *MotionSpecification {
 	now := time.Now().UTC()
 	if exerciseName == "" {
 		exerciseName = exerciseID
 	}
 	return &MotionSpecification{
-		exerciseID:      exerciseID,
-		exerciseName:    exerciseName,
-		onnxDetectorURL: detectorURL,
-		onnxSkeletonURL: skeletonURL,
-		isReady:         false,
-		createdAt:       now,
-		updatedAt:       now,
+		exerciseID:   exerciseID,
+		exerciseName: exerciseName,
+		onnxPoseURL:  poseURL,
+		onnxReidURL:  reidURL,
+		isReady:      false,
+		createdAt:    now,
+		updatedAt:    now,
 	}
 }
 
 // RestoreMotionSpecification restores a persisted MotionSpecification from its stored fields (used by repository).
 func RestoreMotionSpecification(
-	exerciseID, exerciseName, onnxDetectorURL, onnxSkeletonURL, localRulesURL, dialogueEngineURL string,
+	exerciseID, exerciseName, onnxPoseURL, onnxReidURL, localRulesURL, dialogueEngineURL string,
 	recommendedCameraAngle string,
 	isReady bool,
 	createdAt, updatedAt time.Time,
@@ -48,8 +48,8 @@ func RestoreMotionSpecification(
 	return &MotionSpecification{
 		exerciseID:             exerciseID,
 		exerciseName:           exerciseName,
-		onnxDetectorURL:        onnxDetectorURL,
-		onnxSkeletonURL:        onnxSkeletonURL,
+		onnxPoseURL:            onnxPoseURL,
+		onnxReidURL:            onnxReidURL,
 		localRulesURL:          localRulesURL,
 		dialogueEngineURL:      dialogueEngineURL,
 		recommendedCameraAngle: recommendedCameraAngle,
@@ -61,14 +61,14 @@ func RestoreMotionSpecification(
 
 // UpdateSpec updates the motion specification details, recomputes is_ready, and records a MotionSpecificationUpdated domain event.
 func (m *MotionSpecification) UpdateSpec(
-	onnxDetectorURL, onnxSkeletonURL, localRulesURL, dialogueEngineURL string,
+	onnxPoseURL, onnxReidURL, localRulesURL, dialogueEngineURL string,
 	recommendedCameraAngle string,
 ) {
-	if onnxDetectorURL != "" {
-		m.onnxDetectorURL = onnxDetectorURL
+	if onnxPoseURL != "" {
+		m.onnxPoseURL = onnxPoseURL
 	}
-	if onnxSkeletonURL != "" {
-		m.onnxSkeletonURL = onnxSkeletonURL
+	if onnxReidURL != "" {
+		m.onnxReidURL = onnxReidURL
 	}
 	if localRulesURL != "" {
 		m.localRulesURL = localRulesURL
@@ -84,8 +84,8 @@ func (m *MotionSpecification) UpdateSpec(
 
 	m.events = append(m.events, event.MotionSpecificationUpdated{
 		ExerciseID:             m.exerciseID,
-		OnnxDetectorURL:        m.onnxDetectorURL,
-		OnnxSkeletonURL:        m.onnxSkeletonURL,
+		OnnxPoseURL:            m.onnxPoseURL,
+		OnnxReidURL:            m.onnxReidURL,
 		LocalRulesURL:          m.localRulesURL,
 		DialogueEngineURL:      m.dialogueEngineURL,
 		RecommendedCameraAngle: m.recommendedCameraAngle,
@@ -94,9 +94,9 @@ func (m *MotionSpecification) UpdateSpec(
 	})
 }
 
-// IsComplete returns true when detector & skeleton ONNX URLs, local rules URL, and dialogue engine URL are present.
+// IsComplete returns true when pose & reid ONNX URLs, local rules URL, and dialogue engine URL are present.
 func (m *MotionSpecification) IsComplete() bool {
-	return m.onnxDetectorURL != "" && m.onnxSkeletonURL != "" && m.localRulesURL != "" && m.dialogueEngineURL != ""
+	return m.onnxPoseURL != "" && m.onnxReidURL != "" && m.localRulesURL != "" && m.dialogueEngineURL != ""
 }
 
 // PopEvents returns and clears recorded domain events.
@@ -117,11 +117,11 @@ func (m *MotionSpecification) ExerciseName() string {
 	return m.exerciseID
 }
 
-// OnnxDetectorURL returns the ONNX detector model URL.
-func (m *MotionSpecification) OnnxDetectorURL() string { return m.onnxDetectorURL }
+// OnnxPoseURL returns the ONNX pose model URL.
+func (m *MotionSpecification) OnnxPoseURL() string { return m.onnxPoseURL }
 
-// OnnxSkeletonURL returns the ONNX skeleton model URL.
-func (m *MotionSpecification) OnnxSkeletonURL() string { return m.onnxSkeletonURL }
+// OnnxReidURL returns the ONNX reid model URL.
+func (m *MotionSpecification) OnnxReidURL() string { return m.onnxReidURL }
 
 // LocalRulesURL returns the local rules URL.
 func (m *MotionSpecification) LocalRulesURL() string { return m.localRulesURL }

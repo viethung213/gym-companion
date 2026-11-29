@@ -40,8 +40,8 @@ func setupMotionSpecTestDB(t *testing.T, dbName string) *sql.DB {
 		CREATE TABLE IF NOT EXISTS workout_execution.motion_specifications (
 			exercise_id TEXT PRIMARY KEY,
 			exercise_name TEXT DEFAULT '',
-			onnx_detector_url TEXT,
-			onnx_skeleton_url TEXT,
+			onnx_pose_url TEXT,
+			onnx_reid_url TEXT,
 			local_rules_url TEXT,
 			dialogue_engine_url TEXT,
 			recommended_camera_angle TEXT,
@@ -191,7 +191,7 @@ func TestSeedAIMotionSpecifications_DualPoolSelfHealing(t *testing.T) {
 	require.NoError(t, err)
 	_, err = db.Exec(`
 		INSERT INTO workout_execution.motion_specifications (
-			exercise_id, exercise_name, onnx_detector_url, onnx_skeleton_url, local_rules_url, dialogue_engine_url, recommended_camera_angle, is_ready
+			exercise_id, exercise_name, onnx_pose_url, onnx_reid_url, local_rules_url, dialogue_engine_url, recommended_camera_angle, is_ready
 		) VALUES
 			('ex-healed', 'Barbell Squat', '/m', '/m', 'rules/squat_rule.json', 'dialogues/squat_dialogue.json', 'SIDE', 1),
 			('ex-unlinked', 'Custom Squat', '/m', '/m', 'rules/squat_rule.json', 'dialogues/squat_dialogue.json', 'SIDE', 1)

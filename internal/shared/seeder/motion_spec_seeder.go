@@ -10,8 +10,8 @@ import (
 )
 
 const (
-	defaultDetectorURL = "/models/yolo11n-pose.onnx"
-	defaultSkeletonURL = "/models/yolo11n-pose.onnx"
+	defaultPoseURL = "https://lqhhwimtzrcrmyfhlizv.supabase.co/storage/v1/object/public/gym-companion-assets/models/pose/halpe_best.onnx"
+	defaultReidURL = "https://lqhhwimtzrcrmyfhlizv.supabase.co/storage/v1/object/public/gym-companion-assets/models/reid/osnet_x0_25_msmt17.onnx"
 )
 
 // motionCameraAngles is the recommended camera angle per AI motion_slug; every
@@ -120,14 +120,14 @@ func upsertMotionSpecifications(ctx context.Context, workoutDB *sql.DB, linked [
 
 	stmt, err := tx.PrepareContext(ctx, `
 		INSERT INTO workout_execution.motion_specifications (
-			exercise_id, exercise_name, onnx_detector_url, onnx_skeleton_url,
+			exercise_id, exercise_name, onnx_pose_url, onnx_reid_url,
 			local_rules_url, dialogue_engine_url, recommended_camera_angle, is_ready, updated_at
 		) VALUES (
 			$1, $2, $3, $4, $5, $6, $7, TRUE, CURRENT_TIMESTAMP
 		) ON CONFLICT (exercise_id) DO UPDATE SET
 			exercise_name = EXCLUDED.exercise_name,
-			onnx_detector_url = EXCLUDED.onnx_detector_url,
-			onnx_skeleton_url = EXCLUDED.onnx_skeleton_url,
+			onnx_pose_url = EXCLUDED.onnx_pose_url,
+			onnx_reid_url = EXCLUDED.onnx_reid_url,
 			local_rules_url = EXCLUDED.local_rules_url,
 			dialogue_engine_url = EXCLUDED.dialogue_engine_url,
 			recommended_camera_angle = EXCLUDED.recommended_camera_angle,
@@ -152,8 +152,8 @@ func upsertMotionSpecifications(ctx context.Context, workoutDB *sql.DB, linked [
 		if _, err := stmt.ExecContext(ctx,
 			ex.id,
 			ex.name,
-			defaultDetectorURL,
-			defaultSkeletonURL,
+			defaultPoseURL,
+			defaultReidURL,
 			"rules/"+ex.motionSlug+"_rule.json",
 			"dialogues/"+ex.motionSlug+"_dialogue.json",
 			angle,
