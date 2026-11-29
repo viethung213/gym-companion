@@ -21,14 +21,12 @@ const (
 	StatusPending  Status = "PENDING"
 	StatusAccepted Status = "ACCEPTED"
 	StatusDeclined Status = "DECLINED"
-	StatusExpired  Status = "EXPIRED"
+	// StatusWithdrawn closes a proposal the athlete made moot before answering it.
+	StatusWithdrawn Status = "WITHDRAWN"
 
 	ChoiceEaseNext7Days Choice = "EASE_NEXT_7_DAYS"
 	ChoiceKeep          Choice = "KEEP"
 )
-
-// ProposalLifetime is how long a check-in stays answerable.
-const ProposalLifetime = 7 * 24 * time.Hour
 
 // Info is the plain-data view of a CheckIn.
 type Info struct {
@@ -39,11 +37,11 @@ type Info struct {
 	Evidence    []time.Time // dates of the missed sessions
 	Choice      Choice
 	CreatedAt   time.Time
-	ExpiresAt   time.Time
 	RespondedAt *time.Time
 }
 
-// CheckIn is a proposal to the athlete that can be accepted, declined or expire.
+// CheckIn is a proposal to the athlete. It has no deadline: it stays pending until the
+// athlete answers it or makes it moot (Outdated), and is then withdrawn.
 type CheckIn struct {
 	info Info
 }
@@ -63,7 +61,6 @@ func NewMissedStreak(id, userID string, evidence []time.Time, now time.Time) (*C
 		Status:    StatusPending,
 		Evidence:  append([]time.Time(nil), evidence...),
 		CreatedAt: now,
-		ExpiresAt: now.Add(ProposalLifetime),
 	}}, nil
 }
 
@@ -75,18 +72,16 @@ func Rehydrate(info *Info) *CheckIn {
 // Info returns a copy of the check-in data.
 func (c *CheckIn) Info() Info { return cloneInfo(&c.info) }
 
-// IsOpen reports whether the check-in is pending and not yet expired.
-func (c *CheckIn) IsOpen(now time.Time) bool {
-	return c.info.Status == StatusPending && now.Before(c.info.ExpiresAt)
+// Outdated reports whether the athlete made the proposal moot before answering it: a B1
+// is about a break, so any session completed after it was proposed ends it.
+func (c *CheckIn) Outdated(history []SessionRecord) bool {
+	return trainedSince(history, c.info.CreatedAt)
 }
 
 // Respond accepts (ease) or declines (keep) the proposal.
 func (c *CheckIn) Respond(choice Choice, now time.Time) error {
 	if c.info.Status != StatusPending {
 		return ErrNotPending
-	}
-	if !now.Before(c.info.ExpiresAt) {
-		return ErrExpired
 	}
 	var next Status
 	switch {
@@ -104,15 +99,12 @@ func (c *CheckIn) Respond(choice Choice, now time.Time) error {
 	return nil
 }
 
-// Expire marks a pending check-in expired once its lifetime has elapsed.
-func (c *CheckIn) Expire(now time.Time) error {
+// Withdraw closes a pending check-in the athlete made moot before answering it.
+func (c *CheckIn) Withdraw() error {
 	if c.info.Status != StatusPending {
 		return ErrNotPending
 	}
-	if now.Before(c.info.ExpiresAt) {
-		return fmt.Errorf("%w: not due until %s", ErrInvalidCheckIn, c.info.ExpiresAt.Format(time.RFC3339))
-	}
-	c.info.Status = StatusExpired
+	c.info.Status = StatusWithdrawn
 	return nil
 }
 

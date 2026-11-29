@@ -138,7 +138,6 @@ func toCheckInRecord(info *checkin.Info) (checkInRecord, error) {
 		Evidence:    raw,
 		Choice:      string(info.Choice),
 		CreatedAt:   info.CreatedAt,
-		ExpiresAt:   info.ExpiresAt,
 		RespondedAt: info.RespondedAt,
 	}, nil
 }
@@ -165,7 +164,6 @@ func fromCheckInRecord(rec *checkInRecord) (checkin.Info, error) {
 		Evidence:    evidence,
 		Choice:      checkin.Choice(rec.Choice),
 		CreatedAt:   rec.CreatedAt,
-		ExpiresAt:   rec.ExpiresAt,
 		RespondedAt: rec.RespondedAt,
 	}, nil
 }

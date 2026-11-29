@@ -117,9 +117,6 @@ func TestGetActiveCheckIn_ReturnsCheckIn(t *testing.T) {
 	if len(got.GetMissedDates()) != 2 || got.GetMissedDates()[0].GetDay() != 10 || got.GetMissedDates()[1].GetMonth() != 3 {
 		t.Errorf("unexpected missed dates: %v", got.GetMissedDates())
 	}
-	if !got.GetExpiresAt().AsTime().Equal(c.Info().ExpiresAt) {
-		t.Errorf("unexpected expires_at: %v", got.GetExpiresAt())
-	}
 }
 
 func TestRespondToCheckIn_Unauthenticated(t *testing.T) {
@@ -178,7 +175,6 @@ func TestRespondToCheckIn_MapsErrors(t *testing.T) {
 	}{
 		{checkin.ErrNotFound, codes.NotFound},
 		{checkin.ErrNotPending, codes.FailedPrecondition},
-		{checkin.ErrExpired, codes.FailedPrecondition},
 		{checkin.ErrInvalidChoice, codes.InvalidArgument},
 		{roadmap.ErrRoadmapNotFound, codes.NotFound},
 		{roadmap.ErrRoadmapChanged, codes.Aborted},

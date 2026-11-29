@@ -86,3 +86,28 @@ func dateBefore(d, today time.Time) bool {
 	return time.Date(dy, dm, dd, 0, 0, 0, 0, time.UTC).
 		Before(time.Date(ty, tm, td, 0, 0, 0, 0, time.UTC))
 }
+
+// RecordsOf projects every session of the roadmaps, in order, into SessionRecords.
+func RecordsOf(roadmaps ...*roadmap.Roadmap) []SessionRecord {
+	var out []SessionRecord
+	for _, rm := range roadmaps {
+		for _, w := range rm.Weeks() {
+			for _, d := range w.Days() {
+				for _, s := range d.Sessions() {
+					out = append(out, RecordOf(s))
+				}
+			}
+		}
+	}
+	return out
+}
+
+// trainedSince reports whether any session, of any source, was completed after since.
+func trainedSince(history []SessionRecord, since time.Time) bool {
+	for _, r := range history {
+		if r.Status == roadmap.SessionPlanStatusCompleted && r.CompletedAt != nil && r.CompletedAt.After(since) {
+			return true
+		}
+	}
+	return false
+}

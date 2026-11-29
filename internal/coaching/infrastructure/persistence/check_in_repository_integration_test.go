@@ -52,7 +52,6 @@ func TestCheckInRepository_CreateAndFind(t *testing.T) {
 		assert.True(t, want.Evidence[i].Equal(info.Evidence[i]), "evidence[%d]", i)
 	}
 	assert.True(t, want.CreatedAt.Equal(info.CreatedAt))
-	assert.True(t, want.ExpiresAt.Equal(info.ExpiresAt))
 	assert.Nil(t, info.RespondedAt)
 
 	responded := checkin.Rehydrate(&want)
@@ -111,7 +110,7 @@ func TestCheckInRepository_LatestByKind(t *testing.T) {
 
 	older := newCheckIn(t, db, userID, now.Add(-48*time.Hour))
 	oi := older.Info()
-	oi.Status = checkin.StatusExpired
+	oi.Status = checkin.StatusWithdrawn
 	require.NoError(t, repo.Create(ctx, checkin.Rehydrate(&oi)))
 	newer := newCheckIn(t, db, userID, now)
 	require.NoError(t, repo.Create(ctx, newer))
@@ -156,10 +155,10 @@ func TestCheckInRepository_TransitionOnlyFromPending(t *testing.T) {
 	require.NoError(t, repo.Transition(ctx, accept))
 	assert.ErrorIs(t, repo.Transition(ctx, decline), checkin.ErrNotPending)
 
-	// An expiry computed from the stale PENDING copy loses too.
-	expire := checkin.Rehydrate(&stored)
-	require.NoError(t, expire.Expire(stored.ExpiresAt))
-	assert.ErrorIs(t, repo.Transition(ctx, expire), checkin.ErrNotPending)
+	// A withdrawal computed from the stale PENDING copy loses too.
+	withdraw := checkin.Rehydrate(&stored)
+	require.NoError(t, withdraw.Withdraw())
+	assert.ErrorIs(t, repo.Transition(ctx, withdraw), checkin.ErrNotPending)
 
 	got, err := repo.FindByID(ctx, stored.ID)
 	require.NoError(t, err)

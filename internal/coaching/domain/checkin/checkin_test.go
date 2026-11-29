@@ -4,6 +4,8 @@ import (
 	"errors"
 	"testing"
 	"time"
+
+	"github.com/viethung213/gym-companion/internal/coaching/domain/roadmap"
 )
 
 func t0() time.Time { return time.Date(2026, 11, 28, 9, 0, 0, 0, time.UTC) }
@@ -17,13 +19,10 @@ func newCI(t *testing.T) *CheckIn {
 	return c
 }
 
-func TestNewMissedStreak_SetsPendingAndExpiry(t *testing.T) {
+func TestNewMissedStreak_SetsPending(t *testing.T) {
 	info := newCI(t).Info()
-	if info.Status != StatusPending || info.Kind != KindMissedStreak {
+	if info.Status != StatusPending || info.Kind != KindMissedStreak || !info.CreatedAt.Equal(t0()) {
 		t.Fatalf("got %+v", info)
-	}
-	if !info.ExpiresAt.Equal(t0().Add(ProposalLifetime)) || !info.CreatedAt.Equal(t0()) {
-		t.Fatalf("expiry %v", info.ExpiresAt)
 	}
 }
 
@@ -70,13 +69,10 @@ func TestRespond_Twice(t *testing.T) {
 	}
 }
 
-func TestRespond_AfterExpiry(t *testing.T) {
+func TestRespond_NoDeadline(t *testing.T) {
 	c := newCI(t)
-	if err := c.Respond(ChoiceKeep, t0().Add(ProposalLifetime)); !errors.Is(err, ErrExpired) {
-		t.Fatalf("got %v", err)
-	}
-	if c.Info().Status != StatusPending {
-		t.Fatal("status changed")
+	if err := c.Respond(ChoiceKeep, t0().AddDate(0, 3, 0)); err != nil {
+		t.Fatalf("a months-old proposal is still answerable: %v", err)
 	}
 }
 
@@ -90,26 +86,43 @@ func TestRespond_UnknownChoice(t *testing.T) {
 	}
 }
 
-func TestExpire_OnlyWhenPendingAndDue(t *testing.T) {
+func TestWithdraw_OnlyWhenPending(t *testing.T) {
 	c := newCI(t)
-	if err := c.Expire(t0().Add(time.Hour)); err == nil {
-		t.Fatal("expected error before expiry")
-	}
-	if err := c.Expire(t0().Add(ProposalLifetime)); err != nil {
+	if err := c.Withdraw(); err != nil {
 		t.Fatal(err)
 	}
-	if c.Info().Status != StatusExpired {
-		t.Fatal("not expired")
+	if c.Info().Status != StatusWithdrawn {
+		t.Fatalf("got %v", c.Info().Status)
 	}
-	if err := c.Expire(t0().Add(ProposalLifetime)); !errors.Is(err, ErrNotPending) {
+	if err := c.Withdraw(); !errors.Is(err, ErrNotPending) {
 		t.Fatalf("got %v", err)
+	}
+	answered := newCI(t)
+	_ = answered.Respond(ChoiceKeep, t0())
+	if err := answered.Withdraw(); !errors.Is(err, ErrNotPending) {
+		t.Fatalf("answered: got %v", err)
 	}
 }
 
-func TestIsOpen(t *testing.T) {
+func TestOutdated_MissedStreakEndsWithAnyLaterCompletedSession(t *testing.T) {
 	c := newCI(t)
-	if !c.IsOpen(t0()) || c.IsOpen(t0().Add(ProposalLifetime)) {
-		t.Fatal("IsOpen wrong")
+	before, after := t0().Add(-time.Hour), t0().Add(time.Hour)
+	done := func(at *time.Time, status roadmap.SessionPlanStatus) SessionRecord {
+		return SessionRecord{Status: status, Source: roadmap.SessionPlanSourceAdHoc, CompletedAt: at}
+	}
+	for name, tc := range map[string]struct {
+		history []SessionRecord
+		want    bool
+	}{
+		"nothing":            {nil, false},
+		"completed before":   {[]SessionRecord{done(&before, roadmap.SessionPlanStatusCompleted)}, false},
+		"completed after":    {[]SessionRecord{done(&after, roadmap.SessionPlanStatusCompleted)}, true},
+		"skipped after":      {[]SessionRecord{done(&after, roadmap.SessionPlanStatusSkipped)}, false},
+		"completed, no time": {[]SessionRecord{done(nil, roadmap.SessionPlanStatusCompleted)}, false},
+	} {
+		if got := c.Outdated(tc.history); got != tc.want {
+			t.Errorf("%s: Outdated = %v, want %v", name, got, tc.want)
+		}
 	}
 }
 

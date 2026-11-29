@@ -43,7 +43,7 @@ type CheckInRepository interface {
 	// Create inserts a new check-in in the ctx transaction; a second PENDING
 	// one for the user fails with checkin.ErrOpenCheckInExists.
 	Create(ctx context.Context, c *checkin.CheckIn) error
-	// Transition stores an answered or expired check-in only while the stored row is
+	// Transition stores an answered or withdrawn check-in only while the stored row is
 	// still PENDING; otherwise checkin.ErrNotPending (another writer won).
 	Transition(ctx context.Context, c *checkin.CheckIn) error
 	// FindByID returns checkin.ErrNotFound when absent.

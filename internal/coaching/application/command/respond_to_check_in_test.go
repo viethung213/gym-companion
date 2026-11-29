@@ -271,15 +271,15 @@ func TestRespond_Twice(t *testing.T) {
 	}
 }
 
-func TestRespond_Expired(t *testing.T) {
+func TestRespond_WeeksLater_StillAnswerable(t *testing.T) {
 	e := newRespEnv(t, activeWithUpcoming(t))
 	e.h = NewRespondToCheckInHandler(fakeTx{}, e.repo, e.stored, stepCatalog{}, e.outbox, &fakeClock{t: ciDay(30)})
 
-	if _, err := e.respond(ciUser, checkin.ChoiceEaseNext7Days); !errors.Is(err, checkin.ErrExpired) {
-		t.Errorf("err = %v", err)
+	if _, err := e.respond(ciUser, checkin.ChoiceKeep); err != nil {
+		t.Errorf("err = %v, want a late answer accepted", err)
 	}
-	if e.repo.saves != 0 || mainSets(e.repo.byID["rm"], "up") != 3 {
-		t.Error("roadmap must be untouched")
+	if got := e.status(); got != checkin.StatusDeclined {
+		t.Errorf("status %s, want DECLINED", got)
 	}
 }
 

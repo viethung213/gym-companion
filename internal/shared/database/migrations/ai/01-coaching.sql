@@ -167,8 +167,9 @@ CREATE TABLE IF NOT EXISTS coaching.check_ins (
     evidence     JSONB NOT NULL DEFAULT '[]',
     choice       VARCHAR(32) NOT NULL DEFAULT '',
     created_at   TIMESTAMPTZ NOT NULL,
-    expires_at   TIMESTAMPTZ NOT NULL,
     responded_at TIMESTAMPTZ NULL
 );
+-- Proposals have no deadline (BR-AC-05): drop the column older databases still carry.
+ALTER TABLE coaching.check_ins DROP COLUMN IF EXISTS expires_at;
 CREATE UNIQUE INDEX IF NOT EXISTS ux_check_ins_user_pending ON coaching.check_ins(user_id) WHERE status = 'PENDING';
 CREATE INDEX IF NOT EXISTS ix_check_ins_user_kind_created ON coaching.check_ins(user_id, kind, created_at DESC);

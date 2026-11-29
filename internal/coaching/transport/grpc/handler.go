@@ -292,8 +292,7 @@ func mapDomainErr(err error) error {
 	case errors.Is(err, checkin.ErrNotFound):
 		return status.Error(codes.NotFound, err.Error())
 
-	case errors.Is(err, checkin.ErrNotPending),
-		errors.Is(err, checkin.ErrExpired):
+	case errors.Is(err, checkin.ErrNotPending):
 		return status.Error(codes.FailedPrecondition, err.Error())
 
 	case errors.Is(err, checkin.ErrInvalidChoice):
@@ -338,7 +337,6 @@ func toPBCheckIn(v *query.ActiveCheckInView) *pbmsg.CheckIn {
 		CheckInId:      info.ID,
 		Kind:           domainCheckInKindToPB(info.Kind),
 		SessionsToEase: int32(v.SessionsToEase),
-		ExpiresAt:      timestamppb.New(info.ExpiresAt),
 	}
 	for _, d := range info.Evidence {
 		pb.MissedDates = append(pb.MissedDates, dateToPB(d.Year(), int(d.Month()), d.Day()))

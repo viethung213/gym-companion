@@ -96,16 +96,28 @@ func TestGetActiveCheckIn_NoActiveRoadmap_CountZero(t *testing.T) {
 	}
 }
 
-func TestGetActiveCheckIn_NoneOrExpired_ReturnsNil(t *testing.T) {
-	for name, c := range map[string]*checkin.CheckIn{"none": nil, "expired": pendingCI(t)} {
-		now := day(18)
-		if name == "expired" {
-			now = day(30)
-		}
-		h := NewGetActiveCheckInHandler(pendingCheckIns{c: c}, activeRoadmap{rm: roadmapWithUpcoming(t)}, &fakeClock{t: now})
-		v, err := h.Handle(context.Background(), "u")
-		if err != nil || v != nil {
-			t.Errorf("%s: view %+v err %v", name, v, err)
-		}
+func TestGetActiveCheckIn_None_ReturnsNil(t *testing.T) {
+	h := NewGetActiveCheckInHandler(pendingCheckIns{}, activeRoadmap{rm: roadmapWithUpcoming(t)}, &fakeClock{t: day(18)})
+	if v, err := h.Handle(context.Background(), "u"); err != nil || v != nil {
+		t.Errorf("view %+v err %v", v, err)
+	}
+}
+
+func TestGetActiveCheckIn_MonthsOld_StillShown(t *testing.T) {
+	h := NewGetActiveCheckInHandler(pendingCheckIns{c: pendingCI(t)}, activeRoadmap{rm: roadmapWithUpcoming(t)},
+		&fakeClock{t: day(16).AddDate(0, 3, 0)})
+	if v, err := h.Handle(context.Background(), "u"); err != nil || v == nil {
+		t.Errorf("view %+v err %v, want the card", v, err)
+	}
+}
+
+func TestGetActiveCheckIn_TrainedSinceProposal_Hidden(t *testing.T) {
+	rm := roadmapWithUpcoming(t)
+	if err := rm.Weeks()[0].Days()[0].Sessions()[0].MarkCompleted(100, 0, day(17)); err != nil {
+		t.Fatal(err)
+	}
+	h := NewGetActiveCheckInHandler(pendingCheckIns{c: pendingCI(t)}, activeRoadmap{rm: rm}, &fakeClock{t: day(18)})
+	if v, err := h.Handle(context.Background(), "u"); err != nil || v != nil {
+		t.Errorf("view %+v err %v, want hidden once the athlete trained", v, err)
 	}
 }

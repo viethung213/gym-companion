@@ -67,7 +67,7 @@ func (h *RespondToCheckInHandler) Handle(ctx context.Context, cmd RespondToCheck
 				return err
 			}
 		}
-		// A concurrent answer or expiry fails here, rolling the ease back with it.
+		// A concurrent answer or withdrawal fails here, rolling the ease back with it.
 		if err := h.checkIns.Transition(txCtx, c); err != nil {
 			return err
 		}

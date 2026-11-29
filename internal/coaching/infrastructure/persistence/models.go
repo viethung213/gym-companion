@@ -121,7 +121,6 @@ type checkInRecord struct {
 	Evidence    []byte     `gorm:"column:evidence;type:jsonb;not null"`
 	Choice      string     `gorm:"column:choice;not null"`
 	CreatedAt   time.Time  `gorm:"column:created_at;not null"`
-	ExpiresAt   time.Time  `gorm:"column:expires_at;not null"`
 	RespondedAt *time.Time `gorm:"column:responded_at"`
 }
 

@@ -211,7 +211,8 @@ message CheckIn {
   CheckInKind kind = 2;
   repeated google.type.Date missed_dates = 3;
   int32 sessions_to_ease = 4;
-  google.protobuf.Timestamp expires_at = 5;
+  reserved 5;
+  reserved "expires_at";
 }
 
 message GetActiveCheckInRequest {}

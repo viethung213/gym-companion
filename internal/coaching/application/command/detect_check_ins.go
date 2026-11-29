@@ -31,11 +31,12 @@ func NewDetectCheckInsHandler(tx port.TransactionManager, roadmaps port.RoadmapR
 
 // DetectCheckInsResult reports what a run did.
 type DetectCheckInsResult struct {
-	Proposed *checkin.CheckIn // nil when nothing was proposed
-	Expired  int
+	Proposed  *checkin.CheckIn // nil when nothing was proposed
+	Withdrawn int
 }
 
-// Handle expires a due proposal, then proposes a new B1 check-in when the rules hold.
+// Handle withdraws a pending proposal the athlete made moot, then proposes a new B1
+// check-in when the rules hold. A pending proposal has no deadline and otherwise stays.
 func (h *DetectCheckInsHandler) Handle(ctx context.Context, userID string) (*DetectCheckInsResult, error) {
 	now := h.clock.Now()
 	res := &DetectCheckInsResult{}
@@ -44,20 +45,6 @@ func (h *DetectCheckInsHandler) Handle(ctx context.Context, userID string) (*Det
 	if err != nil {
 		return nil, fmt.Errorf("find pending check-in: %w", err)
 	}
-	if pending != nil {
-		if pending.IsOpen(now) {
-			return res, nil
-		}
-		err = h.expire(ctx, pending, now)
-		if errors.Is(err, checkin.ErrNotPending) {
-			return res, nil // answered meanwhile; the next run sees the new state
-		}
-		if err != nil {
-			return nil, err
-		}
-		res.Expired = 1
-	}
-
 	active, err := h.roadmaps.FindActiveByUser(ctx, userID)
 	if errors.Is(err, roadmap.ErrRoadmapNotFound) {
 		return res, nil
@@ -71,6 +58,20 @@ func (h *DetectCheckInsHandler) Handle(ctx context.Context, userID string) (*Det
 	if err != nil {
 		return nil, err
 	}
+	if pending != nil {
+		if !pending.Outdated(records) {
+			return res, nil
+		}
+		err = h.withdraw(ctx, pending)
+		if errors.Is(err, checkin.ErrNotPending) {
+			return res, nil // answered meanwhile; the next run sees the new state
+		}
+		if err != nil {
+			return nil, err
+		}
+		res.Withdrawn = 1
+	}
+
 	streak, ok := checkin.MissedStreak(records, roadmap.CalendarDate(now, loc))
 	if !ok || len(active.EasableUpcoming(now)) == 0 {
 		return res, nil
@@ -114,9 +115,9 @@ func (h *DetectCheckInsHandler) Handle(ctx context.Context, userID string) (*Det
 	return res, nil
 }
 
-func (h *DetectCheckInsHandler) expire(ctx context.Context, c *checkin.CheckIn, now time.Time) error {
+func (h *DetectCheckInsHandler) withdraw(ctx context.Context, c *checkin.CheckIn) error {
 	return h.tx.WithTransaction(ctx, func(txCtx context.Context) error {
-		if err := c.Expire(now); err != nil {
+		if err := c.Withdraw(); err != nil {
 			return err
 		}
 		return h.checkIns.Transition(txCtx, c)
@@ -129,17 +130,7 @@ func (h *DetectCheckInsHandler) history(ctx context.Context, userID string, acti
 	if err != nil {
 		return nil, fmt.Errorf("list completed roadmaps: %w", err)
 	}
-	var records []checkin.SessionRecord
-	for _, rm := range append(prev, active) {
-		for _, w := range rm.Weeks() {
-			for _, d := range w.Days() {
-				for _, s := range d.Sessions() {
-					records = append(records, checkin.RecordOf(s))
-				}
-			}
-		}
-	}
-	return records, nil
+	return checkin.RecordsOf(append(prev, active)...), nil
 }
 
 // rearmed reports whether a new B1 may be proposed: the previous one, if any, must be
@@ -152,11 +143,5 @@ func (h *DetectCheckInsHandler) rearmed(ctx context.Context, userID string, reco
 	if last == nil {
 		return true, nil
 	}
-	since := last.Info().CreatedAt
-	for _, r := range records {
-		if r.Status == roadmap.SessionPlanStatusCompleted && r.CompletedAt != nil && r.CompletedAt.After(since) {
-			return true, nil
-		}
-	}
-	return false, nil
+	return last.Outdated(records), nil
 }

@@ -284,35 +284,47 @@ func TestDetectCheckIns_OpenProposal_NoNew(t *testing.T) {
 	e.seed(t, "old", ciDay(16), checkin.StatusPending)
 
 	res := e.run(t)
-	if res.Proposed != nil || res.Expired != 0 || len(e.checkIns.byID) != 1 || len(e.outbox.events) != 0 {
+	if res.Proposed != nil || res.Withdrawn != 0 || len(e.checkIns.byID) != 1 || len(e.outbox.events) != 0 {
 		t.Errorf("res %+v, saved %d, events %d", res, len(e.checkIns.byID), len(e.outbox.events))
 	}
 }
 
-func TestDetectCheckIns_ExpiresDueProposal(t *testing.T) {
+func TestDetectCheckIns_UnansweredProposalNeverLapses(t *testing.T) {
 	e := newCIEnv(ciRoadmap(t, "rm", roadmap.StatusActive, ciDay(2), append(threeMisses(), upcoming())...))
-	e.seed(t, "old", ciDay(10), checkin.StatusPending) // expired Nov 17
+	e.seed(t, "old", ciDay(1), checkin.StatusPending) // 17 days old, no session since
 
 	res := e.run(t)
-	if res.Expired != 1 {
-		t.Errorf("Expired = %d, want 1", res.Expired)
+	if res.Withdrawn != 0 || res.Proposed != nil {
+		t.Errorf("res %+v, want nothing done", res)
 	}
-	if got := e.checkIns.byID["old"].Info().Status; got != checkin.StatusExpired {
-		t.Errorf("status %s, want EXPIRED", got)
-	}
-	if res.Proposed != nil {
-		t.Error("no completion since the last B1, want no new proposal")
+	if got := e.checkIns.byID["old"].Info().Status; got != checkin.StatusPending {
+		t.Errorf("status %s, want PENDING", got)
 	}
 }
 
-func TestDetectCheckIns_ExpiredThenRearmedProposes(t *testing.T) {
+func TestDetectCheckIns_WithdrawsWhenAthleteTrainedAgain(t *testing.T) {
+	e := newCIEnv(ciRoadmap(t, "rm", roadmap.StatusActive, ciDay(2),
+		ciSession{"m1", ciDay(9), "skipped", "", "", time.Time{}},
+		ciSession{"done", ciDay(15), "completed", "", "", time.Time{}}, upcoming()))
+	e.seed(t, "old", ciDay(14), checkin.StatusPending)
+
+	res := e.run(t)
+	if res.Withdrawn != 1 || res.Proposed != nil {
+		t.Errorf("res %+v, want withdrawn 1 and no proposal", res)
+	}
+	if got := e.checkIns.byID["old"].Info().Status; got != checkin.StatusWithdrawn {
+		t.Errorf("status %s, want WITHDRAWN", got)
+	}
+}
+
+func TestDetectCheckIns_WithdrawnThenNewStreakProposes(t *testing.T) {
 	e := newCIEnv(ciRoadmap(t, "rm", roadmap.StatusActive, ciDay(2), append(threeMisses(),
 		ciSession{"done", ciDay(8), "completed", "", "", time.Time{}}, upcoming())...))
 	e.seed(t, "old", ciDay(5), checkin.StatusPending)
 
 	res := e.run(t)
-	if res.Expired != 1 || res.Proposed == nil {
-		t.Errorf("res %+v, want expired 1 and a proposal", res)
+	if res.Withdrawn != 1 || res.Proposed == nil {
+		t.Errorf("res %+v, want withdrawn 1 and a proposal", res)
 	}
 }
 
@@ -364,7 +376,7 @@ func TestDetectCheckIns_SecondRunSameStreakDoesNothing(t *testing.T) {
 	if e.run(t).Proposed == nil {
 		t.Fatal("first run should propose")
 	}
-	if res := e.run(t); res.Proposed != nil || res.Expired != 0 {
+	if res := e.run(t); res.Proposed != nil || res.Withdrawn != 0 {
 		t.Errorf("second run %+v", res)
 	}
 	if len(e.outbox.events) != 1 || len(e.checkIns.byID) != 1 {
@@ -374,7 +386,7 @@ func TestDetectCheckIns_SecondRunSameStreakDoesNothing(t *testing.T) {
 
 func TestDetectCheckIns_NoActiveRoadmap_NoOp(t *testing.T) {
 	e := newCIEnv()
-	if res := e.run(t); res.Proposed != nil || res.Expired != 0 || len(e.outbox.events) != 0 {
+	if res := e.run(t); res.Proposed != nil || res.Withdrawn != 0 || len(e.outbox.events) != 0 {
 		t.Errorf("res %+v", res)
 	}
 }
@@ -407,16 +419,17 @@ func (losingCheckIns) Transition(context.Context, *checkin.CheckIn) error {
 	return checkin.ErrNotPending
 }
 
-func TestDetectCheckIns_ExpireLosesToResponse_NoError(t *testing.T) {
-	e := newCIEnv(ciRoadmap(t, "rm", roadmap.StatusActive, ciDay(2), append(threeMisses(), upcoming())...))
-	e.seed(t, "old", ciDay(10), checkin.StatusPending)
+func TestDetectCheckIns_WithdrawLosesToResponse_NoError(t *testing.T) {
+	e := newCIEnv(ciRoadmap(t, "rm", roadmap.StatusActive, ciDay(2), append(threeMisses(),
+		ciSession{"done", ciDay(8), "completed", "", "", time.Time{}}, upcoming())...))
+	e.seed(t, "old", ciDay(5), checkin.StatusPending)
 	e.h = NewDetectCheckInsHandler(fakeTx{}, e.repo, losingCheckIns{e.checkIns}, e.outbox, e.clock, &incrIDs{})
 
 	res, err := e.h.Handle(context.Background(), ciUser)
 	if err != nil {
 		t.Fatalf("err = %v, want nil", err)
 	}
-	if res.Expired != 0 || res.Proposed != nil || len(e.outbox.events) != 0 {
+	if res.Withdrawn != 0 || res.Proposed != nil || len(e.outbox.events) != 0 {
 		t.Errorf("res %+v, events %d, want nothing done", res, len(e.outbox.events))
 	}
 }
