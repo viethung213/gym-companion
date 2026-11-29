@@ -142,12 +142,12 @@ func (h *RunRoadmapGenerationHandler) Handle(ctx context.Context, job generation
 
 	profile, err := h.profiles.GetProfile(ctx, job.UserID)
 	if err != nil {
-		h.retryOrFail(store, job, fmt.Errorf("read profile: %w", err), true)
+		h.retryOrFail(store, &job, fmt.Errorf("read profile: %w", err), true)
 		return
 	}
 	if len(profile.MissingForPlan) > 0 {
 		// The profile changed while the generation waited in the queue.
-		h.fail(store, job, generation.ReasonProfileIncomplete)
+		h.fail(store, &job, generation.ReasonProfileIncomplete)
 		return
 	}
 
@@ -156,18 +156,18 @@ func (h *RunRoadmapGenerationHandler) Handle(ctx context.Context, job generation
 	draft, err := h.drafts.Draft(draftCtx, job.UserID)
 	switch {
 	case errors.Is(err, roadmap.ErrActiveRoadmapExists):
-		h.adoptActive(store, job)
+		h.adoptActive(store, &job)
 	case err != nil:
-		h.retryOrFail(store, job, err, h.retryable != nil && h.retryable(err))
+		h.retryOrFail(store, &job, err, h.retryable != nil && h.retryable(err))
 	default:
-		h.save(store, job, draft)
+		h.save(store, &job, draft)
 	}
 }
 
 // errDiscarded rolls back a save whose generation is no longer RUNNING.
 var errDiscarded = errors.New("generation no longer running")
 
-func (h *RunRoadmapGenerationHandler) save(ctx context.Context, job generation.Generation, draft *roadmap.Roadmap) {
+func (h *RunRoadmapGenerationHandler) save(ctx context.Context, job *generation.Generation, draft *roadmap.Roadmap) {
 	err := h.tx.WithTransaction(ctx, func(txCtx context.Context) error {
 		now := h.clock.Now()
 		pending, ok, err := h.queue.Succeed(txCtx, job.ID, draft.ID(), now)
@@ -202,7 +202,7 @@ func (h *RunRoadmapGenerationHandler) save(ctx context.Context, job generation.G
 
 // adoptActive settles a generation whose athlete got a roadmap meanwhile (a
 // block rollover, another instance): the active roadmap is its result.
-func (h *RunRoadmapGenerationHandler) adoptActive(ctx context.Context, job generation.Generation) {
+func (h *RunRoadmapGenerationHandler) adoptActive(ctx context.Context, job *generation.Generation) {
 	err := h.tx.WithTransaction(ctx, func(txCtx context.Context) error {
 		active, err := h.repo.FindActiveByUser(txCtx, job.UserID)
 		if err != nil {
@@ -223,7 +223,7 @@ func (h *RunRoadmapGenerationHandler) adoptActive(ctx context.Context, job gener
 	}
 }
 
-func (h *RunRoadmapGenerationHandler) retryOrFail(ctx context.Context, job generation.Generation, cause error, retryable bool) {
+func (h *RunRoadmapGenerationHandler) retryOrFail(ctx context.Context, job *generation.Generation, cause error, retryable bool) {
 	if retryable && job.Attempts < generation.MaxAttempts {
 		jitter := 0.0
 		if h.jitter != nil {
@@ -250,7 +250,7 @@ func (h *RunRoadmapGenerationHandler) retryOrFail(ctx context.Context, job gener
 }
 
 // fail ends the generation and announces it, both only while it is RUNNING.
-func (h *RunRoadmapGenerationHandler) fail(ctx context.Context, job generation.Generation, reason string) {
+func (h *RunRoadmapGenerationHandler) fail(ctx context.Context, job *generation.Generation, reason string) {
 	err := h.tx.WithTransaction(ctx, func(txCtx context.Context) error {
 		now := h.clock.Now()
 		ok, err := h.queue.Fail(txCtx, job.ID, reason, now)
@@ -274,7 +274,7 @@ func (h *RunRoadmapGenerationHandler) ExpireStale(ctx context.Context) error {
 			return err
 		}
 		for i := range stale {
-			if err := h.outbox.Enqueue(txCtx, stale[i].UserID, failedEvent(stale[i], generation.ReasonTimedOut, now)); err != nil {
+			if err := h.outbox.Enqueue(txCtx, stale[i].UserID, failedEvent(&stale[i], generation.ReasonTimedOut, now)); err != nil {
 				return err
 			}
 		}
@@ -282,6 +282,6 @@ func (h *RunRoadmapGenerationHandler) ExpireStale(ctx context.Context) error {
 	})
 }
 
-func failedEvent(job generation.Generation, reason string, at time.Time) *domainevent.RoadmapGenerationFailed {
+func failedEvent(job *generation.Generation, reason string, at time.Time) *domainevent.RoadmapGenerationFailed {
 	return &domainevent.RoadmapGenerationFailed{GenerationID: job.ID, UserID: job.UserID, Reason: reason, FailedAt: at}
 }

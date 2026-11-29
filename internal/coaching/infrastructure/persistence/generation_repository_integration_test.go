@@ -32,9 +32,11 @@ func newUser(t *testing.T, db *gorm.DB) string {
 	return id
 }
 
-var t0 = time.Date(2026, 11, 29, 8, 0, 0, 0, time.UTC)
+// genT0 is the fixed instant the queue tests start from.
+func genT0() time.Time { return time.Date(2026, 11, 29, 8, 0, 0, 0, time.UTC) }
 
 func TestGenerationQueue_OneUnfinishedJobPerUser(t *testing.T) {
+	t0 := genT0()
 	q, db := generationQueue(t)
 	ctx := context.Background()
 	user := newUser(t, db)
@@ -61,6 +63,7 @@ func TestGenerationQueue_OneUnfinishedJobPerUser(t *testing.T) {
 }
 
 func TestGenerationQueue_DuplicateEventIgnoredAfterCancel(t *testing.T) {
+	t0 := genT0()
 	q, db := generationQueue(t)
 	ctx := context.Background()
 	user := newUser(t, db)
@@ -80,6 +83,7 @@ func TestGenerationQueue_DuplicateEventIgnoredAfterCancel(t *testing.T) {
 }
 
 func TestGenerationQueue_ClaimSkipsFutureAndRunsOnce(t *testing.T) {
+	t0 := genT0()
 	q, db := generationQueue(t)
 	ctx := context.Background()
 	user := newUser(t, db)
@@ -108,6 +112,7 @@ func TestGenerationQueue_ClaimSkipsFutureAndRunsOnce(t *testing.T) {
 }
 
 func TestGenerationQueue_TransitionsRequireRunning(t *testing.T) {
+	t0 := genT0()
 	q, db := generationQueue(t)
 	ctx := context.Background()
 	user := newUser(t, db)
@@ -140,6 +145,7 @@ func TestGenerationQueue_TransitionsRequireRunning(t *testing.T) {
 }
 
 func TestGenerationQueue_SucceedReportsPendingChange(t *testing.T) {
+	t0 := genT0()
 	q, db := generationQueue(t)
 	ctx := context.Background()
 	user := newUser(t, db)
@@ -164,6 +170,7 @@ func TestGenerationQueue_SucceedReportsPendingChange(t *testing.T) {
 }
 
 func TestGenerationQueue_CancelChecksOwner(t *testing.T) {
+	t0 := genT0()
 	q, db := generationQueue(t)
 	ctx := context.Background()
 	user := newUser(t, db)
@@ -176,6 +183,7 @@ func TestGenerationQueue_CancelChecksOwner(t *testing.T) {
 }
 
 func TestGenerationQueue_FailStaleAndRequeue(t *testing.T) {
+	t0 := genT0()
 	q, db := generationQueue(t)
 	ctx := context.Background()
 	stale, fresh := newUser(t, db), newUser(t, db)
@@ -191,7 +199,7 @@ func TestGenerationQueue_FailStaleAndRequeue(t *testing.T) {
 	now := t0.Add(generation.StaleAfter + time.Minute)
 	failed, err := q.FailStale(ctx, now.Add(-generation.StaleAfter), now)
 	require.NoError(t, err)
-	var ids []string
+	ids := make([]string, 0, len(failed))
 	for _, g := range failed {
 		ids = append(ids, g.ID)
 	}

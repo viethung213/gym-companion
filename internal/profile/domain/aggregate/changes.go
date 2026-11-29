@@ -42,9 +42,9 @@ type profileState struct {
 	readyForPlan         bool
 }
 
-func (p *UserProfile) state() profileState {
+func (p *UserProfile) state() *profileState {
 	bio := p.biologicalMetrics
-	s := profileState{
+	s := &profileState{
 		weightKg:             bio.WeightKg(),
 		heightCm:             bio.HeightCm(),
 		dateOfBirth:          bio.DateOfBirth(),
@@ -67,7 +67,7 @@ func (p *UserProfile) state() profileState {
 }
 
 // changedFields lists the codes of the fields that differ, in the order of the constants above.
-func changedFields(before, after profileState) []string {
+func changedFields(before, after *profileState) []string {
 	var out []string
 	add := func(changed bool, code string) {
 		if changed {

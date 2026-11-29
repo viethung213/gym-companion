@@ -118,7 +118,7 @@ func NewUserProfile(
 
 	// ProfileCompleted waits for FinishOnboarding: a new profile has not finished onboarding.
 	p.RecordEvent(event.NewProfileUpdatedEvent(userID, bio, p.goals, result.CompletionRate, now,
-		changedFields(profileState{}, p.state())))
+		changedFields(&profileState{}, p.state())))
 
 	return p, nil
 }
@@ -550,7 +550,7 @@ func (p *UserProfile) UpdateProfile(
 // recordUpdate stamps the change, recomputes completion and records ProfileUpdated (with the
 // changed fields), plus ProfileCompleted when a finished onboarding has just become ready for a
 // roadmap.
-func (p *UserProfile) recordUpdate(prev profileState) {
+func (p *UserProfile) recordUpdate(prev *profileState) {
 	p.updatedAt = time.Now()
 
 	calc := service.NewCompletionCalculator()

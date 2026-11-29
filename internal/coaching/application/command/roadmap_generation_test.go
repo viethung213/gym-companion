@@ -87,8 +87,6 @@ func (q *memQueue) set(id string, from []generation.Status, apply func(*generati
 	return false
 }
 
-var running = []generation.Status{generation.StatusRunning}
-
 func (q *memQueue) Cancel(_ context.Context, id, userID string, now time.Time) (bool, error) {
 	q.mu.Lock()
 	owned := q.jobs[id] != nil && q.jobs[id].UserID == userID
@@ -117,7 +115,7 @@ func (q *memQueue) ClaimNext(_ context.Context, now time.Time) (*generation.Gene
 
 func (q *memQueue) Succeed(_ context.Context, id, roadmapID string, now time.Time) (bool, bool, error) {
 	var pending bool
-	ok := q.set(id, running, func(g *generation.Generation) {
+	ok := q.set(id, []generation.Status{generation.StatusRunning}, func(g *generation.Generation) {
 		g.Status, g.RoadmapID, g.FinishedAt = generation.StatusSucceeded, roadmapID, &now
 		pending = g.PendingProfileChange
 	})
@@ -125,13 +123,13 @@ func (q *memQueue) Succeed(_ context.Context, id, roadmapID string, now time.Tim
 }
 
 func (q *memQueue) Fail(_ context.Context, id, reason string, now time.Time) (bool, error) {
-	return q.set(id, running, func(g *generation.Generation) {
+	return q.set(id, []generation.Status{generation.StatusRunning}, func(g *generation.Generation) {
 		g.Status, g.Error, g.FinishedAt = generation.StatusFailed, reason, &now
 	}), nil
 }
 
 func (q *memQueue) Requeue(_ context.Context, id string, at time.Time, reason string) (bool, error) {
-	return q.set(id, running, func(g *generation.Generation) {
+	return q.set(id, []generation.Status{generation.StatusRunning}, func(g *generation.Generation) {
 		g.Status, g.NextRunAt, g.Error, g.StartedAt = generation.StatusQueued, at, reason, nil
 	}), nil
 }

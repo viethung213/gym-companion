@@ -4,17 +4,11 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"slices"
 	"time"
 
 	"github.com/viethung213/gym-companion/internal/coaching/application/port"
 	"github.com/viethung213/gym-companion/internal/coaching/domain/roadmap"
 )
-
-// planFields are the profile fields a roadmap is built from: a change to any
-// of them regenerates the schedule. Weight, measurements, coach style and the
-// rest only reach the next plan.
-var planFields = []string{"goals", "experience_level", "workout_times", "equipment", "muscle_groups"}
 
 // ApplyProfileChangeCommand carries one profile change (ProfileUpdated or an injury event).
 type ApplyProfileChangeCommand struct {
@@ -65,9 +59,13 @@ func (h *ApplyProfileChangeHandler) Handle(ctx context.Context, cmd ApplyProfile
 	return nil
 }
 
+// touchesPlan reports a change to a field a roadmap is built from: goals,
+// experience level, workout times, equipment or muscle groups. Weight,
+// measurements, coach style and the rest only reach the next plan.
 func touchesPlan(changed []string) bool {
 	for _, f := range changed {
-		if slices.Contains(planFields, f) {
+		switch f {
+		case "goals", "experience_level", "workout_times", "equipment", "muscle_groups":
 			return true
 		}
 	}

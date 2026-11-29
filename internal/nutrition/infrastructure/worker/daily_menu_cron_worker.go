@@ -175,14 +175,15 @@ func (w *DailyMenuCronWorker) RunOnce(ctx context.Context) (successCount, failur
 			_, genErr := w.todayPlan.Handle(ctx, uid)
 
 			mu.Lock()
-			if errors.Is(genErr, command.ErrProfileNotReadyForMenu) {
+			switch {
+			case errors.Is(genErr, command.ErrProfileNotReadyForMenu):
 				// Nothing real to build from: done for today, never a menu from assumed numbers.
 				_ = w.coordinator.CompleteUser(ctx, "daily_menu", targetDate, uid)
-			} else if genErr != nil {
+			case genErr != nil:
 				failCount++
 				slog.ErrorContext(ctx, "Failed to generate daily plan for user", slog.String("user_id", uid), slog.String("error", genErr.Error()))
 				_ = w.coordinator.ReleaseUserLock(ctx, "daily_menu", targetDate, uid)
-			} else {
+			default:
 				successCount++
 				_ = w.coordinator.CompleteUser(ctx, "daily_menu", targetDate, uid)
 			}
