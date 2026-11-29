@@ -27,6 +27,9 @@ type externalEventData struct {
 	Reps        int32   `json:"reps"`
 	CheckInID   string  `json:"checkInId"`
 	Kind        string  `json:"kind"`
+	// GenerationID identifies a roadmap generation, so the app shows one toast
+	// per outcome whether the push or its own polling sees it first.
+	GenerationID string `json:"generationId"`
 }
 
 type ExternalEventRule struct {
@@ -198,6 +201,21 @@ func (h *ExternalEventHandler) registerDefaultRules() {
 		},
 	}
 	h.RegisterRule("contracts.core.coaching.v1.event.UpcomingWorkoutReminder", coachingRule)
+
+	// A roadmap generation finished: the app refreshes and shows the outcome.
+	roadmapRule := func(title, body, url string) ExternalEventRule {
+		return ExternalEventRule{
+			DefaultTitle: title,
+			DefaultBody:  body,
+			Formatter: func(data *externalEventData) (string, string, map[string]string) {
+				return title, body, map[string]string{"generationId": data.GenerationID, "url": url}
+			},
+		}
+	}
+	h.RegisterRule("contracts.core.coaching.v1.event.RoadmapInitiated",
+		roadmapRule("Your training plan is ready", "Open it to see this week's sessions.", "/roadmap"))
+	h.RegisterRule("contracts.core.coaching.v1.event.RoadmapGenerationFailed",
+		roadmapRule("We couldn't create your plan", "Tap to try again.", "/home"))
 
 	const checkInTitle = "Your coach has a message for you 💬"
 	const checkInBody = "Tap to see how we can get you back on track."

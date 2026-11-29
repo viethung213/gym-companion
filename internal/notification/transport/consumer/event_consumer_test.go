@@ -492,6 +492,42 @@ func TestNotificationEventConsumer(t *testing.T) {
 		}
 	})
 
+	t.Run("TestExternalEvent_RoadmapGeneration_CarriesGenerationID", func(t *testing.T) {
+		for _, tc := range []struct {
+			eventType, data, title, body, url string
+		}{
+			{
+				"contracts.core.coaching.v1.event.RoadmapInitiated",
+				`{"roadmapId":"rm-1","userId":"usr-gen","generationId":"gen-1"}`,
+				"Your training plan is ready", "Open it to see this week's sessions.", "/roadmap",
+			},
+			{
+				"contracts.core.coaching.v1.event.RoadmapGenerationFailed",
+				`{"userId":"usr-gen","generationId":"gen-1","reason":"generation_failed"}`,
+				"We couldn't create your plan", "Tap to try again.", "/home",
+			},
+		} {
+			notifRepo := &mockNotificationRepo{}
+			c := newTestConsumer(nil, &mockDeviceRepo{}, &mockPushProvider{}, notifRepo, nil, nil, nil, newMockOutboxLogRepo())
+			ev := []byte(`{"id":"e-` + tc.eventType + `","type":"` + tc.eventType + `","data":` + tc.data + `}`)
+			if err := c.ProcessMessage(ctx, ev); err != nil {
+				t.Fatalf("%s: %v", tc.eventType, err)
+			}
+			if len(notifRepo.items) != 1 {
+				t.Fatalf("%s: %d notifications, want 1", tc.eventType, len(notifRepo.items))
+			}
+			item := notifRepo.items[0]
+			if item.UserID() != "usr-gen" || item.Title() != tc.title || item.Body() != tc.body {
+				t.Errorf("%s: got %q / %q / %q", tc.eventType, item.UserID(), item.Title(), item.Body())
+			}
+			for k, want := range map[string]string{"generationId": "gen-1", "url": tc.url} {
+				if item.Data()[k] != want {
+					t.Errorf("%s: data[%s] = %q, want %q", tc.eventType, k, item.Data()[k], want)
+				}
+			}
+		}
+	})
+
 	t.Run("External Event Push Failure is Non-Fatal when In-App Succeeds", func(t *testing.T) {
 		devRepo := &mockDeviceRepo{}
 		notifRepo := &mockNotificationRepo{}
