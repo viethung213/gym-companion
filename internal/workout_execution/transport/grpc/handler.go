@@ -44,6 +44,7 @@ type GRPCHandler struct {
 	getPresignedUploadURLQuery   *query.GetPresignedUploadURLQueryHandler
 	patchMotionSpecAssetHandler  *command.PatchMotionSpecificationAssetHandler
 	soloTrackingService          *command.SoloTrackingService
+	getActiveSessionQuery        *query.GetActiveWorkoutSessionQueryHandler
 }
 
 var _ workoutexecutionv1service.WorkoutExecutionServiceServer = (*GRPCHandler)(nil)
@@ -71,6 +72,7 @@ func NewGRPCHandler(
 	getPresignedUploadURLQuery *query.GetPresignedUploadURLQueryHandler,
 	patchMotionSpecAssetHandler *command.PatchMotionSpecificationAssetHandler,
 	soloTrackingService *command.SoloTrackingService,
+	getActiveSessionQuery *query.GetActiveWorkoutSessionQueryHandler,
 ) *GRPCHandler {
 	return &GRPCHandler{
 		startSessionHandler:          startSessionHandler,
@@ -93,6 +95,7 @@ func NewGRPCHandler(
 		getPresignedUploadURLQuery:   getPresignedUploadURLQuery,
 		patchMotionSpecAssetHandler:  patchMotionSpecAssetHandler,
 		soloTrackingService:          soloTrackingService,
+		getActiveSessionQuery:        getActiveSessionQuery,
 	}
 }
 
@@ -198,6 +201,31 @@ func (h *GRPCHandler) LogWorkoutSet(ctx context.Context, req *workoutexecutionv1
 	return &workoutexecutionv1message.LogWorkoutSetResponse{
 		SetLogId: res.SetLogID,
 	}, nil
+}
+
+func (h *GRPCHandler) GetActiveWorkoutSession(ctx context.Context, _ *workoutexecutionv1message.GetActiveWorkoutSessionRequest) (*workoutexecutionv1message.GetActiveWorkoutSessionResponse, error) {
+	userID, err := extractUserID(ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	active, err := h.getActiveSessionQuery.Handle(ctx, userID)
+	if err != nil {
+		return nil, status.Errorf(codes.Internal, "failed to fetch active session: %v", err)
+	}
+	if active == nil {
+		return &workoutexecutionv1message.GetActiveWorkoutSessionResponse{}, nil
+	}
+
+	pb := &workoutexecutionv1message.ActiveWorkoutSession{
+		SessionId: active.SessionID,
+		PlanId:    active.PlanID,
+		UpdatedAt: timestamppb.New(active.UpdatedAt),
+	}
+	if active.StartedAt != nil {
+		pb.StartedAt = timestamppb.New(*active.StartedAt)
+	}
+	return &workoutexecutionv1message.GetActiveWorkoutSessionResponse{Session: pb}, nil
 }
 
 func (h *GRPCHandler) AbortWorkoutSession(ctx context.Context, req *workoutexecutionv1message.AbortWorkoutSessionRequest) (*workoutexecutionv1message.AbortWorkoutSessionResponse, error) {
@@ -904,6 +932,10 @@ func (c *ConnectWorkoutExecutionHandler) AbortWorkoutSession(ctx context.Context
 		return nil, err
 	}
 	return res, nil
+}
+
+func (c *ConnectWorkoutExecutionHandler) GetActiveWorkoutSession(ctx context.Context, req *workoutexecutionv1message.GetActiveWorkoutSessionRequest) (*workoutexecutionv1message.GetActiveWorkoutSessionResponse, error) {
+	return c.grpcHandler.GetActiveWorkoutSession(ctx, req)
 }
 
 func (c *ConnectWorkoutExecutionHandler) SyncWorkoutLogs(ctx context.Context, req *workoutexecutionv1message.SyncWorkoutLogsRequest) (*workoutexecutionv1message.SyncWorkoutLogsResponse, error) {

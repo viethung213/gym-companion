@@ -107,6 +107,7 @@ func TestStreamSoloMatchTracking(t *testing.T) {
 		nil, nil, nil, nil, nil, nil, nil,
 		nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil,
 		soloService,
+		nil,
 	)
 
 	t.Run("Unauthenticated stream returns error", func(t *testing.T) {

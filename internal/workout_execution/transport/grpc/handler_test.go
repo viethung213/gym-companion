@@ -193,6 +193,7 @@ func TestGRPCHandler(t *testing.T) {
 		query.NewGetPresignedUploadURLQueryHandler(&mockStorageProvider{}),
 		command.NewPatchMotionSpecificationAssetHandler(motionRepo, &mockStorageProvider{}, nil, tx),
 		nil,
+		nil,
 	)
 
 	t.Run("StartWorkoutSession error and success", func(t *testing.T) {
@@ -667,6 +668,7 @@ func TestLogWorkoutSet_ErrorMapping(t *testing.T) {
 				query.NewGetMotionSpecificationStatsQueryHandler(motionRepo),
 				query.NewGetPresignedUploadURLQueryHandler(&mockStorageProvider{}),
 				command.NewPatchMotionSpecificationAssetHandler(motionRepo, &mockStorageProvider{}, nil, tx),
+				nil,
 				nil,
 			)
 
