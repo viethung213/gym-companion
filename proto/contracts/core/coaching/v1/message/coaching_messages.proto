@@ -194,3 +194,38 @@ message SuggestAdHocSessionResponse {
   string reasoning = 3;
   float estimated_rpe = 4;
 }
+
+enum CheckInKind {
+  CHECK_IN_KIND_UNSPECIFIED = 0;
+  CHECK_IN_KIND_MISSED_STREAK = 1;
+}
+
+enum CheckInChoice {
+  CHECK_IN_CHOICE_UNSPECIFIED = 0;
+  CHECK_IN_CHOICE_EASE_NEXT_7_DAYS = 1;
+  CHECK_IN_CHOICE_KEEP = 2;
+}
+
+message CheckIn {
+  string check_in_id = 1;
+  CheckInKind kind = 2;
+  repeated google.type.Date missed_dates = 3;
+  int32 sessions_to_ease = 4;
+  reserved 5;
+  reserved "expires_at";
+}
+
+message GetActiveCheckInRequest {}
+
+message GetActiveCheckInResponse {
+  CheckIn check_in = 1; // unset when none
+}
+
+message RespondToCheckInRequest {
+  string check_in_id = 1;
+  CheckInChoice choice = 2;
+}
+
+message RespondToCheckInResponse {
+  int32 eased_sessions = 1;
+}

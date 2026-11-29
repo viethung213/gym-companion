@@ -85,7 +85,7 @@ func alignDrafts(pending []*roadmap.SessionPlan, drafts []*roadmap.SessionPlanIn
 }
 
 // rewriteInPlace applies aligned[i] to pending[i]; a nil draft leaves its
-// session as it was. It returns how many sessions were rewritten.
+// session as it was. A rewrite drops EasedAt. It returns how many were rewritten.
 func rewriteInPlace(pending []*roadmap.SessionPlan, aligned []*roadmap.SessionPlanInfo, now time.Time) (int, error) {
 	applied := 0
 	for i, draft := range aligned {
@@ -99,6 +99,7 @@ func rewriteInPlace(pending []*roadmap.SessionPlan, aligned []*roadmap.SessionPl
 		if err := s.RewritePrescription(draft.Prescription, draft.TargetMuscleGroups, draft.Reasoning, now); err != nil {
 			return applied, fmt.Errorf("rewrite session %s: %w", s.ID(), err)
 		}
+		s.ClearEased()
 		applied++
 	}
 	return applied, nil

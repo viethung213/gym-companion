@@ -9,6 +9,7 @@ import (
 	"github.com/viethung213/gym-companion/internal/coaching/application/command"
 	"github.com/viethung213/gym-companion/internal/coaching/application/port"
 	"github.com/viethung213/gym-companion/internal/coaching/application/query"
+	"github.com/viethung213/gym-companion/internal/coaching/domain/checkin"
 	"github.com/viethung213/gym-companion/internal/coaching/domain/roadmap"
 	pbmsg "github.com/viethung213/gym-companion/internal/gen/go/contracts/core/coaching/v1/message"
 	pbsvc "github.com/viethung213/gym-companion/internal/gen/go/contracts/core/coaching/v1/service"
@@ -28,6 +29,8 @@ type Server struct {
 	createAdhoc  *command.CreateAdhocSessionHandler
 	suggestAdHoc *query.SuggestAdHocSessionHandler
 	queries      *query.Handlers
+	getCheckIn   *query.GetActiveCheckInHandler
+	respondCheck *command.RespondToCheckInHandler
 }
 
 // NewServer wires the gRPC handler.
@@ -43,6 +46,13 @@ func NewServer(
 // WithSuggestAdHoc attaches the SuggestAdHocSessionHandler.
 func (s *Server) WithSuggestAdHoc(suggestAdHoc *query.SuggestAdHocSessionHandler) *Server {
 	s.suggestAdHoc = suggestAdHoc
+	return s
+}
+
+// WithCheckIns attaches the comeback check-in handlers.
+func (s *Server) WithCheckIns(get *query.GetActiveCheckInHandler, respond *command.RespondToCheckInHandler) *Server {
+	s.getCheckIn = get
+	s.respondCheck = respond
 	return s
 }
 
@@ -222,6 +232,51 @@ func (s *Server) SuggestAdHocSession(
 	}, nil
 }
 
+// GetActiveCheckIn returns the open comeback check-in; the response is empty when none.
+func (s *Server) GetActiveCheckIn(ctx context.Context, _ *pbmsg.GetActiveCheckInRequest) (*pbmsg.GetActiveCheckInResponse, error) {
+	actor, err := middleware.RequireAuthenticated(ctx)
+	if err != nil {
+		return nil, status.Error(codes.Unauthenticated, "authentication required")
+	}
+	if s.getCheckIn == nil {
+		return nil, status.Error(codes.Unimplemented, "check-in handler not configured")
+	}
+
+	view, err := s.getCheckIn.Handle(ctx, actor.UserID)
+	if err != nil {
+		return nil, mapDomainErr(err)
+	}
+	if view == nil {
+		return &pbmsg.GetActiveCheckInResponse{}, nil
+	}
+
+	return &pbmsg.GetActiveCheckInResponse{CheckIn: toPBCheckIn(view)}, nil
+}
+
+// RespondToCheckIn answers an open check-in.
+func (s *Server) RespondToCheckIn(ctx context.Context, req *pbmsg.RespondToCheckInRequest) (*pbmsg.RespondToCheckInResponse, error) {
+	actor, err := middleware.RequireAuthenticated(ctx)
+	if err != nil {
+		return nil, status.Error(codes.Unauthenticated, "authentication required")
+	}
+	if s.respondCheck == nil {
+		return nil, status.Error(codes.Unimplemented, "check-in handler not configured")
+	}
+	choice, ok := pbChoiceToDomain(req.GetChoice())
+	if !ok {
+		return nil, status.Error(codes.InvalidArgument, "choice required")
+	}
+
+	res, err := s.respondCheck.Handle(ctx, command.RespondToCheckInCommand{
+		UserID: actor.UserID, CheckInID: req.GetCheckInId(), Choice: choice,
+	})
+	if err != nil {
+		return nil, mapDomainErr(err)
+	}
+
+	return &pbmsg.RespondToCheckInResponse{EasedSessions: int32(len(res.EasedSessionIDs))}, nil
+}
+
 // -------- error mapping --------
 func mapDomainErr(err error) error {
 	if err == nil {
@@ -233,6 +288,15 @@ func mapDomainErr(err error) error {
 
 		errors.Is(err, roadmap.ErrSessionNotFound):
 		return status.Error(codes.NotFound, err.Error())
+
+	case errors.Is(err, checkin.ErrNotFound):
+		return status.Error(codes.NotFound, err.Error())
+
+	case errors.Is(err, checkin.ErrNotPending):
+		return status.Error(codes.FailedPrecondition, err.Error())
+
+	case errors.Is(err, checkin.ErrInvalidChoice):
+		return status.Error(codes.InvalidArgument, err.Error())
 
 	case errors.Is(err, roadmap.ErrActiveRoadmapExists):
 		return status.Error(codes.AlreadyExists, err.Error())
@@ -267,6 +331,39 @@ func mapDomainErr(err error) error {
 }
 
 // -------- domain -> protobuf mapping --------
+func toPBCheckIn(v *query.ActiveCheckInView) *pbmsg.CheckIn {
+	info := v.CheckIn.Info()
+	pb := &pbmsg.CheckIn{
+		CheckInId:      info.ID,
+		Kind:           domainCheckInKindToPB(info.Kind),
+		SessionsToEase: int32(v.SessionsToEase),
+	}
+	for _, d := range info.Evidence {
+		pb.MissedDates = append(pb.MissedDates, dateToPB(d.Year(), int(d.Month()), d.Day()))
+	}
+
+	return pb
+}
+
+func domainCheckInKindToPB(k checkin.Kind) pbmsg.CheckInKind {
+	if k == checkin.KindMissedStreak {
+		return pbmsg.CheckInKind_CHECK_IN_KIND_MISSED_STREAK
+	}
+
+	return pbmsg.CheckInKind_CHECK_IN_KIND_UNSPECIFIED
+}
+
+func pbChoiceToDomain(c pbmsg.CheckInChoice) (checkin.Choice, bool) {
+	switch c {
+	case pbmsg.CheckInChoice_CHECK_IN_CHOICE_EASE_NEXT_7_DAYS:
+		return checkin.ChoiceEaseNext7Days, true
+	case pbmsg.CheckInChoice_CHECK_IN_CHOICE_KEEP:
+		return checkin.ChoiceKeep, true
+	default:
+		return "", false
+	}
+}
+
 func toPBRoadmap(rm *roadmap.Roadmap) *pbmsg.Roadmap {
 	if rm == nil {
 		return nil
@@ -658,6 +755,28 @@ func (c *ConnectCoachingHandler) SuggestAdHocSession(
 	req *pbmsg.SuggestAdHocSessionRequest,
 ) (*pbmsg.SuggestAdHocSessionResponse, error) {
 	res, err := c.server.SuggestAdHocSession(ctx, req)
+	if err != nil {
+		return nil, err
+	}
+	return res, nil
+}
+
+func (c *ConnectCoachingHandler) GetActiveCheckIn(
+	ctx context.Context,
+	req *pbmsg.GetActiveCheckInRequest,
+) (*pbmsg.GetActiveCheckInResponse, error) {
+	res, err := c.server.GetActiveCheckIn(ctx, req)
+	if err != nil {
+		return nil, err
+	}
+	return res, nil
+}
+
+func (c *ConnectCoachingHandler) RespondToCheckIn(
+	ctx context.Context,
+	req *pbmsg.RespondToCheckInRequest,
+) (*pbmsg.RespondToCheckInResponse, error) {
+	res, err := c.server.RespondToCheckIn(ctx, req)
 	if err != nil {
 		return nil, err
 	}

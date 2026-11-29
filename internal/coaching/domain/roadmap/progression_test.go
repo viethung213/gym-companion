@@ -116,3 +116,46 @@ func TestRoadmap_ProgressUpcoming(t *testing.T) {
 		t.Errorf("DELOAD sets %v, want untouched", got)
 	}
 }
+
+func TestProgressUpcoming_SkipsEasedSessions(t *testing.T) {
+	rm := deloadFixture(t, 0, [][]int32{{2}}, []SessionPlanStatus{SessionPlanStatusPending})
+	peak, _ := rm.FindSession("peak")
+	line := PrescribedExercise{ExerciseID: "db-press", TargetSets: 3, TargetReps: 12, TargetWeight: 14, TargetRPE: 7}
+	peak.info.Prescription.MainExercises = []PrescribedExercise{line}
+	eased := beforeTheBlock()
+	peak.info.EasedAt = &eased
+	before := map[string][]PrescribedExercise{"peak": {line}}
+
+	changed, err := rm.ProgressUpcoming(before, map[string]LineProgression{"db-press": {LoadStep: 2}}, beforeTheBlock())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(changed) != 0 {
+		t.Errorf("changed %v, want the eased session left alone", changed)
+	}
+	if m := peak.Info().Prescription.MainExercises[0]; m != line {
+		t.Errorf("line %+v, want %+v", m, line)
+	}
+}
+
+func TestClearEased_SessionIsProgressedAgain(t *testing.T) {
+	rm := deloadFixture(t, 0, [][]int32{{2}}, []SessionPlanStatus{SessionPlanStatusPending})
+	peak, _ := rm.FindSession("peak")
+	line := PrescribedExercise{ExerciseID: "db-press", TargetSets: 3, TargetReps: 12, TargetWeight: 14, TargetRPE: 7}
+	peak.info.Prescription.MainExercises = []PrescribedExercise{line}
+	eased := beforeTheBlock()
+	peak.info.EasedAt = &eased
+
+	peak.ClearEased()
+	if peak.Eased() || peak.Info().EasedAt != nil {
+		t.Fatal("ClearEased must drop EasedAt")
+	}
+	before := map[string][]PrescribedExercise{"peak": {line}}
+	changed, err := rm.ProgressUpcoming(before, map[string]LineProgression{"db-press": {LoadStep: 2}}, beforeTheBlock())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(changed) != 1 || changed[0] != "peak" {
+		t.Errorf("changed %v, want peak progressed", changed)
+	}
+}

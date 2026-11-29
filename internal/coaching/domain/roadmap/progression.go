@@ -109,7 +109,7 @@ type LineProgression struct {
 // rules set them. A line progresses when its exercise was in the session
 // before and has a rule; an exercise the model swapped in, or one the caller
 // left without a rule (an injury limits it), keeps the model's numbers. The
-// DELOAD week is not progressed. It returns the IDs of the sessions changed.
+// DELOAD week and an eased session are not progressed. It returns the IDs of the sessions changed.
 func (r *Roadmap) ProgressUpcoming(
 	before map[string][]PrescribedExercise, rules map[string]LineProgression, now time.Time,
 ) ([]string, error) {
@@ -126,7 +126,7 @@ func (r *Roadmap) ProgressUpcoming(
 		for _, d := range w.Days() {
 			for _, s := range d.Sessions() {
 				prev, known := before[s.ID()]
-				if !s.IsTrainingVolume() || !upcoming[s.ID()] || !known {
+				if !s.IsTrainingVolume() || s.Eased() || !upcoming[s.ID()] || !known {
 					continue
 				}
 				p := copyPrescription(s.info.Prescription)

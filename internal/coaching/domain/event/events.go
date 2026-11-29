@@ -70,3 +70,16 @@ type UpcomingWorkoutReminder struct {
 func (e *UpcomingWorkoutReminder) EventName() string {
 	return "contracts.core.coaching.v1.event.UpcomingWorkoutReminder"
 }
+
+// CheckInProposed is published when the coach proposes a check-in to the athlete.
+type CheckInProposed struct {
+	CheckInID  string    `json:"checkInId"`
+	UserID     string    `json:"userId"`
+	Kind       string    `json:"kind"`
+	ProposedAt time.Time `json:"proposedAt"`
+}
+
+// EventName returns the CloudEvent type identifier.
+func (e *CheckInProposed) EventName() string {
+	return "contracts.core.coaching.v1.event.CheckInProposed"
+}

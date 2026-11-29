@@ -25,6 +25,8 @@ type externalEventData struct {
 	OneRepMax   float32 `json:"oneRepMax"`
 	Weight      float32 `json:"weight"`
 	Reps        int32   `json:"reps"`
+	CheckInID   string  `json:"checkInId"`
+	Kind        string  `json:"kind"`
 }
 
 type ExternalEventRule struct {
@@ -196,6 +198,20 @@ func (h *ExternalEventHandler) registerDefaultRules() {
 		},
 	}
 	h.RegisterRule("contracts.core.coaching.v1.event.UpcomingWorkoutReminder", coachingRule)
+
+	const checkInTitle = "Your coach has a message for you 💬"
+	const checkInBody = "Tap to see how we can get you back on track."
+	h.RegisterRule("contracts.core.coaching.v1.event.CheckInProposed", ExternalEventRule{
+		DefaultTitle: checkInTitle,
+		DefaultBody:  checkInBody,
+		Formatter: func(data *externalEventData) (string, string, map[string]string) {
+			return checkInTitle, checkInBody, map[string]string{
+				"checkInId": data.CheckInID,
+				"kind":      data.Kind,
+				"url":       "/home",
+			}
+		},
+	})
 }
 
 // RegisterRule allows easily registering event rules for new external services in the future.
