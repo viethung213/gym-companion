@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"fmt"
 	"log/slog"
+	"math/rand/v2"
 	"time"
 
 	"connectrpc.com/connect/v2"
@@ -16,6 +17,7 @@ import (
 	"github.com/viethung213/gym-companion/internal/coaching/domain/service"
 	"github.com/viethung213/gym-companion/internal/coaching/infrastructure/adapters"
 	"github.com/viethung213/gym-companion/internal/coaching/infrastructure/ai/adk"
+	coachingConfig "github.com/viethung213/gym-companion/internal/coaching/infrastructure/config"
 	coachingEvent "github.com/viethung213/gym-companion/internal/coaching/infrastructure/event"
 	coachingKafka "github.com/viethung213/gym-companion/internal/coaching/infrastructure/kafka"
 	"github.com/viethung213/gym-companion/internal/coaching/infrastructure/persistence"
@@ -31,6 +33,13 @@ import (
 // lifecycleInterval is how often roadmaps are checked for ended blocks,
 // finished weeks and blocks to plan ahead.
 const lifecycleInterval = 30 * time.Minute
+
+// generationTick is how often the dispatcher claims queued roadmap generations;
+// generationCancelWatch how often a running one is checked for cancellation.
+const (
+	generationTick        = 2 * time.Second
+	generationCancelWatch = 5 * time.Second
+)
 
 // realClock returns time.Now().UTC() for production use.
 type realClock struct{}
@@ -151,6 +160,32 @@ func Initialize(ctx context.Context, deps *ModuleDeps) (*coachingGrpc.Server, po
 		)
 	}
 
+	// Roadmap generations run in the background from a queue (BR: never block the athlete).
+	var genQueue port.GenerationQueue
+	if gormDB != nil {
+		genQueue = persistence.NewGenerationRepository(gormDB)
+	}
+	var (
+		startGenerationHandler  *command.StartRoadmapGenerationHandler
+		cancelGenerationHandler *command.CancelRoadmapGenerationHandler
+		getGenerationHandler    *query.GetRoadmapGenerationHandler
+		generationDispatcher    *worker.GenerationDispatcher
+	)
+	if initiateHandler != nil && genQueue != nil {
+		startGenerationHandler = command.NewStartRoadmapGenerationHandler(genQueue, deps.RoadmapRepo, deps.ProfileReader, clock)
+		cancelGenerationHandler = command.NewCancelRoadmapGenerationHandler(genQueue, clock)
+		getGenerationHandler = query.NewGetRoadmapGenerationHandler(genQueue)
+		runGeneration := command.NewRunRoadmapGenerationHandler(
+			txMgr, genQueue, deps.RoadmapRepo, initiateHandler, deps.ProfileReader, deps.OutboxWriter, clock,
+			adk.IsRetryableModelError, func() float64 { return rand.Float64()*2 - 1 },
+		)
+		generationDispatcher = worker.NewGenerationDispatcher(
+			genQueue, runGeneration, coachingConfig.LoadConfig().GenerationConcurrency,
+			generationTick, generationCancelWatch,
+		)
+		generationDispatcher.Start(ctx)
+	}
+
 	var regenerateHandler *command.RegenerateScheduleHandler
 	if deps.RoadmapRepo != nil && deps.OutboxWriter != nil && txMgr != nil {
 		regenerateHandler = command.NewRegenerateScheduleHandler(
@@ -250,7 +285,8 @@ func Initialize(ctx context.Context, deps *ModuleDeps) (*coachingGrpc.Server, po
 		createAdhocHandler,
 		queriesHandler,
 	).WithSuggestAdHoc(suggestAdHocHandler).
-		WithCheckIns(getCheckInHandler, respondCheckInHandler)
+		WithCheckIns(getCheckInHandler, respondCheckInHandler).
+		WithGenerations(startGenerationHandler, getGenerationHandler, cancelGenerationHandler)
 
 	var reminderWorker *worker.UpcomingWorkoutReminderWorker
 	if deps.RoadmapRepo != nil && deps.OutboxWriter != nil {
@@ -330,6 +366,10 @@ func Initialize(ctx context.Context, deps *ModuleDeps) (*coachingGrpc.Server, po
 		}
 		if lifecycleWorker != nil {
 			lifecycleWorker.Stop()
+		}
+		// Runs in flight finish or are expired by another instance; shutdown does not wait for the model.
+		if generationDispatcher != nil {
+			generationDispatcher.Stop()
 		}
 	}
 

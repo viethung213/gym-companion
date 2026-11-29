@@ -15,11 +15,27 @@ type RoadmapInitiated struct {
 	RoadmapID   string    `json:"roadmapId"`
 	UserID      string    `json:"userId"`
 	InitiatedAt time.Time `json:"initiatedAt"`
+	// GenerationID is the generation that built it; empty for a rolled-over block.
+	GenerationID string `json:"generationId"`
 }
 
 // EventName returns the CloudEvent type identifier.
 func (e *RoadmapInitiated) EventName() string {
 	return "contracts.core.coaching.v1.event.RoadmapInitiated"
+}
+
+// RoadmapGenerationFailed is published when a roadmap generation ends without
+// a roadmap. A cancelled generation publishes nothing.
+type RoadmapGenerationFailed struct {
+	GenerationID string    `json:"generationId"`
+	UserID       string    `json:"userId"`
+	Reason       string    `json:"reason"`
+	FailedAt     time.Time `json:"failedAt"`
+}
+
+// EventName returns the CloudEvent type identifier.
+func (e *RoadmapGenerationFailed) EventName() string {
+	return "contracts.core.coaching.v1.event.RoadmapGenerationFailed"
 }
 
 // RoadmapAdjusted is published after a roadmap mutation (Regenerate, adaptive
