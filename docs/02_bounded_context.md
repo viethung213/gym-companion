@@ -26,7 +26,7 @@
 - **Không trách nhiệm**: Không tính Fitness Score, không sinh lộ trình, không chạy timer buổi tập.
 - **Aggregates**: `User`, `BodyMetricsHistory`
 - **Quy tắc nghiệp vụ**:
-  - BR-UM-01: Hồ sơ đạt ≥ 80% mới kích hoạt AI Coach và tạo lộ trình.
+  - BR-UM-01: Lộ trình chỉ được tạo khi onboarding đã kết thúc và hồ sơ đủ mục tiêu, trình độ, lịch rảnh, dụng cụ, cân nặng; thực đơn khi đủ mục tiêu, cân nặng, chiều cao, ngày sinh, giới tính.
 - **Context liên quan**:
   - Cung cấp `BiologicalMetrics`, `Injury`, `PrimaryGoal`, `AvailableEquipment`, `PreferredMuscleGroups`, `AvailableSlots` cho `Coaching` và `Nutrition`.
   - Lắng nghe Event `BodyMetricUpdated` từ `Workout Execution` để cập nhật lịch sử chỉ số.

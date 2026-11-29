@@ -19,11 +19,11 @@
   - `CoachPersonality`: Phong cách Coach (`DrillSergeant` | `BestFriend` | `DataAnalyst`).
 - **Repository**: `UserRepository`
 - **Domain Events**:
-  - `UserProfileCompleted`: Kích hoạt tạo lộ trình khi hồ sơ đạt ≥ 80%.
+  - `ProfileCompleted`: Phát khi onboarding đã kết thúc và hồ sơ vừa đủ cho lộ trình (`missing_for_plan` rỗng); coaching xếp một generation vào hàng đợi.
   - `InjuryReported`: Kích hoạt đổi giáo án.
   - `InjuryRecovered`: Cho phép phục hồi bài tập đã loại bỏ.
 - **Invariants**:
-  - `ActiveCoachEnabled = true` chỉ khi hồ sơ đạt ≥ 80% độ hoàn thiện (gồm các chỉ số sinh học bắt buộc và mục tiêu).
+  - Độ sẵn sàng tính trong aggregate: `MissingForPlan()` và `MissingForMenu()`. `CompletionRate` chỉ phục vụ thanh tiến độ.
 
 #### Aggregate Root: `BodyMetricsHistory`
 - **Nhiệm vụ**: Lưu lịch sử thay đổi hình thể theo thời gian.

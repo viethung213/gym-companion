@@ -12,9 +12,10 @@
 | | |
 |---|---|
 | **Actor** | System (AI Coach) |
-| **Precondition** | Event `UserProfileCompleted` được nhận. `ActiveCoachEnabled = true`. |
+| **Precondition** | Một `roadmap_generations` ở trạng thái `QUEUED` (do `StartRoadmapGeneration`, `ProfileCompleted`, hoặc block kết thúc). Hồ sơ không còn `missing_for_plan`. |
 
 **Main Flow**
+0. Dispatcher lấy generation `QUEUED` (`FOR UPDATE SKIP LOCKED`, tối đa `COACHING_GENERATION_CONCURRENCY` mỗi instance), chuyển `RUNNING` và đọc lại hồ sơ. Lời gọi trả về ngay cho FE; trạng thái đọc qua `GetRoadmapGeneration`, kết quả báo qua push.
 1. System đọc `biological_metrics`, `primary_goal`, `preferred_muscle_groups`, `available_equipment` và `available_slots` từ `User`.
 2. System khởi tạo Baseline RPE 6–7 cho lộ trình làm quen ban đầu.
 3. System tạo `Roadmap` 4 tuần (28 ngày) với `status = ACTIVE`.
@@ -22,18 +23,21 @@
 5. System khởi tạo `DayPlan` tương ứng các ngày có lịch tập trên lịch (lưu `scheduled_date`, `available_slots`). Các ngày không có lịch tập được ngầm hiểu là ngày nghỉ phục hồi (implicit rest day).
 6. Với các ngày tập, System khởi tạo `SessionPlan` gắn theo từng khung giờ rảnh (`slot_time`), chứa `prescription` bài tập (warm-up, main, cool-down, set, rep, weight, target RPE) với `status = PENDING`.
 7. System gọi `OverloadValidator` kiểm soát giới hạn điều chỉnh tải trọng ($\pm 30\%$, tối đa $+5\text{kg}$ bài free-weight nặng, `BR-AC-02`).
-8. System lưu `Roadmap` (gồm 4 `WeekPlan` và các `DayPlan` ngày tập) và phát event `RoadmapInitiated`.
+8. Trong một transaction: generation chuyển `SUCCEEDED` (chỉ khi còn `RUNNING`), System lưu `Roadmap` và phát `RoadmapInitiated` (kèm `generation_id`). Nếu hồ sơ đổi trong lúc chạy, roadmap mới được đánh dấu `regenerate_due_since`.
 
 **Alternative Flow**
 - A1: User có `Injury` active → System loại bỏ bài tập tác động vùng chấn thương khi sinh giáo án `prescription`.
 - A2: `preferred_muscle_groups` rỗng → System tự động áp dụng `MuscleSplit` cân bằng chuẩn (Push/Pull/Legs hoặc Upper/Lower split).
 
 **Error / Edge Cases**
-- E1: `biological_metrics` không đủ dữ liệu → Hủy quy trình, yêu cầu hoàn thiện hồ sơ.
+- E1: Hồ sơ không còn đủ (`missing_for_plan`) → generation `FAILED` (`profile_incomplete`), phát `RoadmapGenerationFailed`.
+- E3: Model báo quá tải / 429 → generation quay lại `QUEUED`, chờ 30 s × 2^(n-1) ± 20 %, tối đa 5 lần rồi `FAILED`.
+- E4: User huỷ (`CancelRoadmapGeneration`) → `CANCELLED`; kết quả về sau bị bỏ, không phát event.
+- E5: `RUNNING` quá 6 phút (process chết) → `FAILED` (`timed_out`), phát `RoadmapGenerationFailed`.
 - E2: `OverloadValidator` từ chối bài tập (vượt trần 30%) → Hạ mức tạ về trần tối đa hợp lệ và tiếp tục.
 
 **Postcondition**: `Roadmap` 4 tuần và các `SessionPlan` (chứa `prescription` NOT NULL) được khởi tạo sẵn sàng trong cơ sở dữ liệu.  
-> *`CoachingService.InitiateRoadmap()` gọi `RoadmapRepository.Save()`.*
+> *`RunRoadmapGenerationHandler` gọi `GenerationQueue.Succeed()` và `RoadmapRepository.Save()` trong cùng transaction.*
 
 **Domain Events**: `RoadmapInitiated`
 
