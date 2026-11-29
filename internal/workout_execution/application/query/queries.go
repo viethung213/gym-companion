@@ -14,8 +14,8 @@ import (
 type MotionSpecificationDTO struct {
 	ExerciseID             string    `json:"exerciseId"`
 	ExerciseName           string    `json:"exerciseName"`
-	OnnxDetectorURL        string    `json:"onnxDetectorUrl"`
-	OnnxSkeletonURL        string    `json:"onnxSkeletonUrl"`
+	OnnxPoseURL            string    `json:"onnxPoseUrl"`
+	OnnxReidURL            string    `json:"onnxReidUrl"`
 	LocalRulesURL          string    `json:"localRulesUrl"`
 	DialogueEngineURL      string    `json:"dialogueEngineUrl"`
 	RecommendedCameraAngle string    `json:"recommendedCameraAngle"`
@@ -54,8 +54,8 @@ func (h *GetMotionSpecificationQueryHandler) Handle(ctx context.Context, exercis
 	return &MotionSpecificationDTO{
 		ExerciseID:             spec.ExerciseID(),
 		ExerciseName:           spec.ExerciseName(),
-		OnnxDetectorURL:        spec.OnnxDetectorURL(),
-		OnnxSkeletonURL:        spec.OnnxSkeletonURL(),
+		OnnxPoseURL:            spec.OnnxPoseURL(),
+		OnnxReidURL:            spec.OnnxReidURL(),
 		LocalRulesURL:          spec.LocalRulesURL(),
 		DialogueEngineURL:      spec.DialogueEngineURL(),
 		RecommendedCameraAngle: spec.RecommendedCameraAngle(),

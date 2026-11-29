@@ -79,8 +79,8 @@ func (e *BodyMetricUpdated) EventName() string {
 // MotionSpecificationUpdated is published when an exercise's ONNX model or posture rules are updated.
 type MotionSpecificationUpdated struct {
 	ExerciseID             string
-	OnnxDetectorURL        string
-	OnnxSkeletonURL        string
+	OnnxPoseURL            string
+	OnnxReidURL            string
 	LocalRulesURL          string
 	DialogueEngineURL      string
 	RecommendedCameraAngle string

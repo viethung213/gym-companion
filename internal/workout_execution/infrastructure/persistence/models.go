@@ -114,8 +114,8 @@ func (PersonalRecordModel) TableName() string {
 type MotionSpecificationModel struct {
 	ExerciseID             string    `gorm:"primaryKey;column:exercise_id"`
 	ExerciseName           string    `gorm:"column:exercise_name"`
-	OnnxDetectorURL        string    `gorm:"column:onnx_detector_url"`
-	OnnxSkeletonURL        string    `gorm:"column:onnx_skeleton_url"`
+	OnnxPoseURL            string    `gorm:"column:onnx_pose_url"`
+	OnnxReidURL            string    `gorm:"column:onnx_reid_url"`
 	LocalRulesURL          string    `gorm:"column:local_rules_url"`
 	DialogueEngineURL      string    `gorm:"column:dialogue_engine_url"`
 	RecommendedCameraAngle string    `gorm:"column:recommended_camera_angle"`

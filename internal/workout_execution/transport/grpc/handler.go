@@ -331,8 +331,8 @@ func (h *GRPCHandler) GetMotionSpecification(ctx context.Context, req *workoutex
 	return &workoutexecutionv1message.GetMotionSpecificationResponse{
 		ExerciseId:             spec.ExerciseID,
 		ExerciseName:           spec.ExerciseName,
-		OnnxDetectorUrl:        spec.OnnxDetectorURL,
-		OnnxSkeletonUrl:        spec.OnnxSkeletonURL,
+		OnnxPoseUrl:            spec.OnnxPoseURL,
+		OnnxReidUrl:            spec.OnnxReidURL,
 		LocalRulesUrl:          spec.LocalRulesURL,
 		DialogueEngineUrl:      spec.DialogueEngineURL,
 		RecommendedCameraAngle: spec.RecommendedCameraAngle,
@@ -633,8 +633,8 @@ func (h *GRPCHandler) UpdateMotionSpecification(ctx context.Context, req *workou
 
 	spec, err := h.updateMotionSpecHandler.Handle(ctx, command.UpdateMotionSpecificationCommand{
 		ExerciseID:             req.GetExerciseId(),
-		OnnxDetectorURL:        req.GetOnnxDetectorUrl(),
-		OnnxSkeletonURL:        req.GetOnnxSkeletonUrl(),
+		OnnxPoseURL:            req.GetOnnxPoseUrl(),
+		OnnxReidURL:            req.GetOnnxReidUrl(),
 		LocalRulesURL:          req.GetLocalRulesUrl(),
 		DialogueEngineURL:      req.GetDialogueEngineUrl(),
 		RecommendedCameraAngle: req.GetRecommendedCameraAngle(),
@@ -723,8 +723,8 @@ func (h *GRPCHandler) ListMotionSpecifications(ctx context.Context, req *workout
 		pbList[i] = &workoutexecutionv1message.GetMotionSpecificationResponse{
 			ExerciseId:             s.ExerciseID(),
 			ExerciseName:           s.ExerciseName(),
-			OnnxDetectorUrl:        s.OnnxDetectorURL(),
-			OnnxSkeletonUrl:        s.OnnxSkeletonURL(),
+			OnnxPoseUrl:            s.OnnxPoseURL(),
+			OnnxReidUrl:            s.OnnxReidURL(),
 			LocalRulesUrl:          s.LocalRulesURL(),
 			DialogueEngineUrl:      s.DialogueEngineURL(),
 			RecommendedCameraAngle: s.RecommendedCameraAngle(),
@@ -758,8 +758,8 @@ func (h *GRPCHandler) SearchMotionSpecifications(ctx context.Context, req *worko
 		pbList[i] = &workoutexecutionv1message.GetMotionSpecificationResponse{
 			ExerciseId:             s.ExerciseID(),
 			ExerciseName:           s.ExerciseName(),
-			OnnxDetectorUrl:        s.OnnxDetectorURL(),
-			OnnxSkeletonUrl:        s.OnnxSkeletonURL(),
+			OnnxPoseUrl:            s.OnnxPoseURL(),
+			OnnxReidUrl:            s.OnnxReidURL(),
 			LocalRulesUrl:          s.LocalRulesURL(),
 			DialogueEngineUrl:      s.DialogueEngineURL(),
 			RecommendedCameraAngle: s.RecommendedCameraAngle(),

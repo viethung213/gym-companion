@@ -135,8 +135,8 @@ CREATE INDEX IF NOT EXISTS idx_personal_records_user_exercise ON workout_executi
 CREATE TABLE IF NOT EXISTS workout_execution.motion_specifications (
     exercise_id VARCHAR(255) PRIMARY KEY,
     exercise_name VARCHAR(255) DEFAULT '',
-    onnx_detector_url VARCHAR(1024),
-    onnx_skeleton_url VARCHAR(1024),
+    onnx_pose_url VARCHAR(1024),
+    onnx_reid_url VARCHAR(1024),
     local_rules_url VARCHAR(1024),
     dialogue_engine_url VARCHAR(1024),
     recommended_camera_angle VARCHAR(50),

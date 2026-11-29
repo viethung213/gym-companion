@@ -341,8 +341,8 @@ func (r *PostgresMotionSpecificationRepository) Save(ctx context.Context, spec *
 	model := &MotionSpecificationModel{
 		ExerciseID:             spec.ExerciseID(),
 		ExerciseName:           spec.ExerciseName(),
-		OnnxDetectorURL:        spec.OnnxDetectorURL(),
-		OnnxSkeletonURL:        spec.OnnxSkeletonURL(),
+		OnnxPoseURL:            spec.OnnxPoseURL(),
+		OnnxReidURL:            spec.OnnxReidURL(),
 		LocalRulesURL:          spec.LocalRulesURL(),
 		DialogueEngineURL:      spec.DialogueEngineURL(),
 		RecommendedCameraAngle: spec.RecommendedCameraAngle(),
@@ -370,7 +370,7 @@ func (r *PostgresMotionSpecificationRepository) FindByExerciseID(ctx context.Con
 	}
 
 	return aggregate.RestoreMotionSpecification(
-		model.ExerciseID, model.ExerciseName, model.OnnxDetectorURL, model.OnnxSkeletonURL,
+		model.ExerciseID, model.ExerciseName, model.OnnxPoseURL, model.OnnxReidURL,
 		model.LocalRulesURL, model.DialogueEngineURL, model.RecommendedCameraAngle, model.IsReady,
 		model.CreatedAt, model.UpdatedAt,
 	), nil
@@ -413,7 +413,7 @@ func (r *PostgresMotionSpecificationRepository) List(ctx context.Context, limit,
 	specs := make([]*aggregate.MotionSpecification, len(models))
 	for i, m := range models {
 		specs[i] = aggregate.RestoreMotionSpecification(
-			m.ExerciseID, m.ExerciseName, m.OnnxDetectorURL, m.OnnxSkeletonURL,
+			m.ExerciseID, m.ExerciseName, m.OnnxPoseURL, m.OnnxReidURL,
 			m.LocalRulesURL, m.DialogueEngineURL, m.RecommendedCameraAngle, m.IsReady,
 			m.CreatedAt, m.UpdatedAt,
 		)
@@ -454,7 +454,7 @@ func (r *PostgresMotionSpecificationRepository) Search(ctx context.Context, keyw
 	specs := make([]*aggregate.MotionSpecification, len(models))
 	for i, m := range models {
 		specs[i] = aggregate.RestoreMotionSpecification(
-			m.ExerciseID, m.ExerciseName, m.OnnxDetectorURL, m.OnnxSkeletonURL,
+			m.ExerciseID, m.ExerciseName, m.OnnxPoseURL, m.OnnxReidURL,
 			m.LocalRulesURL, m.DialogueEngineURL, m.RecommendedCameraAngle, m.IsReady,
 			m.CreatedAt, m.UpdatedAt,
 		)
