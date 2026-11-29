@@ -7,21 +7,23 @@ import (
 	"testing"
 	"time"
 
+	"github.com/viethung213/gym-companion/internal/nutrition/application/command"
 	"github.com/viethung213/gym-companion/internal/nutrition/domain/aggregate"
-	"github.com/viethung213/gym-companion/internal/nutrition/domain/repository"
-	"github.com/viethung213/gym-companion/internal/nutrition/domain/service"
-	"github.com/viethung213/gym-companion/internal/nutrition/domain/vo"
 	"github.com/viethung213/gym-companion/internal/nutrition/infrastructure/worker"
 )
 
-// mockProfileClient là stub triển khai repository.ProfileClient.
-type mockProfileClient struct {
-	metrics *repository.UserBiologicalMetrics
-	err     error
+// stubTodayPlan answers per user: an error, ErrProfileNotReadyForMenu, or a menu.
+type stubTodayPlan struct {
+	mu    sync.Mutex
+	errs  map[string]error
+	calls []string
 }
 
-func (m *mockProfileClient) GetBiologicalMetrics(_ context.Context, _ string) (*repository.UserBiologicalMetrics, error) {
-	return m.metrics, m.err
+func (s *stubTodayPlan) Handle(_ context.Context, userID string) (*aggregate.NutritionPlan, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.calls = append(s.calls, userID)
+	return nil, s.errs[userID]
 }
 
 // mockPlanRepo là stub triển khai repository.NutritionPlanRepository cho worker test.
@@ -113,12 +115,10 @@ func (m *mockCronCoordinatorForWorker) ReleaseUserLock(_ context.Context, jobNam
 	return nil
 }
 
-func TestNewDailyMenuCronWorker_WithNilProfileClient(t *testing.T) {
+func TestNewDailyMenuCronWorker_AcceptsNilDependencies(t *testing.T) {
 	t.Parallel()
 
-	// nil profileClient được chấp nhận — worker không panic khi Start
-	w := worker.NewDailyMenuCronWorker(nil, nil, nil, nil, 5, 0)
-	if w == nil {
+	if w := worker.NewDailyMenuCronWorker(nil, nil, nil, 5, 0); w == nil {
 		t.Fatal("expected non-nil worker")
 	}
 }
@@ -145,7 +145,7 @@ func TestDailyMenuCronWorker_RunOnce_NilCoordinatorReturnsError(t *testing.T) {
 	t.Parallel()
 
 	planRepo := &mockPlanRepo{activeUsers: []string{"user-1"}}
-	w := worker.NewDailyMenuCronWorker(nil, planRepo, nil, nil, 5, 0)
+	w := worker.NewDailyMenuCronWorker(&stubTodayPlan{}, planRepo, nil, 5, 0)
 
 	_, _, err := w.RunOnce(context.Background())
 	if err == nil {
@@ -153,80 +153,29 @@ func TestDailyMenuCronWorker_RunOnce_NilCoordinatorReturnsError(t *testing.T) {
 	}
 }
 
-func TestFetchBiologicalMetrics_ProfileFound(t *testing.T) {
+func TestCron_SkipsUnreadyAndUnreadable(t *testing.T) {
 	t.Parallel()
 
-	want := &repository.UserBiologicalMetrics{
-		WeightKg:      65.0,
-		HeightCm:      160.0,
-		Age:           28,
-		Gender:        "FEMALE",
-		ActivityLevel: "LIGHTLY_ACTIVE",
-	}
-	profileCli := &mockProfileClient{metrics: want}
+	plans := &stubTodayPlan{errs: map[string]error{
+		"not-ready":  command.ErrProfileNotReadyForMenu,
+		"unreadable": errors.New("profile service down"),
+	}}
+	coord := newMockCronCoordinatorForWorker()
+	w := worker.NewDailyMenuCronWorker(plans, &mockPlanRepo{activeUsers: []string{"not-ready", "unreadable", "ready"}}, coord, 5, 0)
 
-	// Kiểm tra qua GRPCProfileClient mapping
-	got, err := profileCli.GetBiologicalMetrics(context.Background(), "user-1")
+	success, failed, err := w.RunOnce(context.Background())
 	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
+		t.Fatalf("RunOnce: %v", err)
 	}
-	if got == nil {
-		t.Fatal("got nil metrics, want non-nil")
+	if success != 1 || failed != 1 {
+		t.Fatalf("success=%d failed=%d, want 1 and 1", success, failed)
 	}
-	if got.WeightKg != want.WeightKg {
-		t.Errorf("WeightKg: got %f, want %f", got.WeightKg, want.WeightKg)
+	day := time.Now().Format("2006-01-02")
+	done := func(u string) bool { return coord.completed["daily_menu:"+day+":"+u] }
+	if !done("ready") || !done("not-ready") {
+		t.Error("ready and not-ready users must be done for today")
 	}
-	if got.ActivityLevel != want.ActivityLevel {
-		t.Errorf("ActivityLevel: got %s, want %s", got.ActivityLevel, want.ActivityLevel)
-	}
-}
-
-func TestFetchBiologicalMetrics_ProfileNotFound_ReturnsNil(t *testing.T) {
-	t.Parallel()
-
-	profileCli := &mockProfileClient{metrics: nil, err: nil}
-
-	got, err := profileCli.GetBiologicalMetrics(context.Background(), "new-user")
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-	if got != nil {
-		t.Errorf("got %+v, want nil (no profile)", got)
-	}
-}
-
-func TestFetchBiologicalMetrics_ProfileError_ReturnsFallback(t *testing.T) {
-	t.Parallel()
-
-	profileCli := &mockProfileClient{err: errors.New("connection refused")}
-
-	got, err := profileCli.GetBiologicalMetrics(context.Background(), "user-err")
-	if err == nil {
-		t.Fatal("expected error, got nil")
-	}
-	if got != nil {
-		t.Errorf("got non-nil metrics on error, want nil")
-	}
-}
-
-// TestDefaultBiologicalMetrics kiểm tra fallback values hợp lệ cho TDEECalculator.
-func TestDefaultBiologicalMetrics_ValidForTDEE(t *testing.T) {
-	t.Parallel()
-
-	fallback := service.BiologicalMetrics{
-		WeightKg:      70.0,
-		HeightCm:      170.0,
-		Age:           25,
-		Gender:        "MALE",
-		ActivityLevel: "MODERATELY_ACTIVE",
-	}
-
-	calc := service.NewTDEECalculator()
-	alloc, err := calc.CalculateBaseTDEE(fallback, vo.GoalMaintenance)
-	if err != nil {
-		t.Fatalf("CalculateBaseTDEE with fallback: %v", err)
-	}
-	if alloc.TargetCalories() <= 0 {
-		t.Errorf("got target calories %f, want > 0", alloc.TargetCalories())
+	if done("unreadable") || coord.claimed["daily_menu:"+day+":unreadable"] {
+		t.Error("an unreadable profile must be released for a retry")
 	}
 }

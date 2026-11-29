@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"net"
 	"net/http"
-	"strings"
 	"time"
 
 	"connectrpc.com/connect/v2"
@@ -78,20 +77,13 @@ func (c *ConnectProfileClient) GetBiologicalMetrics(
 		return nil, fmt.Errorf("gateway get profile for nutrition user %s: %w", userID, err)
 	}
 
-	data := res
-	activity := "MODERATELY_ACTIVE"
-	switch strings.ToUpper(data.GetExperienceLevel()) {
-	case "BEGINNER":
-		activity = "LIGHTLY_ACTIVE"
-	case "ADVANCED", "EXPERT":
-		activity = "VERY_ACTIVE"
-	}
-
 	return &repository.UserBiologicalMetrics{
-		WeightKg:      float64(data.GetWeightKg()),
-		HeightCm:      float64(data.GetHeightCm()),
-		Age:           int(data.GetAge()),
-		Gender:        data.GetGender(),
-		ActivityLevel: activity,
+		WeightKg:       float64(res.GetWeightKg()),
+		HeightCm:       float64(res.GetHeightCm()),
+		Age:            int(res.GetAge()),
+		Gender:         res.GetGender(),
+		Goals:          res.GetGoals(),
+		WorkoutSlots:   len(res.GetPreferredWorkoutTimes()),
+		MissingForMenu: res.GetMissingForMenu(),
 	}, nil
 }

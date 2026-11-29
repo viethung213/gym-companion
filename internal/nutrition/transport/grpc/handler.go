@@ -12,8 +12,8 @@ import (
 	"github.com/viethung213/gym-companion/internal/gen/go/contracts/core/nutrition/v1/service/nutritionv1serviceconnect"
 	"github.com/viethung213/gym-companion/internal/nutrition/application/command"
 	"github.com/viethung213/gym-companion/internal/nutrition/application/query"
+	"github.com/viethung213/gym-companion/internal/nutrition/domain/aggregate"
 	"github.com/viethung213/gym-companion/internal/nutrition/domain/domainerror"
-	"github.com/viethung213/gym-companion/internal/nutrition/domain/service"
 	"github.com/viethung213/gym-companion/internal/shared/middleware"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -34,6 +34,7 @@ type GRPCHandler struct {
 	getNutritionInsightHdlr *query.GetNutritionInsightHandler
 	getUserAllergiesHdlr    *query.GetUserAllergiesHandler
 	updateUserAllergiesHdlr *command.UpdateUserAllergiesHandler
+	todayPlanHdlr           *command.EnsureTodayPlanHandler
 }
 
 func NewGRPCHandler(
@@ -62,6 +63,12 @@ func NewGRPCHandler(
 	}
 }
 
+// WithTodayPlan enables GenerateTodayMenu.
+func (h *GRPCHandler) WithTodayPlan(todayPlanHdlr *command.EnsureTodayPlanHandler) *GRPCHandler {
+	h.todayPlanHdlr = todayPlanHdlr
+	return h
+}
+
 func (h *GRPCHandler) WithAllergyHandlers(
 	getUserAllergiesHdlr *query.GetUserAllergiesHandler,
 	updateUserAllergiesHdlr *command.UpdateUserAllergiesHandler,
@@ -83,34 +90,46 @@ func (h *GRPCHandler) GetTodayMenu(ctx context.Context, _ *nutritionv1msg.GetTod
 		UserID:   userID,
 		PlanDate: now,
 	})
-	if err != nil || plan == nil {
-		bio := service.BiologicalMetrics{
-			WeightKg: 70.0,
-			HeightCm: 170.0,
-			Age:      25,
-			Gender:   "MALE",
-		}
-
-		var userRestrictions []string
-		if h.getUserAllergiesHdlr != nil {
-			allergies, aErr := h.getUserAllergiesHdlr.Handle(ctx, query.GetUserAllergiesQuery{UserID: userID})
-			if aErr == nil {
-				userRestrictions = allergies
-			}
-		}
-
-		genPlan, genErr := h.genPlanHdlr.Handle(ctx, command.GenerateDailyPlanCommand{
-			UserID:            userID,
-			PlanDate:          now,
-			BiologicalMetrics: bio,
-			UserRestrictions:  userRestrictions,
-		})
-		if genErr != nil {
-			return nil, status.Errorf(codes.Internal, "failed to generate daily menu: %v", genErr)
-		}
-		plan = genPlan
+	if err != nil {
+		return nil, status.Errorf(codes.Internal, "read today's menu: %v", err)
 	}
+	if plan == nil {
+		// Menus are built from the athlete's own profile (GenerateTodayMenu, profile events), never here.
+		return nil, status.Error(codes.NotFound, "no menu for today yet")
+	}
+	return todayMenuOf(plan), nil
+}
 
+// GenerateTodayMenu builds today's menu now when the profile is ready for one.
+func (h *GRPCHandler) GenerateTodayMenu(
+	ctx context.Context, _ *nutritionv1msg.GenerateTodayMenuRequest,
+) (*nutritionv1msg.GenerateTodayMenuResponse, error) {
+	actor, err := middleware.RequireAuthenticated(ctx)
+	if err != nil {
+		return nil, status.Error(codes.Unauthenticated, "authentication required")
+	}
+	if h.todayPlanHdlr == nil {
+		return nil, status.Error(codes.Unavailable, "menu generation is not configured")
+	}
+	plan, err := h.todayPlanHdlr.Handle(ctx, actor.UserID)
+	switch {
+	case errors.Is(err, command.ErrProfileNotReadyForMenu):
+		return nil, status.Error(codes.FailedPrecondition, "complete your height, weight, birth date, gender and goal first")
+	case err != nil:
+		return nil, status.Errorf(codes.Internal, "build today's menu: %v", err)
+	case plan == nil:
+		return nil, status.Error(codes.Internal, "build today's menu: no plan returned")
+	}
+	menu := todayMenuOf(plan)
+	return &nutritionv1msg.GenerateTodayMenuResponse{
+		TargetCalories: menu.GetTargetCalories(),
+		Macros:         menu.GetMacros(),
+		Meals:          menu.GetMeals(),
+	}, nil
+}
+
+// todayMenuOf renders a plan as the today-menu response.
+func todayMenuOf(plan *aggregate.NutritionPlan) *nutritionv1msg.GetTodayMenuResponse {
 	alloc := plan.CalorieAllocation()
 	breakfastOptions := make([]*nutritionv1msg.MealOption, 0)
 	lunchOptions := make([]*nutritionv1msg.MealOption, 0)
@@ -153,7 +172,7 @@ func (h *GRPCHandler) GetTodayMenu(ctx context.Context, _ *nutritionv1msg.GetTod
 			Dinner:    dinnerOptions,
 			Snack:     snackOptions,
 		},
-	}, nil
+	}
 }
 
 func (h *GRPCHandler) LogMeal(ctx context.Context, req *nutritionv1msg.LogMealRequest) (*nutritionv1msg.LogMealResponse, error) {
@@ -670,7 +689,7 @@ func (c *ConnectNutritionHandler) UpdateUserAllergies(
 }
 
 func (c *ConnectNutritionHandler) GenerateTodayMenu(
-	context.Context, *nutritionv1msg.GenerateTodayMenuRequest,
+	ctx context.Context, req *nutritionv1msg.GenerateTodayMenuRequest,
 ) (*nutritionv1msg.GenerateTodayMenuResponse, error) {
-	return nil, status.Error(codes.Unimplemented, "GenerateTodayMenu is not wired yet")
+	return c.grpcHandler.GenerateTodayMenu(ctx, req)
 }

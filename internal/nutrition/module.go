@@ -92,6 +92,7 @@ func NewModule(
 	getNutritionInsightHdlr := query.NewGetNutritionInsightHandler(weeklyInsightRepo)
 
 	allergyRepo := persistence.NewPostgresUserAllergyRepository(db)
+	ensureTodayPlanHdlr := command.NewEnsureTodayPlanHandler(profileCli, allergyRepo, genPlanHdlr)
 	getUserAllergiesHdlr := query.NewGetUserAllergiesHandler(allergyRepo)
 	updateUserAllergiesHdlr := command.NewUpdateUserAllergiesHandler(allergyRepo)
 
@@ -109,7 +110,7 @@ func NewModule(
 	).WithAllergyHandlers(
 		getUserAllergiesHdlr,
 		updateUserAllergiesHdlr,
-	)
+	).WithTodayPlan(ensureTodayPlanHdlr)
 
 	var kafkaPub *nutritionKafka.Publisher
 	var consumerMgr *nutritionConsumer.ConsumerManager
@@ -124,15 +125,13 @@ func NewModule(
 			kafkaRegistry,
 			planRepo,
 			outboxLogRepo,
-			genPlanHdlr,
-			allergyRepo,
+			ensureTodayPlanHdlr,
 			rebalanceWorkoutHdlr,
 		)
 	}
 
 	outboxWorker := worker.NewOutboxWorker(outboxRepo, outboxLogRepo, kafkaPub, 2*time.Second)
-	cronWorker := worker.NewDailyMenuCronWorker(genPlanHdlr, planRepo, profileCli, cronCoordinator, 5, 0).
-		WithUserAllergyRepository(allergyRepo)
+	cronWorker := worker.NewDailyMenuCronWorker(ensureTodayPlanHdlr, planRepo, cronCoordinator, 5, 0)
 	weeklyInsightWorker := worker.NewWeeklyInsightCronWorker(generateWeeklyInsightHdlr, planRepo, cronCoordinator, 23, 0)
 	mealReminderWorker := worker.NewUpcomingMealReminderWorker(planRepo, outboxWriter, 5*time.Minute)
 

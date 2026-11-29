@@ -18,6 +18,7 @@ import (
 	nutritionv1msg "github.com/viethung213/gym-companion/internal/gen/go/contracts/core/nutrition/v1/message"
 	"github.com/viethung213/gym-companion/internal/nutrition/application/command"
 	"github.com/viethung213/gym-companion/internal/nutrition/application/query"
+	"github.com/viethung213/gym-companion/internal/nutrition/domain/repository"
 	"github.com/viethung213/gym-companion/internal/nutrition/domain/service"
 	"github.com/viethung213/gym-companion/internal/nutrition/test/testutil"
 	"github.com/viethung213/gym-companion/internal/nutrition/transport/grpc"
@@ -38,8 +39,9 @@ func newE2EHandler(t *testing.T) (*grpc.GRPCHandler, *testutil.Repos) {
 	tdeeCalc := service.NewTDEECalculator()
 	menuGen := service.NewMenuGenerator(repos.RecipeCache, repos.FoodItem, ai)
 
+	genPlan := command.NewGenerateDailyPlanHandler(repos.NutritionPlan, repos.MealHistory, nil, tdeeCalc, menuGen)
 	h := grpc.NewGRPCHandler(
-		command.NewGenerateDailyPlanHandler(repos.NutritionPlan, repos.MealHistory, nil, tdeeCalc, menuGen),
+		genPlan,
 		command.NewRecalibratePlanWithPantryHandler(repos.NutritionPlan, repos.MealHistory, nil, menuGen),
 		command.NewLogMealHandler(repos.NutritionPlan, repos.MealHistory, nil, ai),
 		command.NewCreateFoodItemHandler(repos.FoodItem),
@@ -49,13 +51,30 @@ func newE2EHandler(t *testing.T) (*grpc.GRPCHandler, *testutil.Repos) {
 		query.NewGetNutritionHistoryHandler(repos.MealHistory),
 		query.NewGetNutritionSummaryHandler(repos.NutritionPlan, repos.MealHistory),
 		query.NewGetNutritionInsightHandler(repos.WeeklyInsight),
-	)
+	).WithTodayPlan(command.NewEnsureTodayPlanHandler(completeProfile{}, nil, genPlan))
 
 	return h, repos
 }
 
+// completeProfile is a profile with every field a menu needs.
+type completeProfile struct{}
+
+func (completeProfile) GetBiologicalMetrics(context.Context, string) (*repository.UserBiologicalMetrics, error) {
+	return &repository.UserBiologicalMetrics{
+		WeightKg: 70, HeightCm: 172, Age: 27, Gender: "MALE", Goals: []string{"BUILD_MUSCLE"}, WorkoutSlots: 3,
+	}, nil
+}
+
+// buildTodayMenu builds the menu a profile event or the app would request.
+func buildTodayMenu(ctx context.Context, t *testing.T, h *grpc.GRPCHandler) {
+	t.Helper()
+	if _, err := h.GenerateTodayMenu(ctx, &nutritionv1msg.GenerateTodayMenuRequest{}); err != nil {
+		t.Fatalf("GenerateTodayMenu: %v", err)
+	}
+}
+
 // TestE2E_FullUserJourney kiểm tra luồng hoàn chỉnh của người dùng:
-// 1. GetTodayMenu (auto-generate plan)
+// 1. GenerateTodayMenu + GetTodayMenu
 // 2. CreateFoodItem + ApproveFoodItem
 // 3. LogMeal
 // 4. GetNutritionHistory
@@ -67,7 +86,8 @@ func TestE2E_FullUserJourney(t *testing.T) {
 	ctx := middleware.WithActor(context.Background(), userID, "User")
 	handler, _ := newE2EHandler(t)
 
-	// ── Step 1: GetTodayMenu (auto-generate plan cho user mới) ────────────────
+	// ── Step 1: build today's menu, then read it ─────────────────────────────
+	buildTodayMenu(ctx, t, handler)
 	menuResp, err := handler.GetTodayMenu(ctx, &nutritionv1msg.GetTodayMenuRequest{})
 	if err != nil {
 		t.Fatalf("[Step 1] GetTodayMenu: %v", err)
@@ -220,7 +240,8 @@ func TestE2E_GetTodayMenu_Idempotent(t *testing.T) {
 	ctx := middleware.WithActor(context.Background(), userID, "User")
 	handler, repos := newE2EHandler(t)
 
-	// Gọi lần 1 — auto-generate plan
+	// Gọi lần 1 — plan built by GenerateTodayMenu
+	buildTodayMenu(ctx, t, handler)
 	resp1, err := handler.GetTodayMenu(ctx, &nutritionv1msg.GetTodayMenuRequest{})
 	if err != nil {
 		t.Fatalf("GetTodayMenu [1]: %v", err)
@@ -254,6 +275,7 @@ func TestE2E_RecalibratePlan(t *testing.T) {
 	handler, _ := newE2EHandler(t)
 
 	// Bước 1: Generate plan ban đầu
+	buildTodayMenu(ctx, t, handler)
 	if _, err := handler.GetTodayMenu(ctx, &nutritionv1msg.GetTodayMenuRequest{}); err != nil {
 		t.Fatalf("GetTodayMenu (seed): %v", err)
 	}

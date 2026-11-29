@@ -8,8 +8,8 @@ import (
 	"time"
 
 	"github.com/viethung213/gym-companion/internal/nutrition/application/command"
+	"github.com/viethung213/gym-companion/internal/nutrition/domain/aggregate"
 	"github.com/viethung213/gym-companion/internal/nutrition/domain/repository"
-	"github.com/viethung213/gym-companion/internal/nutrition/domain/service"
 )
 
 const (
@@ -23,40 +23,25 @@ const (
 	defaultDailyTargetMinute = 0
 )
 
-// getDefaultBiologicalMetrics trả về chỉ số sinh trắc học mặc định khi không lấy được profile thực của user.
-func getDefaultBiologicalMetrics() service.BiologicalMetrics {
-	return service.BiologicalMetrics{
-		WeightKg:      70.0,
-		HeightCm:      170.0,
-		Age:           25,
-		Gender:        "MALE",
-		ActivityLevel: "MODERATELY_ACTIVE",
-	}
-}
-
 // DailyMenuCronWorker sinh thực đơn hằng ngày cho các user hoạt động.
 type DailyMenuCronWorker struct {
-	stopChan            chan struct{}
-	generatePlanHandler *command.GenerateDailyPlanHandler
-	planRepo            repository.NutritionPlanRepository
-	profileClient       repository.ProfileClient
-	allergyRepo         repository.UserAllergyRepository
-	coordinator         repository.CronTaskCoordinator
-	targetHour          int
-	targetMinute        int
+	stopChan     chan struct{}
+	todayPlan    todayPlanEnsurer
+	planRepo     repository.NutritionPlanRepository
+	coordinator  repository.CronTaskCoordinator
+	targetHour   int
+	targetMinute int
 }
 
-func (w *DailyMenuCronWorker) WithUserAllergyRepository(repo repository.UserAllergyRepository) *DailyMenuCronWorker {
-	w.allergyRepo = repo
-	return w
+// todayPlanEnsurer builds today's menu from the athlete's own profile.
+type todayPlanEnsurer interface {
+	Handle(ctx context.Context, userID string) (*aggregate.NutritionPlan, error)
 }
 
 // NewDailyMenuCronWorker khởi tạo DailyMenuCronWorker.
-// profileClient có thể là nil — khi đó worker dùng fallback metrics.
 func NewDailyMenuCronWorker(
-	generatePlanHandler *command.GenerateDailyPlanHandler,
+	todayPlan todayPlanEnsurer,
 	planRepo repository.NutritionPlanRepository,
-	profileClient repository.ProfileClient,
 	coordinator repository.CronTaskCoordinator,
 	targetHour, targetMinute int,
 ) *DailyMenuCronWorker {
@@ -68,13 +53,12 @@ func NewDailyMenuCronWorker(
 	}
 
 	return &DailyMenuCronWorker{
-		stopChan:            make(chan struct{}),
-		generatePlanHandler: generatePlanHandler,
-		planRepo:            planRepo,
-		profileClient:       profileClient,
-		coordinator:         coordinator,
-		targetHour:          targetHour,
-		targetMinute:        targetMinute,
+		stopChan:     make(chan struct{}),
+		todayPlan:    todayPlan,
+		planRepo:     planRepo,
+		coordinator:  coordinator,
+		targetHour:   targetHour,
+		targetMinute: targetMinute,
 	}
 }
 
@@ -133,7 +117,7 @@ func (w *DailyMenuCronWorker) Start(ctx context.Context) error {
 func (w *DailyMenuCronWorker) RunOnce(ctx context.Context) (successCount, failureCount int, err error) {
 	slog.InfoContext(ctx, "DailyMenuCronWorker triggered, loading active users")
 
-	if w.planRepo == nil || w.generatePlanHandler == nil {
+	if w.planRepo == nil || w.todayPlan == nil {
 		slog.WarnContext(ctx, "DailyMenuCronWorker skipped: dependencies not configured")
 		return 0, 0, errors.New("daily menu cron dependencies not configured")
 	}
@@ -162,16 +146,6 @@ func (w *DailyMenuCronWorker) RunOnce(ctx context.Context) (successCount, failur
 		slog.Int("max_concurrent", maxConcurrentAICalls),
 	)
 
-	var userAllergiesMap map[string][]string
-	if w.allergyRepo != nil {
-		allergies, aErr := w.allergyRepo.BatchFindAllergiesByUserIDs(ctx, activeUserIDs)
-		if aErr != nil {
-			slog.WarnContext(ctx, "Failed to batch query user allergies, continuing with empty", slog.Any("error", aErr))
-		} else {
-			userAllergiesMap = allergies
-		}
-	}
-
 	semaphore := make(chan struct{}, maxConcurrentAICalls)
 	var wg sync.WaitGroup
 	var mu sync.Mutex
@@ -198,22 +172,13 @@ func (w *DailyMenuCronWorker) RunOnce(ctx context.Context) (successCount, failur
 				return
 			}
 
-			metrics := w.fetchBiologicalMetrics(ctx, uid)
-
-			var restrictions []string
-			if userAllergiesMap != nil {
-				restrictions = userAllergiesMap[uid]
-			}
-
-			_, genErr := w.generatePlanHandler.Handle(ctx, command.GenerateDailyPlanCommand{
-				UserID:            uid,
-				PlanDate:          time.Now(),
-				BiologicalMetrics: metrics,
-				UserRestrictions:  restrictions,
-			})
+			_, genErr := w.todayPlan.Handle(ctx, uid)
 
 			mu.Lock()
-			if genErr != nil {
+			if errors.Is(genErr, command.ErrProfileNotReadyForMenu) {
+				// Nothing real to build from: done for today, never a menu from assumed numbers.
+				_ = w.coordinator.CompleteUser(ctx, "daily_menu", targetDate, uid)
+			} else if genErr != nil {
 				failCount++
 				slog.ErrorContext(ctx, "Failed to generate daily plan for user", slog.String("user_id", uid), slog.String("error", genErr.Error()))
 				_ = w.coordinator.ReleaseUserLock(ctx, "daily_menu", targetDate, uid)
@@ -233,33 +198,6 @@ func (w *DailyMenuCronWorker) RunOnce(ctx context.Context) (successCount, failur
 	)
 
 	return successCount, failCount, nil
-}
-
-// fetchBiologicalMetrics lấy chỉ số sinh trắc học từ ProfileService.
-// Nếu profile không tìm thấy hoặc lỗi, trả về defaultBiologicalMetrics.
-func (w *DailyMenuCronWorker) fetchBiologicalMetrics(ctx context.Context, userID string) service.BiologicalMetrics {
-	if w.profileClient == nil {
-		slog.WarnContext(ctx, "profileClient not configured, using fallback metrics", slog.String("user_id", userID))
-		return getDefaultBiologicalMetrics()
-	}
-
-	profileMetrics, err := w.profileClient.GetBiologicalMetrics(ctx, userID)
-	if err != nil {
-		slog.WarnContext(ctx, "Could not fetch profile metrics, using fallback", slog.String("user_id", userID), slog.String("error", err.Error()))
-		return getDefaultBiologicalMetrics()
-	}
-	if profileMetrics == nil {
-		slog.WarnContext(ctx, "User profile not found, using fallback", slog.String("user_id", userID))
-		return getDefaultBiologicalMetrics()
-	}
-
-	return service.BiologicalMetrics{
-		WeightKg:      profileMetrics.WeightKg,
-		HeightCm:      profileMetrics.HeightCm,
-		Age:           profileMetrics.Age,
-		Gender:        profileMetrics.Gender,
-		ActivityLevel: profileMetrics.ActivityLevel,
-	}
 }
 
 // Stop dừng cron worker.

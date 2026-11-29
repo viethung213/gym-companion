@@ -24,8 +24,7 @@ func NewConsumerManager(
 	registry *sharedKafka.Registry,
 	planRepo repository.NutritionPlanRepository,
 	outboxLogRepo port.OutboxLogRepository,
-	genPlanHdlr *command.GenerateDailyPlanHandler,
-	allergyRepo repository.UserAllergyRepository,
+	ensureTodayPlanHdlr *command.EnsureTodayPlanHandler,
 	rebalanceWorkoutHdlr *command.RebalanceWorkoutNutritionHandler,
 ) *ConsumerManager {
 	if registry == nil {
@@ -35,8 +34,8 @@ func NewConsumerManager(
 	dlqWriter, _ := registry.GetDLQWriter()
 
 	if profileEventReader, err := registry.GetReader("nutrition-profile-updated-group", "profile.events"); err == nil && profileEventReader != nil {
-		mgr.profileEventConsumer = NewProfileEventConsumer(profileEventReader, planRepo, outboxLogRepo, genPlanHdlr).
-			WithUserAllergyRepository(allergyRepo).WithDLQWriter(dlqWriter)
+		mgr.profileEventConsumer = NewProfileEventConsumer(profileEventReader, planRepo, outboxLogRepo, ensureTodayPlanHdlr).
+			WithDLQWriter(dlqWriter)
 	} else if err != nil {
 		slog.Warn("Nutrition profile event reader error", slog.Any("error", err))
 	}
