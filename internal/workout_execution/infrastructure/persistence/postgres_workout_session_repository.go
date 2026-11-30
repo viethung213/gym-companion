@@ -57,6 +57,7 @@ func (r *PostgresWorkoutSessionRepository) Save(ctx context.Context, session *ag
 				"started_at":         model.StartedAt,
 				"ended_at":           model.EndedAt,
 				"updated_at":         model.UpdatedAt,
+				"is_shared":          model.IsShared,
 				"version":            oldVersion + 1,
 			})
 		if res.Error != nil {
