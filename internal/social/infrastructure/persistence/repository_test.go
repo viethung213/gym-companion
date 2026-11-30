@@ -11,6 +11,7 @@ import (
 	"github.com/viethung213/gym-companion/internal/social/domain/entity"
 	"github.com/viethung213/gym-companion/internal/social/domain/repository"
 	"github.com/viethung213/gym-companion/internal/social/domain/vo"
+	"github.com/viethung213/gym-companion/internal/social/infrastructure/persistence"
 	"github.com/viethung213/gym-companion/internal/social/test/testutil"
 )
 
@@ -431,3 +432,74 @@ func TestRepositories_SearchPosts(t *testing.T) {
 		}
 	})
 }
+
+func sponsoredAd(t *testing.T, id, userID string, at time.Time, endsAt *time.Time) *aggregate.FeedItem {
+	t.Helper()
+	c := vo.RestoreSponsoredContent("Ad "+id, "https://cdn.example.com/a.jpg", "Shop now",
+		"https://shop.example.com", "", "", endsAt)
+	item, err := aggregate.RestoreSponsoredItem(id, userID, c, 0, 0, at, at)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return item
+}
+
+func TestSponsoredRepository_RunningListAndUpdate(t *testing.T) {
+	_, repos := testutil.NewTestDB(t)
+	ctx := context.Background()
+	now := time.Date(2026, 11, 30, 9, 0, 0, 0, time.UTC)
+	repo := persistence.NewGormFeedItemRepository(repos.DB)
+
+	for _, u := range []*entity.UserSnapshot{
+		entity.NewUserSnapshot("brand-1", "Gym Brand", "", "brand", now),
+		entity.NewUserSnapshot("revoked", "Ex Brand", "", "user", now),
+	} {
+		if err := repos.UserSnapshotRepo.Upsert(ctx, u); err != nil {
+			t.Fatal(err)
+		}
+	}
+	past := now.Add(-time.Hour)
+	future := now.Add(time.Hour)
+	ads := []*aggregate.FeedItem{
+		sponsoredAd(t, "ad-old", "brand-1", now.Add(-3*time.Hour), nil),
+		sponsoredAd(t, "ad-new", "brand-1", now.Add(-1*time.Hour), &future),
+		sponsoredAd(t, "ad-ended", "brand-1", now.Add(-2*time.Hour), &past),
+		sponsoredAd(t, "ad-revoked", "revoked", now.Add(-time.Minute), nil),
+	}
+	for _, ad := range ads {
+		if err := repo.Create(ctx, ad); err != nil {
+			t.Fatal(err)
+		}
+	}
+	post, _ := aggregate.NewPostItem("post-1", "brand-1", "hello", nil, vo.VisibilityPublic, 0, 0, now, now)
+	_ = repo.Create(ctx, post)
+
+	running, err := repo.ListRunningSponsored(ctx, now, 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var ids []string
+	for _, it := range running {
+		ids = append(ids, it.ID())
+	}
+	if len(ids) != 2 || ids[0] != "ad-new" || ids[1] != "ad-old" {
+		t.Fatalf("running = %v, want [ad-new ad-old]: newest first, no ended ad, no revoked partner", ids)
+	}
+
+	mine, err := repo.ListSponsoredByUser(ctx, "brand-1")
+	if err != nil || len(mine) != 3 {
+		t.Fatalf("partner list = %d (%v), want its 3 ads incl. the ended one", len(mine), err)
+	}
+
+	if err := ads[0].EndSponsored(now); err != nil {
+		t.Fatal(err)
+	}
+	if err := repo.Update(ctx, ads[0]); err != nil {
+		t.Fatal(err)
+	}
+	running, _ = repo.ListRunningSponsored(ctx, now.Add(time.Second), 10)
+	if len(running) != 1 || running[0].ID() != "ad-new" {
+		t.Fatalf("after ending ad-old, running = %d items", len(running))
+	}
+}
+

@@ -313,6 +313,7 @@ func (h *GetActivityFeedHandler) Handle(ctx context.Context, q GetActivityFeedQu
 			CreatedAt:       item.CreatedAt(),
 			UpdatedAt:       item.UpdatedAt(),
 			WorkoutData:     item.WorkoutData(),
+			Sponsored:       SponsoredOf(item, time.Now()),
 		})
 	}
 
