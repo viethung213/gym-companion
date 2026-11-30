@@ -9,14 +9,12 @@ import (
 	"sync"
 	"time"
 
-	"github.com/google/uuid"
 	"github.com/redis/go-redis/v9"
 	"github.com/viethung213/gym-companion/internal/solo_match/application/port"
 	"github.com/viethung213/gym-companion/internal/solo_match/domain/aggregate"
 	"github.com/viethung213/gym-companion/internal/solo_match/domain/derror"
-	"github.com/viethung213/gym-companion/internal/solo_match/domain/entity"
-	"github.com/viethung213/gym-companion/internal/solo_match/domain/event"
 	"github.com/viethung213/gym-companion/internal/solo_match/domain/repository"
+	valueobject "github.com/viethung213/gym-companion/internal/solo_match/domain/value_object"
 )
 
 const (
@@ -25,16 +23,15 @@ const (
 )
 
 type RedisMatchmakerAdapter struct {
-	redisClient      *redis.Client
-	matchRepo        repository.SoloMatchRepository
-	botRepo          repository.BotRepository
-	exerciseProvider port.ExerciseProvider
-	eventRecorder    port.EventRecorder
-	pollInterval     time.Duration
-	botTimeout       time.Duration
-	triggerCh        chan struct{}
-	closeCh          chan struct{}
-	wg               sync.WaitGroup
+	redisClient  *redis.Client
+	matchRepo    repository.SoloMatchRepository
+	botRepo      repository.BotRepository
+	starter      port.MatchStarter
+	pollInterval time.Duration
+	botTimeout   time.Duration
+	triggerCh    chan struct{}
+	closeCh      chan struct{}
+	wg           sync.WaitGroup
 }
 
 var _ port.MatchmakerQueuePort = (*RedisMatchmakerAdapter)(nil)
@@ -43,8 +40,7 @@ func NewRedisMatchmakerAdapter(
 	redisClient *redis.Client,
 	matchRepo repository.SoloMatchRepository,
 	botRepo repository.BotRepository,
-	exerciseProvider port.ExerciseProvider,
-	eventRecorder port.EventRecorder,
+	starter port.MatchStarter,
 	pollInterval time.Duration,
 	botTimeout time.Duration,
 ) *RedisMatchmakerAdapter {
@@ -56,15 +52,14 @@ func NewRedisMatchmakerAdapter(
 	}
 
 	adapter := &RedisMatchmakerAdapter{
-		redisClient:      redisClient,
-		matchRepo:        matchRepo,
-		botRepo:          botRepo,
-		exerciseProvider: exerciseProvider,
-		eventRecorder:    eventRecorder,
-		pollInterval:     pollInterval,
-		botTimeout:       botTimeout,
-		triggerCh:        make(chan struct{}, 10),
-		closeCh:          make(chan struct{}),
+		redisClient:  redisClient,
+		matchRepo:    matchRepo,
+		botRepo:      botRepo,
+		starter:      starter,
+		pollInterval: pollInterval,
+		botTimeout:   botTimeout,
+		triggerCh:    make(chan struct{}, 10),
+		closeCh:      make(chan struct{}),
 	}
 
 	adapter.wg.Add(1)
@@ -298,65 +293,13 @@ func (a *RedisMatchmakerAdapter) matchPairs() {
 		return
 	}
 
-	matchID := uuid.New().String()
-	now := time.Now().UTC()
-
-	p1, err := entity.NewMatchParticipant(uuid.New().String(), matchID, u1ID)
+	match, err := a.starter.StartPvP(ctx, u1ID, u2ID, valueobject.MatchSourceQueue)
 	if err != nil {
-		slog.ErrorContext(ctx, "Failed to create participant 1", slog.String("user_id", u1ID), slog.Any("error", err))
-		a.notifyTicketsError(ctx, []string{t1ID, t2ID}, "failed to create match participant")
+		slog.ErrorContext(ctx, "Failed to start PvP match", slog.String("u1", u1ID), slog.String("u2", u2ID), slog.Any("error", err))
+		a.notifyTicketsError(ctx, []string{t1ID, t2ID}, "failed to start match")
 		return
 	}
-	p2, err := entity.NewMatchParticipant(uuid.New().String(), matchID, u2ID)
-	if err != nil {
-		slog.ErrorContext(ctx, "Failed to create participant 2", slog.String("user_id", u2ID), slog.Any("error", err))
-		a.notifyTicketsError(ctx, []string{t1ID, t2ID}, "failed to create match participant")
-		return
-	}
-
-	challenge, err := a.exerciseProvider.GetRandomChallenge(ctx)
-	if err != nil {
-		slog.ErrorContext(ctx, "Failed to get exercise challenge for match", slog.String("match_id", matchID), slog.Any("error", err))
-		a.notifyTicketsError(ctx, []string{t1ID, t2ID}, "failed to get exercise challenge")
-		return
-	}
-
-	match, err := aggregate.NewSoloMatch(
-		matchID,
-		challenge.ExerciseID,
-		challenge.ExerciseName,
-		challenge.ChallengeType,
-		[]*entity.MatchParticipant{p1, p2},
-		now,
-	)
-	if err != nil {
-		slog.ErrorContext(ctx, "Failed to create PvP match", slog.String("match_id", matchID), slog.Any("error", err))
-		a.notifyTicketsError(ctx, []string{t1ID, t2ID}, "failed to initialize match aggregate")
-		return
-	}
-
-	// Lưu match vào PostgreSQL
-	if err := a.matchRepo.Save(ctx, match); err != nil {
-		slog.ErrorContext(ctx, "Failed to save PvP match to database", slog.String("match_id", matchID), slog.Any("error", err))
-		a.notifyTicketsError(ctx, []string{t1ID, t2ID}, "failed to save match to database")
-		return
-	}
-
-	startEvt := &event.SoloMatchStarted{
-		MatchID:       matchID,
-		ExerciseID:    challenge.ExerciseID,
-		ExerciseName:  challenge.ExerciseName,
-		ChallengeType: challenge.ChallengeType.String(),
-		Player1ID:     u1ID,
-		Player2ID:     u2ID,
-		BotUserID:     "",
-		StartedAt:     now,
-	}
-	if a.eventRecorder != nil {
-		if pubErr := a.eventRecorder.RecordEvents(ctx, []any{startEvt}); pubErr != nil {
-			slog.ErrorContext(ctx, "Failed to record SoloMatchStarted event for PvP", slog.String("match_id", matchID), slog.Any("error", pubErr))
-		}
-	}
+	matchID := match.ID()
 
 	// Publish thông báo qua Redis PubSub cho cả 2 vé
 	if err := a.redisClient.Publish(ctx, RedisEventPrefix+t1ID, matchID).Err(); err != nil {
@@ -407,15 +350,6 @@ func (a *RedisMatchmakerAdapter) fallbackBots() {
 	}
 
 	ticketID, userID := parts[0], parts[1]
-	matchID := uuid.New().String()
-	now := time.Now().UTC()
-
-	pUser, err := entity.NewMatchParticipant(uuid.New().String(), matchID, userID)
-	if err != nil {
-		slog.ErrorContext(ctx, "Failed to create user participant for bot match", slog.String("match_id", matchID), slog.Any("error", err))
-		a.notifyTicketsError(ctx, []string{ticketID}, "failed to create user participant")
-		return
-	}
 
 	var botUserID string
 	if a.botRepo != nil {
@@ -437,57 +371,13 @@ func (a *RedisMatchmakerAdapter) fallbackBots() {
 		return
 	}
 
-	pBot, err := entity.NewMatchParticipant(uuid.New().String(), matchID, botUserID)
+	match, err := a.starter.StartWithBot(ctx, userID, botUserID)
 	if err != nil {
-		slog.ErrorContext(ctx, "Failed to create bot participant for match", slog.String("match_id", matchID), slog.Any("error", err))
-		a.notifyTicketsError(ctx, []string{ticketID}, "failed to create bot participant")
+		slog.ErrorContext(ctx, "Failed to start bot match", slog.String("user_id", userID), slog.Any("error", err))
+		a.notifyTicketsError(ctx, []string{ticketID}, "failed to start bot match")
 		return
 	}
-
-	challenge, err := a.exerciseProvider.GetRandomChallenge(ctx)
-	if err != nil {
-		slog.ErrorContext(ctx, "Failed to get exercise challenge for bot match", slog.String("match_id", matchID), slog.Any("error", err))
-		a.notifyTicketsError(ctx, []string{ticketID}, "failed to get exercise challenge")
-		return
-	}
-
-	match, err := aggregate.NewSoloMatch(
-		matchID,
-		challenge.ExerciseID,
-		challenge.ExerciseName,
-		challenge.ChallengeType,
-		[]*entity.MatchParticipant{pUser, pBot},
-		now,
-	)
-	if err != nil {
-		slog.ErrorContext(ctx, "Failed to create bot match aggregate", slog.String("match_id", matchID), slog.Any("error", err))
-		a.notifyTicketsError(ctx, []string{ticketID}, "failed to initialize bot match aggregate")
-		return
-	}
-
-	if err := a.matchRepo.Save(ctx, match); err != nil {
-		slog.ErrorContext(ctx, "Failed to save bot match to database", slog.String("match_id", matchID), slog.Any("error", err))
-		a.notifyTicketsError(ctx, []string{ticketID}, "failed to save bot match to database")
-		return
-	}
-
-	startEvt := &event.SoloMatchStarted{
-		MatchID:       matchID,
-		ExerciseID:    challenge.ExerciseID,
-		ExerciseName:  challenge.ExerciseName,
-		ChallengeType: challenge.ChallengeType.String(),
-		Player1ID:     userID,
-		Player2ID:     botUserID,
-		BotUserID:     botUserID,
-		StartedAt:     now,
-	}
-	if a.eventRecorder != nil {
-		if pubErr := a.eventRecorder.RecordEvents(ctx, []any{startEvt}); pubErr != nil {
-			slog.ErrorContext(ctx, "Failed to record SoloMatchStarted event for bot match", slog.String("match_id", matchID), slog.Any("error", pubErr))
-			a.notifyTicketsError(ctx, []string{ticketID}, "failed to initialize bot match event")
-			return
-		}
-	}
+	matchID := match.ID()
 
 	if err := a.redisClient.Publish(ctx, RedisEventPrefix+ticketID, matchID).Err(); err != nil {
 		slog.ErrorContext(ctx, "Failed to publish bot match to ticket", slog.String("match_id", matchID), slog.String("ticket_id", ticketID), slog.Any("error", err))

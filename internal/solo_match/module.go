@@ -17,6 +17,7 @@ import (
 	sharedKafka "github.com/viethung213/gym-companion/internal/shared/kafka"
 	"github.com/viethung213/gym-companion/internal/solo_match/application/command"
 	"github.com/viethung213/gym-companion/internal/solo_match/application/query"
+	appService "github.com/viethung213/gym-companion/internal/solo_match/application/service"
 	"github.com/viethung213/gym-companion/internal/solo_match/domain/service"
 	"github.com/viethung213/gym-companion/internal/solo_match/infrastructure/config"
 	infraEvent "github.com/viethung213/gym-companion/internal/solo_match/infrastructure/event"
@@ -80,12 +81,13 @@ func Initialize(ctx context.Context, deps ModuleDeps) (*grpc.Handler, func(), er
 	cfg := config.LoadConfig()
 
 	// Matchmaker Queue Port (Pure Redis In-Memory)
+	matchStarter := appService.NewStartMatchService(
+		matchRepo, exerciseProvider, eventRecorder, txManager, matchmaker.NewRedisUserLock(redisClient), time.Now)
 	queuePort := matchmaker.NewRedisMatchmakerAdapter(
 		redisClient,
 		matchRepo,
 		botRepo,
-		exerciseProvider,
-		eventRecorder,
+		matchStarter,
 		250*time.Millisecond,
 		cfg.BotFallbackTimeout,
 	)
