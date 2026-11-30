@@ -8,8 +8,8 @@ import (
 	"time"
 
 	"github.com/viethung213/gym-companion/internal/social/domain/aggregate"
-	"github.com/viethung213/gym-companion/internal/social/domain/vo"
 	"github.com/viethung213/gym-companion/internal/social/domain/repository"
+	"github.com/viethung213/gym-companion/internal/social/domain/vo"
 	"gorm.io/gorm"
 )
 
