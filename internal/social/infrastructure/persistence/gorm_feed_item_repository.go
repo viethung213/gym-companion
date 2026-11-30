@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/viethung213/gym-companion/internal/social/domain/aggregate"
+	"github.com/viethung213/gym-companion/internal/social/domain/vo"
 	"github.com/viethung213/gym-companion/internal/social/domain/repository"
 	"gorm.io/gorm"
 )
@@ -145,7 +146,7 @@ func (r *GormFeedItemRepository) GetTrendingCandidateIDs(ctx context.Context, li
 	since := time.Now().UTC().Add(-time.Duration(hours) * time.Hour)
 	var ids []string
 	err := GetDB(ctx, r.db).Model(&FeedItemModel{}).
-		Where("visibility = ? AND created_at >= ?", "PUBLIC", since).
+		Where("visibility = ? AND created_at >= ? AND item_type <> ?", "PUBLIC", since, string(vo.ItemTypeSponsored)).
 		Order("(reaction_count * 2 + comment_count * 5) DESC, created_at DESC").
 		Limit(limit).
 		Pluck("id", &ids).Error
@@ -161,7 +162,8 @@ func (r *GormFeedItemRepository) GetPublicFeedItems(ctx context.Context, limit i
 		limit = 20
 	}
 
-	query := GetDB(ctx, r.db).Where("visibility = ?", "PUBLIC")
+	// Ads reach feeds through their own slots, never as public posts.
+	query := GetDB(ctx, r.db).Where("visibility = ? AND item_type <> ?", "PUBLIC", string(vo.ItemTypeSponsored))
 	if cursor != "" {
 		if t, err := time.Parse("2006-01-02T15:04:05.000000Z07:00", cursor); err == nil {
 			query = query.Where("created_at < ?", t)

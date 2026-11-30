@@ -486,6 +486,20 @@ func TestSponsoredRepository_RunningListAndUpdate(t *testing.T) {
 		t.Fatalf("running = %v, want [ad-new ad-old]: newest first, no ended ad, no revoked partner", ids)
 	}
 
+	public, _, err := repo.GetPublicFeedItems(ctx, 20, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	trending, err := repo.GetTrendingCandidateIDs(ctx, 20, 24*365)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range append(feedIDs(public), trending...) {
+		if len(id) > 3 && id[:3] == "ad-" {
+			t.Fatalf("%s came through the public/trending pools; ads only use their own slots", id)
+		}
+	}
+
 	mine, err := repo.ListSponsoredByUser(ctx, "brand-1")
 	if err != nil || len(mine) != 3 {
 		t.Fatalf("partner list = %d (%v), want its 3 ads incl. the ended one", len(mine), err)
@@ -503,3 +517,10 @@ func TestSponsoredRepository_RunningListAndUpdate(t *testing.T) {
 	}
 }
 
+func feedIDs(items []*aggregate.FeedItem) []string {
+	out := make([]string, len(items))
+	for i, it := range items {
+		out[i] = it.ID()
+	}
+	return out
+}
