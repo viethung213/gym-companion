@@ -166,8 +166,33 @@ func (h *RunRoadmapGenerationHandler) Handle(ctx context.Context, job generation
 	case err != nil:
 		h.retryOrFail(store, &job, err, h.retryable != nil && h.retryable(err))
 	default:
+		if h.restartForProfileChange(store, &job) {
+			return
+		}
 		h.save(store, &job, draft)
 	}
+}
+
+// restartForProfileChange throws away a draft planned from a profile that
+// changed during the run and queues the generation again, so the athlete only
+// ever sees a plan of the current profile. At the attempt cap it keeps the
+// draft: save then marks the roadmap for regeneration instead.
+func (h *RunRoadmapGenerationHandler) restartForProfileChange(ctx context.Context, job *generation.Generation) bool {
+	if job.Attempts >= generation.MaxAttempts {
+		return false
+	}
+	restarted, err := h.queue.RestartForProfileChange(ctx, job.ID, h.clock.Now())
+	if err != nil {
+		// Saving still records the change on the roadmap: nothing is lost.
+		slog.ErrorContext(ctx, "Restarting a roadmap generation for a profile change failed",
+			slog.String("generation_id", job.ID), slog.Any("error", err))
+		return false
+	}
+	if restarted {
+		slog.InfoContext(ctx, "Roadmap generation restarted: the profile changed while it ran",
+			slog.String("generation_id", job.ID), slog.Int("attempts", job.Attempts))
+	}
+	return restarted
 }
 
 // errDiscarded rolls back a save whose generation is no longer RUNNING.

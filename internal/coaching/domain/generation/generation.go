@@ -45,6 +45,7 @@ const (
 	ReasonRateLimited       = "rate_limited"
 	ReasonTimedOut          = "timed_out"
 	ReasonGenerationFailed  = "generation_failed"
+	ReasonProfileChanged    = "profile_changed"
 )
 
 var (

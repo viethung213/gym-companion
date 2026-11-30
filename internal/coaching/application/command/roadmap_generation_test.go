@@ -148,6 +148,19 @@ func (q *memQueue) FailStale(_ context.Context, before, now time.Time) ([]genera
 	return out, nil
 }
 
+func (q *memQueue) RestartForProfileChange(_ context.Context, id string, now time.Time) (bool, error) {
+	q.mu.Lock()
+	g, ok := q.jobs[id]
+	flagged := ok && g.PendingProfileChange
+	q.mu.Unlock()
+	if !flagged {
+		return false, nil
+	}
+	return q.set(id, []generation.Status{generation.StatusRunning}, func(g *generation.Generation) {
+		g.Status, g.PendingProfileChange, g.Error, g.NextRunAt, g.StartedAt = generation.StatusQueued, false, generation.ReasonProfileChanged, now, nil
+	}), nil
+}
+
 func (q *memQueue) MarkPendingChange(_ context.Context, userID string) (bool, error) {
 	q.mu.Lock()
 	defer q.mu.Unlock()
@@ -323,9 +336,51 @@ func TestRun_CancelledMidFlightDiscardsResult(t *testing.T) {
 	}
 }
 
-func TestRun_PendingChangeMarksRegenerationInSameTx(t *testing.T) {
+func TestRun_ProfileChangeDuringRunRestartsWithoutSaving(t *testing.T) {
 	f := newGenFixture()
 	job := f.claim(t)
+	f.agent.during = func() { _, _ = f.queue.MarkPendingChange(context.Background(), "user-1") }
+	f.run.Handle(context.Background(), job)
+
+	got, _ := f.queue.Get(context.Background(), job.ID)
+	if got.Status != generation.StatusQueued {
+		t.Fatalf("status = %s, want QUEUED: a plan from the old profile is thrown away", got.Status)
+	}
+	if got.PendingProfileChange {
+		t.Error("the change is taken by the next run; the flag must be cleared")
+	}
+	if got.NextRunAt.After(f.clock.t) {
+		t.Errorf("next run at %v, want now (%v)", got.NextRunAt, f.clock.t)
+	}
+	if _, err := f.repo.FindActiveByUser(context.Background(), "user-1"); !errors.Is(err, roadmap.ErrRoadmapNotFound) {
+		t.Fatal("the outdated roadmap must not be saved")
+	}
+	if len(f.outbox.events) != 0 {
+		t.Fatalf("events = %v, want none until the rerun succeeds", f.outbox.events)
+	}
+
+	f.agent.during = nil
+	again, _ := f.queue.ClaimNext(context.Background(), f.clock.t)
+	if again == nil || again.ID != job.ID {
+		t.Fatalf("rerun claim = %+v, want the same generation", again)
+	}
+	f.run.Handle(context.Background(), *again)
+	if st := f.queue.status(job.ID); st != generation.StatusSucceeded {
+		t.Fatalf("rerun status = %s, want SUCCEEDED", st)
+	}
+	active, err := f.repo.FindActiveByUser(context.Background(), "user-1")
+	if err != nil {
+		t.Fatalf("rerun roadmap not saved: %v", err)
+	}
+	if active.Info().RegenerationDue != nil {
+		t.Error("the rerun read the new profile: nothing is left to regenerate")
+	}
+}
+
+func TestRun_PendingChangeAtAttemptCapSavesAndMarksRegeneration(t *testing.T) {
+	f := newGenFixture()
+	job := f.claim(t)
+	job.Attempts = generation.MaxAttempts
 	f.agent.during = func() {
 		f.clock.t = f.clock.t.Add(2 * time.Minute)
 		_, _ = f.queue.MarkPendingChange(context.Background(), "user-1")
@@ -334,7 +389,7 @@ func TestRun_PendingChangeMarksRegenerationInSameTx(t *testing.T) {
 
 	active, err := f.repo.FindActiveByUser(context.Background(), "user-1")
 	if err != nil {
-		t.Fatalf("roadmap not saved: %v", err)
+		t.Fatalf("at the cap the roadmap is kept: %v", err)
 	}
 	due := active.Info().RegenerationDue
 	if due == nil {

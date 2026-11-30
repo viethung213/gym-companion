@@ -189,6 +189,10 @@ type GenerationQueue interface {
 	Requeue(ctx context.Context, id string, at time.Time, reason string) (bool, error)
 	// FailStale fails the generations RUNNING since before startedBefore and returns them.
 	FailStale(ctx context.Context, startedBefore, now time.Time) ([]generation.Generation, error)
+	// RestartForProfileChange puts a running generation flagged with a profile
+	// change back in the queue, due at now, and clears the flag; false when it
+	// is not running or not flagged.
+	RestartForProfileChange(ctx context.Context, id string, now time.Time) (bool, error)
 	// MarkPendingChange flags the athlete's running generation; false when none runs.
 	MarkPendingChange(ctx context.Context, userID string) (bool, error)
 	// QueueStats reports the queued count and the oldest queued creation time.

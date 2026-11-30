@@ -244,6 +244,14 @@ func (r *GenerationRepository) FailStale(ctx context.Context, startedBefore, now
 	return out, nil
 }
 
+// RestartForProfileChange requeues a running generation flagged with a profile
+// change, clearing the flag, so its next run reads the changed profile.
+func (r *GenerationRepository) RestartForProfileChange(ctx context.Context, id string, now time.Time) (bool, error) {
+	return r.exec(ctx, `UPDATE coaching.roadmap_generations
+		SET status = 'QUEUED', pending_profile_change = FALSE, error = ?, next_run_at = ?, started_at = NULL
+		WHERE id = ? AND status = 'RUNNING' AND pending_profile_change`, generation.ReasonProfileChanged, now, id)
+}
+
 // MarkPendingChange flags the athlete's running generation.
 func (r *GenerationRepository) MarkPendingChange(ctx context.Context, userID string) (bool, error) {
 	return r.exec(ctx, `UPDATE coaching.roadmap_generations SET pending_profile_change = TRUE

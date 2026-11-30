@@ -23,7 +23,8 @@
 5. System khởi tạo `DayPlan` tương ứng các ngày có lịch tập trên lịch (lưu `scheduled_date`, `available_slots`). Các ngày không có lịch tập được ngầm hiểu là ngày nghỉ phục hồi (implicit rest day).
 6. Với các ngày tập, System khởi tạo `SessionPlan` gắn theo từng khung giờ rảnh (`slot_time`), chứa `prescription` bài tập (warm-up, main, cool-down, set, rep, weight, target RPE) với `status = PENDING`.
 7. System gọi `OverloadValidator` kiểm soát giới hạn điều chỉnh tải trọng ($\pm 30\%$, tối đa $+5\text{kg}$ bài free-weight nặng, `BR-AC-02`).
-8. Trong một transaction: generation chuyển `SUCCEEDED` (chỉ khi còn `RUNNING`), System lưu `Roadmap` và phát `RoadmapInitiated` (kèm `generation_id`). Nếu hồ sơ đổi trong lúc chạy, roadmap mới được đánh dấu `regenerate_due_since`.
+8. Nếu hồ sơ đổi trong lúc chạy (`pending_profile_change`, do `ProfileUpdated` có field ảnh hưởng lộ trình bật lên) và `attempts` < 5: System bỏ bản nháp, đưa generation về `QUEUED` (`profile_changed`), tắt cờ; lần chạy sau đọc hồ sơ mới. Người dùng không thấy lộ trình dựng từ hồ sơ cũ.
+9. Ngược lại, trong một transaction: generation chuyển `SUCCEEDED` (chỉ khi còn `RUNNING`), System lưu `Roadmap` và phát `RoadmapInitiated` (kèm `generation_id`). Nếu cờ bật ngay trước khi lưu hoặc đã hết lượt chạy, roadmap mới được đánh dấu `regenerate_due_since` để lifecycle worker sinh lại.
 
 **Alternative Flow**
 - A1: User có `Injury` active → System loại bỏ bài tập tác động vùng chấn thương khi sinh giáo án `prescription`.

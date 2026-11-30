@@ -169,6 +169,45 @@ func TestGenerationQueue_SucceedReportsPendingChange(t *testing.T) {
 	require.NotNil(t, got.FinishedAt)
 }
 
+func TestGenerationQueue_RestartForProfileChangeOnlyWhenFlagged(t *testing.T) {
+	t0 := genT0()
+	q, db := generationQueue(t)
+	ctx := context.Background()
+	user := newUser(t, db)
+
+	g, err := q.Enqueue(ctx, user, generation.TriggerUser, "", t0)
+	require.NoError(t, err)
+	claimed, err := q.ClaimNext(ctx, t0)
+	require.NoError(t, err)
+	require.NotNil(t, claimed)
+
+	restarted, err := q.RestartForProfileChange(ctx, g.ID, t0.Add(time.Minute))
+	require.NoError(t, err)
+	assert.False(t, restarted, "no profile change: the run keeps going")
+
+	_, err = q.MarkPendingChange(ctx, user)
+	require.NoError(t, err)
+	restarted, err = q.RestartForProfileChange(ctx, g.ID, t0.Add(time.Minute))
+	require.NoError(t, err)
+	assert.True(t, restarted)
+
+	got, err := q.Get(ctx, g.ID)
+	require.NoError(t, err)
+	assert.Equal(t, generation.StatusQueued, got.Status)
+	assert.False(t, got.PendingProfileChange, "the next run takes the change")
+	assert.Nil(t, got.StartedAt)
+	assert.Equal(t, 1, got.Attempts, "the attempt stays counted, so the cap holds")
+
+	again, err := q.ClaimNext(ctx, t0.Add(time.Minute))
+	require.NoError(t, err)
+	require.NotNil(t, again, "due at once")
+	assert.Equal(t, g.ID, again.ID)
+
+	restarted, err = q.RestartForProfileChange(ctx, g.ID, t0.Add(2*time.Minute))
+	require.NoError(t, err)
+	assert.False(t, restarted, "the flag was cleared")
+}
+
 func TestGenerationQueue_CancelChecksOwner(t *testing.T) {
 	t0 := genT0()
 	q, db := generationQueue(t)
