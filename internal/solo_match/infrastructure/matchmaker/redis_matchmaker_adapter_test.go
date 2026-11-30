@@ -11,6 +11,7 @@ import (
 	"github.com/glebarez/sqlite"
 	"github.com/redis/go-redis/v9"
 	"github.com/viethung213/gym-companion/internal/solo_match/application/port"
+	"github.com/viethung213/gym-companion/internal/solo_match/application/service"
 	"github.com/viethung213/gym-companion/internal/solo_match/domain/aggregate"
 	"github.com/viethung213/gym-companion/internal/solo_match/domain/derror"
 	"github.com/viethung213/gym-companion/internal/solo_match/domain/entity"
@@ -123,7 +124,7 @@ func TestRedisMatchmakerAdapter(t *testing.T) {
 	botRepo := persistence.NewGORMBotRepository(db)
 	evtPub := &mockEventPublisher{}
 
-	adapter := matchmaker.NewRedisMatchmakerAdapter(
+	adapter := newTestAdapter(
 		rdb,
 		matchRepo,
 		botRepo,
@@ -200,7 +201,7 @@ func TestRedisMatchmakerAdapter_BotFallback(t *testing.T) {
 	botRepo := persistence.NewGORMBotRepository(db)
 	evtPub := &mockEventPublisher{}
 
-	adapter := matchmaker.NewRedisMatchmakerAdapter(
+	adapter := newTestAdapter(
 		rdb,
 		matchRepo,
 		botRepo,
@@ -281,7 +282,7 @@ func TestRedisMatchmakerAdapter_ChallengeErrorNotifiesClient(t *testing.T) {
 	matchRepo := persistence.NewGORMSoloMatchRepository(db)
 	failingProvider := mockFailingChallengeProvider{}
 
-	adapter := matchmaker.NewRedisMatchmakerAdapter(
+	adapter := newTestAdapter(
 		redisClient,
 		matchRepo,
 		nil,
@@ -330,6 +331,10 @@ func (mockFailingMatchRepo) FindByID(_ context.Context, _ string) (*aggregate.So
 	return nil, nil
 }
 
+func (mockFailingMatchRepo) FindActiveByUserID(_ context.Context, _ string) (*aggregate.SoloMatch, error) {
+	return nil, nil
+}
+
 func TestRedisMatchmakerAdapter_SaveErrorNotifiesClient(t *testing.T) {
 	ctx := context.Background()
 	mr := miniredis.RunT(t)
@@ -338,7 +343,7 @@ func TestRedisMatchmakerAdapter_SaveErrorNotifiesClient(t *testing.T) {
 	exerciseProv := mockTestExerciseProvider{}
 	failingRepo := mockFailingMatchRepo{}
 
-	adapter := matchmaker.NewRedisMatchmakerAdapter(
+	adapter := newTestAdapter(
 		redisClient,
 		failingRepo,
 		nil,
@@ -394,7 +399,7 @@ func TestRedisMatchmakerAdapter_FindByIDErrorNotifiesClient(t *testing.T) {
 		err: errors.New("db connection failure"),
 	}
 
-	adapter := matchmaker.NewRedisMatchmakerAdapter(
+	adapter := newTestAdapter(
 		redisClient,
 		repo,
 		nil,
@@ -439,7 +444,7 @@ func TestRedisMatchmakerAdapter_FindByIDNotFoundNotifiesClient(t *testing.T) {
 		matchToReturn: nil, // returns nil, nil
 	}
 
-	adapter := matchmaker.NewRedisMatchmakerAdapter(
+	adapter := newTestAdapter(
 		redisClient,
 		repo,
 		nil,
@@ -497,7 +502,7 @@ func TestRedisMatchmakerAdapter_FindByIDSuccessNotifiesClient(t *testing.T) {
 		matchToReturn: expectedMatch,
 	}
 
-	adapter := matchmaker.NewRedisMatchmakerAdapter(
+	adapter := newTestAdapter(
 		redisClient,
 		repo,
 		nil,
@@ -545,7 +550,7 @@ func TestRedisMatchmakerAdapter_PreventDuplicateUserAndSelfMatch(t *testing.T) {
 	botRepo := persistence.NewGORMBotRepository(db)
 	evtPub := &mockEventPublisher{}
 
-	adapter := matchmaker.NewRedisMatchmakerAdapter(
+	adapter := newTestAdapter(
 		rdb,
 		matchRepo,
 		botRepo,
@@ -643,4 +648,24 @@ func TestRedisMatchmakerAdapter_PreventDuplicateUserAndSelfMatch(t *testing.T) {
 	case <-time.After(2 * time.Second):
 		t.Fatalf("timeout waiting for valid match between different users")
 	}
+}
+
+type passthroughTx struct{}
+
+func (passthroughTx) WithTransaction(ctx context.Context, fn func(context.Context) error) error {
+	return fn(ctx)
+}
+
+// newTestAdapter builds the adapter with a real StartMatchService over the given dependencies.
+func newTestAdapter(
+	rdb *redis.Client,
+	matchRepo repository.SoloMatchRepository,
+	botRepo repository.BotRepository,
+	exercises port.ExerciseProvider,
+	events port.EventRecorder,
+	pollInterval, botTimeout time.Duration,
+) *matchmaker.RedisMatchmakerAdapter {
+	starter := service.NewStartMatchService(matchRepo, exercises, events, passthroughTx{},
+		matchmaker.NewRedisUserLock(rdb), time.Now)
+	return matchmaker.NewRedisMatchmakerAdapter(rdb, matchRepo, botRepo, starter, pollInterval, botTimeout)
 }
