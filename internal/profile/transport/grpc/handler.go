@@ -24,16 +24,17 @@ import (
 //nolint:revive // GRPCHandler name is consistent across bounded contexts
 type GRPCHandler struct {
 	profilev1service.UnimplementedProfileServiceServer
-	saveHealthProfileHandler     *command.SaveHealthProfileHandler
-	updateProfileHandler         *command.UpdateProfileHandler
-	updateIdentityHandler        *command.UpdateIdentityHandler
-	logPeriodicMetricsHandler    *command.LogPeriodicMetricsHandler
-	reportInjuryHandler          *command.ReportInjuryHandler
-	recoverInjuryHandler         *command.RecoverInjuryHandler
-	getProfileHandler            *query.GetProfileHandler
-	getBodyMetricsHistoryHandler *query.GetBodyMetricsHistoryHandler
-	getInjuryHistoryHandler      *query.GetInjuryHistoryHandler
-	replaceWorkoutSlotHandler    *command.ReplaceWorkoutSlotHandler
+	saveHealthProfileHandler        *command.SaveHealthProfileHandler
+	updateProfileHandler            *command.UpdateProfileHandler
+	updateIdentityHandler           *command.UpdateIdentityHandler
+	logPeriodicMetricsHandler       *command.LogPeriodicMetricsHandler
+	reportInjuryHandler             *command.ReportInjuryHandler
+	recoverInjuryHandler            *command.RecoverInjuryHandler
+	getProfileHandler               *query.GetProfileHandler
+	getBodyMetricsHistoryHandler    *query.GetBodyMetricsHistoryHandler
+	getInjuryHistoryHandler         *query.GetInjuryHistoryHandler
+	replaceWorkoutSlotHandler       *command.ReplaceWorkoutSlotHandler
+	createProfileImageUploadHandler *command.CreateProfileImageUploadHandler
 }
 
 func NewGRPCHandler(
@@ -47,18 +48,20 @@ func NewGRPCHandler(
 	getBodyMetricsHistoryHandler *query.GetBodyMetricsHistoryHandler,
 	getInjuryHistoryHandler *query.GetInjuryHistoryHandler,
 	replaceWorkoutSlotHandler *command.ReplaceWorkoutSlotHandler,
+	createProfileImageUploadHandler *command.CreateProfileImageUploadHandler,
 ) *GRPCHandler {
 	return &GRPCHandler{
-		saveHealthProfileHandler:     saveHealthProfileHandler,
-		updateProfileHandler:         updateProfileHandler,
-		updateIdentityHandler:        updateIdentityHandler,
-		logPeriodicMetricsHandler:    logPeriodicMetricsHandler,
-		reportInjuryHandler:          reportInjuryHandler,
-		recoverInjuryHandler:         recoverInjuryHandler,
-		getProfileHandler:            getProfileHandler,
-		getBodyMetricsHistoryHandler: getBodyMetricsHistoryHandler,
-		getInjuryHistoryHandler:      getInjuryHistoryHandler,
-		replaceWorkoutSlotHandler:    replaceWorkoutSlotHandler,
+		saveHealthProfileHandler:        saveHealthProfileHandler,
+		updateProfileHandler:            updateProfileHandler,
+		updateIdentityHandler:           updateIdentityHandler,
+		logPeriodicMetricsHandler:       logPeriodicMetricsHandler,
+		reportInjuryHandler:             reportInjuryHandler,
+		recoverInjuryHandler:            recoverInjuryHandler,
+		getProfileHandler:               getProfileHandler,
+		getBodyMetricsHistoryHandler:    getBodyMetricsHistoryHandler,
+		getInjuryHistoryHandler:         getInjuryHistoryHandler,
+		replaceWorkoutSlotHandler:       replaceWorkoutSlotHandler,
+		createProfileImageUploadHandler: createProfileImageUploadHandler,
 	}
 }
 
@@ -333,6 +336,33 @@ func (h *GRPCHandler) UpdateIdentity(
 		FullName:  res.FullName,
 		AvatarUrl: res.AvatarURL,
 		Message:   "Identity updated successfully",
+	}, nil
+}
+
+func (h *GRPCHandler) CreateProfileImageUpload(
+	ctx context.Context,
+	req *profilev1message.CreateProfileImageUploadRequest,
+) (*profilev1message.CreateProfileImageUploadResponse, error) {
+	targetUserID, err := resolveUserID(ctx, "")
+	if err != nil {
+		return nil, err
+	}
+
+	res, err := h.createProfileImageUploadHandler.Handle(ctx, command.CreateProfileImageUploadCommand{
+		UserID:      targetUserID,
+		FileName:    req.GetFileName(),
+		ContentType: req.GetContentType(),
+	})
+	if err != nil {
+		if errors.Is(err, derror.ErrInvalidImageContentType) {
+			return nil, status.Error(codes.InvalidArgument, err.Error())
+		}
+		return nil, status.Errorf(codes.Internal, "create profile image upload failed: %v", err)
+	}
+
+	return &profilev1message.CreateProfileImageUploadResponse{
+		UploadUrl: res.UploadURL,
+		PublicUrl: res.PublicURL,
 	}, nil
 }
 
@@ -629,6 +659,13 @@ func (c *ConnectProfileHandler) UpdateIdentity(
 		return nil, err
 	}
 	return res, nil
+}
+
+func (c *ConnectProfileHandler) CreateProfileImageUpload(
+	ctx context.Context,
+	req *profilev1message.CreateProfileImageUploadRequest,
+) (*profilev1message.CreateProfileImageUploadResponse, error) {
+	return c.grpcHandler.CreateProfileImageUpload(ctx, req)
 }
 
 func (c *ConnectProfileHandler) LogPeriodicMetrics(

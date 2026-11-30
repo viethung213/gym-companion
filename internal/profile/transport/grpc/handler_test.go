@@ -152,6 +152,13 @@ func (m *mockEventRecorder) PublishEvents(ctx context.Context, events []any) err
 	return m.RecordEvents(ctx, events)
 }
 
+type mockImageSigner struct{}
+
+func (mockImageSigner) PresignImageUpload(_ context.Context, key, _ string) (string, string, error) {
+	return "https://storage.example.com/upload/profile/" + key + "?sig=1",
+		"https://cdn.example.com/profile/" + key, nil
+}
+
 func setupGRPCHandler(repo *mockRepo) *grpc.GRPCHandler {
 	txManager := &mockTxManager{}
 	eventRecorder := &mockEventRecorder{}
@@ -166,6 +173,7 @@ func setupGRPCHandler(repo *mockRepo) *grpc.GRPCHandler {
 	getMetricsHandler := query.NewGetBodyMetricsHistoryHandler(repo)
 	getInjuriesHandler := query.NewGetInjuryHistoryHandler(repo)
 	replaceSlotHandler := command.NewReplaceWorkoutSlotHandler(repo, eventRecorder, txManager)
+	createImageUploadHandler := command.NewCreateProfileImageUploadHandler(mockImageSigner{})
 
 	return grpc.NewGRPCHandler(
 		saveHandler,
@@ -178,6 +186,7 @@ func setupGRPCHandler(repo *mockRepo) *grpc.GRPCHandler {
 		getMetricsHandler,
 		getInjuriesHandler,
 		replaceSlotHandler,
+		createImageUploadHandler,
 	)
 }
 
@@ -547,4 +556,35 @@ func TestGRPCHandler_ReplaceWorkoutSlot(t *testing.T) {
 	nobody := middleware.WithActor(context.Background(), "nobody", "User")
 	_, err = handler.ReplaceWorkoutSlot(nobody, &profilev1message.ReplaceWorkoutSlotRequest{FromSlot: "mon:06:00-07:00"})
 	assert.Equal(t, codes.NotFound, status.Code(err))
+}
+
+func TestGRPCHandler_CreateProfileImageUpload(t *testing.T) {
+	repo := &mockRepo{profiles: make(map[string]*aggregate.UserProfile)}
+	handler := setupGRPCHandler(repo)
+	connectHandler := grpc.NewConnectProfileHandler(handler)
+	userCtx := middleware.WithActor(context.Background(), "user-uuid-01", "User")
+
+	t.Run("unauthenticated", func(t *testing.T) {
+		_, err := handler.CreateProfileImageUpload(context.Background(), &profilev1message.CreateProfileImageUploadRequest{
+			ContentType: "image/jpeg",
+		})
+		assert.Equal(t, codes.Unauthenticated, status.Code(err))
+	})
+
+	t.Run("invalid content type", func(t *testing.T) {
+		_, err := handler.CreateProfileImageUpload(userCtx, &profilev1message.CreateProfileImageUploadRequest{
+			ContentType: "image/gif",
+		})
+		assert.Equal(t, codes.InvalidArgument, status.Code(err))
+	})
+
+	t.Run("success via connect handler", func(t *testing.T) {
+		res, err := connectHandler.CreateProfileImageUpload(userCtx, &profilev1message.CreateProfileImageUploadRequest{
+			FileName:    "avatar.jpg",
+			ContentType: "image/jpeg",
+		})
+		require.NoError(t, err)
+		assert.Contains(t, res.GetUploadUrl(), "/profile/user-uuid-01/")
+		assert.Contains(t, res.GetPublicUrl(), "/profile/user-uuid-01/")
+	})
 }

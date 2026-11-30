@@ -3,6 +3,7 @@ package storage
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"strings"
@@ -12,6 +13,9 @@ import (
 	"github.com/aws/aws-sdk-go-v2/credentials"
 	"github.com/aws/aws-sdk-go-v2/service/s3"
 )
+
+// ErrInvalidObjectKey is returned when a storage key is empty or attempts path traversal.
+var ErrInvalidObjectKey = errors.New("invalid object key")
 
 // uploadURLTTL is how long a signed upload URL stays valid.
 const uploadURLTTL = 15 * time.Minute
@@ -83,4 +87,46 @@ func (p *S3Presigner) PresignImageUpload(ctx context.Context, key, _ string) (up
 		return "", "", fmt.Errorf("presign upload: %w", err)
 	}
 	return req.URL, p.publicBase + "/" + key, nil
+}
+
+// ScopedPresigner restricts all signed uploads to a single module prefix (e.g. "profile" or "social").
+type ScopedPresigner struct {
+	presigner *S3Presigner
+	prefix    string
+}
+
+// WithPrefix returns a signer whose keys are always confined under prefix/.
+func (p *S3Presigner) WithPrefix(prefix string) *ScopedPresigner {
+	return &ScopedPresigner{
+		presigner: p,
+		prefix:    strings.Trim(strings.TrimSpace(prefix), "/"),
+	}
+}
+
+// PresignImageUpload signs a PUT upload under the configured prefix and rejects invalid keys.
+func (s *ScopedPresigner) PresignImageUpload(
+	ctx context.Context,
+	key, contentType string,
+) (uploadURL, publicURL string, err error) {
+	if s.prefix == "" {
+		return "", "", fmt.Errorf("scoped prefix empty: %w", ErrInvalidObjectKey)
+	}
+	cleanKey, err := sanitizeRelativeKey(key)
+	if err != nil {
+		return "", "", err
+	}
+	return s.presigner.PresignImageUpload(ctx, s.prefix+"/"+cleanKey, contentType)
+}
+
+func sanitizeRelativeKey(raw string) (string, error) {
+	trimmed := strings.Trim(strings.TrimSpace(raw), "/")
+	if trimmed == "" || strings.Contains(trimmed, "\\") {
+		return "", ErrInvalidObjectKey
+	}
+	for _, seg := range strings.Split(trimmed, "/") {
+		if seg == "" || seg == "." || seg == ".." {
+			return "", ErrInvalidObjectKey
+		}
+	}
+	return trimmed, nil
 }

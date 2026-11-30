@@ -220,3 +220,13 @@ message UpdateIdentityResponse {
   string avatar_url = 3;
   string message = 4;
 }
+
+message CreateProfileImageUploadRequest {
+  string file_name = 1;
+  string content_type = 2; // image/jpeg, image/png or image/webp
+}
+
+message CreateProfileImageUploadResponse {
+  string upload_url = 1; // PUT the image binary directly here
+  string public_url = 2; // Pass this URL to UpdateIdentity or LogPeriodicMetrics
+}

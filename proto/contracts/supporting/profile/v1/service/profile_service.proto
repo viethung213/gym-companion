@@ -73,6 +73,14 @@ service ProfileService {
     };
   }
 
+  // Tạo presigned URL để upload ảnh đại diện hoặc ảnh tiến trình trực tiếp lên S3
+  rpc CreateProfileImageUpload (contracts.supporting.profile.v1.message.CreateProfileImageUploadRequest) returns (contracts.supporting.profile.v1.message.CreateProfileImageUploadResponse) {
+    option (google.api.http) = {
+      post: "/api/v1/profile/image-uploads"
+      body: "*"
+    };
+  }
+
   // Cập nhật chỉ số cơ thể định kỳ (Cân nặng, Body Fat, ảnh tiến trình)
   rpc LogPeriodicMetrics (contracts.supporting.profile.v1.message.LogPeriodicMetricsRequest) returns (contracts.supporting.profile.v1.message.LogPeriodicMetricsResponse) {
     option (google.api.http) = {
