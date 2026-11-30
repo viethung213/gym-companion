@@ -215,6 +215,10 @@ jobs:
               echo "⚠️ Module \"${{ matrix.module }}\" chưa triển khai Go code hoặc không có test. Bỏ qua kiểm thử."; \
               exit 0; \
             fi; \
+            if [ "${{ matrix.module }}" = "solo_match" ]; then \
+              export TEST_SOLO_DATABASE_URL="$DATABASE_URL" TEST_SOLO_REDIS_ADDR="$REDIS_ADDR"; \
+              export TEST_DATABASE_URL="$DATABASE_URL"; \
+            fi; \
             OUT=$(go test -v -race -p=1 -tags="unit,integration,e2e" ./internal/${{ matrix.module }}/... 2>&1); \
             STATUS=$?; \
             echo "$OUT"; \

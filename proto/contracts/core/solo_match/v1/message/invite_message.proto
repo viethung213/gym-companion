@@ -1,0 +1,84 @@
+syntax = "proto3";
+
+package contracts.core.solo_match.v1.message;
+
+import "contracts/core/solo_match/v1/message/match_message.proto";
+import "google/protobuf/timestamp.proto";
+
+option go_package = "github.com/viethung213/gym-companion/internal/gen/go/contracts/core/solo_match/v1/message;solomatchv1message";
+
+enum InviteStatus {
+  INVITE_STATUS_UNSPECIFIED = 0;
+  INVITE_STATUS_OPEN = 1;
+  INVITE_STATUS_CLOSED = 2;
+}
+
+enum InviteCloseReason {
+  INVITE_CLOSE_REASON_UNSPECIFIED = 0;
+  INVITE_CLOSE_REASON_CANCELLED = 1;
+  INVITE_CLOSE_REASON_REPLACED = 2;
+  INVITE_CLOSE_REASON_EXPIRED = 3;
+  INVITE_CLOSE_REASON_ERROR = 4;
+}
+
+enum InviteNotificationStatus {
+  INVITE_NOTIFICATION_STATUS_UNSPECIFIED = 0;
+  INVITE_NOTIFICATION_STATUS_NOT_REQUESTED = 1;
+  INVITE_NOTIFICATION_STATUS_QUEUED = 2;
+  INVITE_NOTIFICATION_STATUS_RETRYABLE_ERROR = 3;
+}
+
+message CreateInviteRequest {
+  string invitee_user_id = 1;
+  bool force = 2;
+}
+
+message CreateInviteResponse {
+  string code = 1;
+  google.protobuf.Timestamp expires_at = 2;
+  google.protobuf.Timestamp server_time = 3;
+  InviteNotificationStatus notification_status = 4;
+}
+
+message WatchInviteRequest {
+  string code = 1;
+}
+
+message InviteWaiting {
+  google.protobuf.Timestamp expires_at = 1;
+  google.protobuf.Timestamp server_time = 2;
+}
+
+message WatchInviteResponse {
+  oneof event {
+    InviteWaiting waiting = 1;
+    SoloMatchView matched = 2;
+    InviteCloseReason closed = 3;
+  }
+}
+
+message GetInviteRequest {
+  string code = 1;
+}
+
+message GetInviteResponse {
+  string inviter_display_name = 1;
+  string inviter_avatar_url = 2;
+  google.protobuf.Timestamp expires_at = 3;
+  google.protobuf.Timestamp server_time = 4;
+  InviteStatus status = 5;
+}
+
+message AcceptInviteRequest {
+  string code = 1;
+}
+
+message AcceptInviteResponse {
+  SoloMatchView match = 1;
+}
+
+message CancelInviteRequest {
+  string code = 1;
+}
+
+message CancelInviteResponse {}

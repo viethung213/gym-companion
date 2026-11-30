@@ -4,7 +4,7 @@ Tài liệu này định nghĩa toàn bộ mục tiêu, phạm vi, ranh giới t
 
 > [!IMPORTANT]
 > **Ranh giới Bounded Context (Domain Boundary)**:
-> - **Module `solo_match` (Tài liệu này)**: Chịu trách nhiệm về hàng đợi tìm trận, ghép cặp (PvP / Bot), quản lý vòng đời trận đấu (`PENDING_READY`, `IN_PROGRESS`, `COMPLETED`, `FORFEITED`, `CANCELLED`), kiểm soát hạn chót điểm danh 60 giây (`ready_deadline`), phân định thắng/thua/hòa từ điểm số nộp về, và xử lý vi phạm/bỏ cuộc.
+> - **Module `solo_match` (Tài liệu này)**: Chịu trách nhiệm về hàng đợi tìm trận, ghép cặp (PvP / Bot), quản lý vòng đời trận đấu (`PENDING_READY`, `IN_PROGRESS`, `COMPLETED`, `FORFEITED`, `CANCELLED`), kiểm soát hạn chót điểm danh theo nguồn trận (`ready_deadline`), phân định thắng/thua/hòa từ điểm số nộp về, và xử lý vi phạm/bỏ cuộc.
 > - **Module `workout_execution`**: Chịu trách nhiệm về việc mở camera AI, tracking khung xương, trọng tài số chấm điểm, đếm Rep/Giây, mô phỏng Bot ảo thời gian thực, và đồng bộ tiến độ trực tiếp giữa hai bên. Xem chi tiết tại [**Tài liệu Solo Tracking của Workout Execution**](../../workout_execution/docs/solo_tracking_design.md).
 
 ---
@@ -15,9 +15,9 @@ Module **Solo Match** đóng vai trò là cơ quan điều phối thi đấu th�
 1. **Tìm trận siêu tốc & Không nghẽn I/O (Pure Redis Matchmaker)**: Quản lý hàng đợi và phân giải vé tìm trận hoàn toàn trên RAM Redis (ZSet FIFO + Lua Script), giảm tải ghi đĩa PostgreSQL về 0 khi đang tìm trận.
 2. **Không để người dùng chờ đợi vô hạn (Bot Fallback sau 5 phút)**: Nếu sau 5 phút trong hàng đợi không có người chơi thật, tự động bốc ngẫu nhiên một tài khoản Bot có sẵn trong Database (`solo_match.system_bots`) để tạo trận.
 3. **Quản lý vòng đời trận đấu minh bạch & Chặt chẽ**:
-   - Trận đấu được tạo ở trạng thái `PENDING_READY` với thời hạn điểm danh vào phòng: `ready_deadline = now + 60s`.
+   - Trận đấu được tạo ở trạng thái `PENDING_READY` với thời hạn điểm danh vào phòng: `ready_deadline` là 60 giây với nguồn `QUEUE` và 180 giây với nguồn `INVITE`.
    - Chuyển sang `IN_PROGRESS` khi nhận được thông báo phòng thi đấu đã sẵn sàng (`SoloMatchRoomReady`).
-   - Nếu quá 60 giây không vào phòng, tự động hủy trận đấu (`CANCELLED`) để giải phóng tài nguyên.
+   - Nếu hết hạn điểm danh mà chưa đủ hai người vào phòng, tự động hủy trận đấu (`CANCELLED`) để giải phóng tài nguyên.
 4. **Phân định kết quả công bằng (Match Outcome Resolution)**:
    - Tiếp nhận điểm số cuối cùng được chứng thực bởi AI từ `workout_execution` để xác định người chiến thắng (`WIN`), người thua (`LOSE`) hoặc hòa (`DRAW`).
    - Xử lý thua tức thì (`Fast Forfeit`) khi có người chơi bỏ cuộc hoặc mất kết nối quá thời gian quy định.
@@ -84,7 +84,7 @@ flowchart TD
 
 #### Nhánh 1.4: Ghép cặp Người vs Người (PvP Pairing)
 - Worker chạy Lua script nguyên tử:
-  - Bốc 2 vé đầu tiên trong ZSet có `user_id` khác nhau và xóa ngay khỏi ZSet.
+  - Chọn 2 vé có `user_id` khác nhau, lấy khoá giao dịch của hai người rồi dùng Lua kiểm tra và rút cả hai vé khỏi ZSet.
   - Lấy bài tập ngẫu nhiên từ `ExerciseProvider` (`REPS` hoặc `DURATION`).
   - Khởi tạo thực thể `SoloMatch`: `status = PENDING_READY`, `ready_deadline = now + 60s`.
   - Lưu vào PostgreSQL (`solo_match.solo_matches` và `solo_match.match_participants`).
@@ -93,7 +93,7 @@ flowchart TD
 
 #### Nhánh 1.5: Bot Fallback sau 5 phút
 - Sau 5 phút, nếu vé có `score <= now - 5m`:
-  - Lua script rút 1 vé quá hạn ra khỏi ZSet.
+  - Lấy khoá giao dịch của người chơi rồi rút đúng vé quá hạn khỏi ZSet.
   - Bốc ngẫu nhiên 1 tài khoản Bot từ `solo_match.system_bots` qua In-Memory Cache ($O(1)$).
   - Khởi tạo `SoloMatch`: `status = PENDING_READY`, `ready_deadline = now + 60s`.
   - Ghi sự kiện `SoloMatchStarted` vào Outbox với trường `botUserId` được điền rõ ràng.
@@ -116,7 +116,7 @@ flowchart TD
   - Lưu trận đấu vào PostgreSQL.
   - **Quy tắc trạng thái hữu hạn (Terminal State Rule)**: Nếu trận đấu đã bị `CANCELLED`, `COMPLETED` hoặc `FORFEITED` $\rightarrow$ Tuyệt đối không bao giờ kích hoạt lại (`ErrMatchNotEligibleForActivation`).
 
-#### Nhánh 2.2: Quá hạn 60 giây không vào phòng (Check-in No-Show Timeout)
+#### Nhánh 2.2: Quá hạn điểm danh (Check-in No-Show Timeout)
 - **Bối cảnh**: Sau khi ghép trận thành công, một hoặc cả hai người chơi không chịu mở màn hình thi đấu, tắt app hoặc mất mạng.
 - **Xử lý**:
   - `MatchTimeoutWorker` định kỳ 15 giây quét các trận `status = PENDING_READY` có `now >= ready_deadline`.
@@ -175,6 +175,14 @@ flowchart TD
 
 ---
 
+### 3.5. Mời đấu qua liên kết
+
+- Mỗi người có tối đa một lời mời mở trong 10 phút. Mở lại sảnh trả cùng mã và hạn. Tạo liên kết mới đóng mã trước đó.
+- Ai có liên kết cũng có thể xem tên và ảnh của người mời. Accept cần đăng nhập và không được tự nhận lời mời. Chỉ chủ lời mời có quyền theo dõi hoặc huỷ.
+- Người có trận dở, ticket đang chờ hoặc lời mời mở khác phải giải quyết trạng thái đó trước khi nhận lời mời. Kiểm tra người mời và người nhận trong cùng phạm vi khoá với ghép hàng chờ.
+- Lượt Accept hợp lệ đầu tiên tạo đúng một trận với `source=INVITE`, hạn điểm danh 180 giây và cùng luồng vào phòng như ghép thường. Khi mất phản hồi, chính người nhận có thể gọi lại trong thời gian lưu kết quả để tiếp tục cùng trận.
+- Người mời có thể rời app để gửi liên kết. Khi quay lại, sảnh truy vấn kết quả theo chính mã mời để hiển thị trận hoặc lý do đóng. Tuỳ chọn gửi trong app ghi một yêu cầu thông báo cho mỗi lời mời.
+
 ## 4. Bảng Kịch Bản Nghiệp Vụ Của Module Solo Match
 
 | Mã Kịch Bản | Ngữ Cảnh Xử Lý Tại Solo Match | Trạng Thái Trước | Trạng Thái Sau | Kết Quả Từng Bên | Sự Kiện Phát Ra |
@@ -182,8 +190,8 @@ flowchart TD
 | **SM-01** | Hai gymer vào hàng đợi trong vòng 5 phút | Không có | `PENDING_READY` | P1: `PENDING`<br>P2: `PENDING` | `SoloMatchStarted` (PvP) |
 | **SM-02** | Gymer đợi quá 5 phút trong hàng đợi | Không có | `PENDING_READY` | User: `PENDING`<br>Bot: `PENDING` | `SoloMatchStarted` (Bot) |
 | **SM-03** | Gymer hủy tìm trận hoặc mất mạng lúc đợi | Không có | Đã xóa vé ZSet | Không phát sinh | Không có |
-| **SM-04** | Nhận `SoloMatchRoomReady` trong vòng 60 giây | `PENDING_READY` | `IN_PROGRESS` | Cả hai: `PENDING` | Không có (kích hoạt nội bộ) |
-| **SM-05** | Quá 60 giây không nhận `SoloMatchRoomReady` | `PENDING_READY` | `CANCELLED` | Cả hai: `FORFEITED` | `SoloMatchCancelled` (`READY_TIMEOUT`) |
+| **SM-04** | Nhận `SoloMatchRoomReady` trước `ready_deadline` | `PENDING_READY` | `IN_PROGRESS` | Cả hai: `PENDING` | Không có (kích hoạt nội bộ) |
+| **SM-05** | Quá `ready_deadline` mà chưa nhận `SoloMatchRoomReady` | `PENDING_READY` | `CANCELLED` | Cả hai: `FORFEITED` | `SoloMatchCancelled` (`READY_TIMEOUT`) |
 | **SM-06** | Nhận đủ kết quả 2 bên (P1 điểm cao hơn) | `IN_PROGRESS` | `COMPLETED` | P1: `WIN`<br>P2: `LOSE` | `SoloMatchCompleted` (`winner = P1`) |
 | **SM-07** | Nhận đủ kết quả 2 bên (Điểm bằng nhau) | `IN_PROGRESS` | `COMPLETED` | P1: `DRAW`<br>P2: `DRAW` | `SoloMatchCompleted` (`isDraw = true`) |
 | **SM-08** | Nhận `SoloTrackingAborted` từ 1 bên | `IN_PROGRESS` | `FORFEITED` | Bên abort: `FORFEITED`<br>Bên kia: `WIN` | `SoloMatchForfeited` + `SoloMatchCompleted` |

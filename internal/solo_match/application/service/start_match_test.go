@@ -57,16 +57,18 @@ func (r *recorder) RecordEvents(_ context.Context, evs []any) error {
 	return nil
 }
 
-type passTx struct{}
-
-func (passTx) WithTransaction(ctx context.Context, fn func(context.Context) error) error {
-	return fn(ctx)
-}
-
-// memLock is an all-or-nothing in-memory lock with the same contract as the Redis lock.
 type memLock struct {
 	mu   sync.Mutex
 	held map[string]bool
+}
+
+func (l *memLock) WithPlayers(ctx context.Context, ids []string, fn func(context.Context) error) error {
+	release, err := l.Acquire(ctx, ids...)
+	if err != nil {
+		return err
+	}
+	defer release()
+	return fn(ctx)
 }
 
 func (l *memLock) Acquire(_ context.Context, ids ...string) (func(), error) {
@@ -91,7 +93,7 @@ func (l *memLock) Acquire(_ context.Context, ids ...string) (func(), error) {
 
 func newService(repo *memRepo, rec *recorder) *service.StartMatchService {
 	now := func() time.Time { return time.Date(2026, 11, 30, 10, 0, 0, 0, time.UTC) }
-	return service.NewStartMatchService(repo, fixedExercise{}, rec, passTx{}, &memLock{held: map[string]bool{}}, now)
+	return service.NewStartMatchService(repo, fixedExercise{}, rec, &memLock{held: map[string]bool{}}, now)
 }
 
 func TestStartPvP_CreatesMatchAndEvent(t *testing.T) {
@@ -106,6 +108,21 @@ func TestStartPvP_CreatesMatchAndEvent(t *testing.T) {
 	started, ok := rec.events[0].(*event.SoloMatchStarted)
 	if !ok || started.Player1ID != "a" || started.Player2ID != "b" || started.Source != "INVITE" || started.BotUserID != "" {
 		t.Fatalf("event = %+v", rec.events[0])
+	}
+}
+
+func TestStartInvite_UsesClaimedMatchID(t *testing.T) {
+	repo, rec := newMemRepo(), &recorder{}
+	match, err := newService(repo, rec).StartInvite(context.Background(), "reserved-id", "a", "b")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if match.ID() != "reserved-id" || match.Source() != valueobject.MatchSourceInvite {
+		t.Fatalf("created match: got %s/%s, want reserved-id/INVITE", match.ID(), match.Source())
+	}
+	started, ok := rec.events[0].(*event.SoloMatchStarted)
+	if !ok || started.MatchID != "reserved-id" {
+		t.Fatalf("event: got %+v, want reserved-id", rec.events[0])
 	}
 }
 

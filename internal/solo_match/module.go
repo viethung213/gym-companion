@@ -82,18 +82,20 @@ func Initialize(ctx context.Context, deps ModuleDeps) (*grpc.Handler, func(), er
 
 	// Matchmaker Queue Port (Pure Redis In-Memory)
 	matchStarter := appService.NewStartMatchService(
-		matchRepo, exerciseProvider, eventRecorder, txManager, matchmaker.NewRedisUserLock(redisClient), time.Now)
+		matchRepo, exerciseProvider, eventRecorder, txManager, time.Now)
 	queuePort := matchmaker.NewRedisMatchmakerAdapter(
 		redisClient,
 		matchRepo,
 		botRepo,
 		matchStarter,
+		txManager,
 		250*time.Millisecond,
 		cfg.BotFallbackTimeout,
 	)
 
 	// Application Command & Query Handlers
-	joinQueueHandler := command.NewJoinMatchmakingQueueHandler(queuePort, matchRepo)
+	inviteStore := matchmaker.NewRedisInviteStore(redisClient)
+	joinQueueHandler := command.NewJoinMatchmakingQueueHandler(queuePort, matchRepo, txManager, inviteStore)
 	cancelQueueHandler := command.NewCancelMatchmakingHandler(queuePort)
 	recordResultHandler := command.NewRecordParticipantResultHandler(matchRepo, eventRecorder, txManager, matchResolver, botRepo)
 	recordAbortHandler := command.NewRecordParticipantAbortHandler(matchRepo, eventRecorder, txManager, botRepo)
@@ -103,6 +105,11 @@ func Initialize(ctx context.Context, deps ModuleDeps) (*grpc.Handler, func(), er
 	getMatchHandler := query.NewGetSoloMatchByIDHandler(matchRepo, snapshotRepo)
 	getHistoryHandler := query.NewGetUserMatchHistoryHandler(matchRepo, snapshotRepo)
 	getActiveMatchHandler := query.NewGetActiveMatchHandler(matchRepo, snapshotRepo)
+	inviteService := appService.NewInviteService(&appService.InviteDependencies{
+		Store: inviteStore, Matches: matchRepo, Snapshots: snapshotRepo,
+		Queue: queuePort, Players: txManager, Starter: matchStarter, Now: time.Now,
+		Notifier: infraEvent.NewInviteNotifier(outboxRepo),
+	})
 
 	// Transport Handlers
 	grpcHandler := grpc.NewHandler(
@@ -112,16 +119,21 @@ func Initialize(ctx context.Context, deps ModuleDeps) (*grpc.Handler, func(), er
 		getHistoryHandler,
 		snapshotRepo,
 		getActiveMatchHandler,
+		inviteService,
 	)
 
 	// Kafka Setup
-	var kafkaWriter *kafka.Writer
+	var kafkaWriter, notificationWriter *kafka.Writer
 	if deps.KafkaRegistry != nil {
 		writer, wErr := deps.KafkaRegistry.GetWriter("solo_match.events")
 		if wErr == nil && writer != nil {
 			kafkaWriter = writer
 		} else {
 			slog.Warn("Failed to obtain solo match kafka writer", slog.Any("error", wErr))
+		}
+		notificationWriter, wErr = deps.KafkaRegistry.GetWriter("notification.events.normal-priority")
+		if wErr != nil {
+			slog.Warn("Failed to obtain solo invite notification writer", slog.Any("error", wErr))
 		}
 	}
 
@@ -132,7 +144,7 @@ func Initialize(ctx context.Context, deps ModuleDeps) (*grpc.Handler, func(), er
 	// 1. Outbox Publisher Worker
 	var kafkaPub *soloMatchKafka.Publisher
 	if kafkaWriter != nil {
-		kafkaPub = soloMatchKafka.NewPublisher(kafkaWriter)
+		kafkaPub = soloMatchKafka.NewPublisher(kafkaWriter, notificationWriter)
 	}
 	outboxPub := worker.NewOutboxPublisherWorker(outboxRepo, kafkaPub, 2*time.Second)
 	wg.Add(1)

@@ -17,6 +17,36 @@ func NewConnectSoloMatchHandler(grpcHandler *Handler) *ConnectSoloMatchHandler {
 	return &ConnectSoloMatchHandler{grpcHandler: grpcHandler}
 }
 
+func (c *ConnectSoloMatchHandler) CreateInvite(
+	ctx context.Context, req *solomatchv1message.CreateInviteRequest,
+) (*solomatchv1message.CreateInviteResponse, error) {
+	return c.grpcHandler.CreateInvite(ctx, req)
+}
+
+func (c *ConnectSoloMatchHandler) GetInvite(ctx context.Context, req *solomatchv1message.GetInviteRequest) (*solomatchv1message.GetInviteResponse, error) {
+	return c.grpcHandler.GetInvite(ctx, req)
+}
+
+func (c *ConnectSoloMatchHandler) AcceptInvite(
+	ctx context.Context, req *solomatchv1message.AcceptInviteRequest,
+) (*solomatchv1message.AcceptInviteResponse, error) {
+	return c.grpcHandler.AcceptInvite(ctx, req)
+}
+
+func (c *ConnectSoloMatchHandler) CancelInvite(
+	ctx context.Context, req *solomatchv1message.CancelInviteRequest,
+) (*solomatchv1message.CancelInviteResponse, error) {
+	return c.grpcHandler.CancelInvite(ctx, req)
+}
+
+func (c *ConnectSoloMatchHandler) WatchInvite(
+	ctx context.Context,
+	req *solomatchv1message.WatchInviteRequest,
+	stream solomatchv1serviceconnect.SoloMatchServiceWatchInviteServerStream,
+) error {
+	return c.grpcHandler.handleWatchInvite(ctx, req, stream.Send)
+}
+
 func (c *ConnectSoloMatchHandler) JoinQueue(
 	ctx context.Context,
 	req *solomatchv1message.JoinQueueRequest,

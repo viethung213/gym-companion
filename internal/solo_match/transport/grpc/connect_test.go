@@ -27,7 +27,7 @@ func TestConnectSoloMatchHandler(t *testing.T) {
 		snapshots: make(map[string]*entity.UserSnapshot),
 	}
 
-	joinHandler := command.NewJoinMatchmakingQueueHandler(mockQueue, mockMatchRepo)
+	joinHandler := command.NewJoinMatchmakingQueueHandler(mockQueue, mockMatchRepo, testPlayers{}, noOpenInvites{})
 	cancelHandler := command.NewCancelMatchmakingHandler(mockQueue)
 	getMatchHandler := query.NewGetSoloMatchByIDHandler(mockMatchRepo, mockSnapshotRepo)
 	getHistoryHandler := query.NewGetUserMatchHistoryHandler(mockMatchRepo, mockSnapshotRepo)
@@ -40,6 +40,7 @@ func TestConnectSoloMatchHandler(t *testing.T) {
 		getHistoryHandler,
 		mockSnapshotRepo,
 		getActiveMatchHandler,
+		nil,
 	)
 
 	connectHandler := transportgrpc.NewConnectSoloMatchHandler(grpcHandler)

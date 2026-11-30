@@ -12,6 +12,7 @@ import (
 	"github.com/viethung213/gym-companion/internal/solo_match/application/command"
 	"github.com/viethung213/gym-companion/internal/solo_match/application/dto"
 	"github.com/viethung213/gym-companion/internal/solo_match/application/query"
+	"github.com/viethung213/gym-companion/internal/solo_match/application/service"
 	"github.com/viethung213/gym-companion/internal/solo_match/domain/derror"
 	"github.com/viethung213/gym-companion/internal/solo_match/domain/entity"
 	"github.com/viethung213/gym-companion/internal/solo_match/domain/repository"
@@ -28,6 +29,7 @@ type Handler struct {
 	getHistoryHandler     *query.GetUserMatchHistoryHandler
 	snapshotRepo          repository.UserSnapshotRepository
 	getActiveMatchHandler *query.GetActiveMatchHandler
+	invites               *service.InviteService
 }
 
 var _ solomatchv1service.SoloMatchServiceServer = (*Handler)(nil)
@@ -39,6 +41,7 @@ func NewHandler(
 	getHistoryHandler *query.GetUserMatchHistoryHandler,
 	snapshotRepo repository.UserSnapshotRepository,
 	getActiveMatchHandler *query.GetActiveMatchHandler,
+	invites *service.InviteService,
 ) *Handler {
 	return &Handler{
 		joinQueueHandler:      joinQueueHandler,
@@ -47,6 +50,7 @@ func NewHandler(
 		getHistoryHandler:     getHistoryHandler,
 		snapshotRepo:          snapshotRepo,
 		getActiveMatchHandler: getActiveMatchHandler,
+		invites:               invites,
 	}
 }
 
@@ -72,7 +76,8 @@ func (h *Handler) handleJoinQueue(
 		UserID: userID,
 	})
 	if err != nil {
-		if errors.Is(err, derror.ErrActiveMatchAlreadyExists) || errors.Is(err, derror.ErrUserAlreadyInQueue) {
+		if errors.Is(err, derror.ErrInviteOpen) || errors.Is(err, derror.ErrActiveMatchAlreadyExists) ||
+			errors.Is(err, derror.ErrUserAlreadyInQueue) {
 			return status.Error(codes.FailedPrecondition, err.Error())
 		}
 		return status.Errorf(codes.Internal, "join matchmaking queue: %v", err)
