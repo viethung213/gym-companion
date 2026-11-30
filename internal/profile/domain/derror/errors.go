@@ -22,4 +22,6 @@ var (
 	ErrDuplicateWorkoutSlot = errors.New("workout slot already selected")
 	// ErrInvalidWorkoutSlot: the slot is not a day and an HH:MM start, e.g. "wed:17:30-19:00".
 	ErrInvalidWorkoutSlot = errors.New("invalid workout slot")
+	// ErrInvalidImageContentType: only JPEG, PNG and WebP images are accepted for upload.
+	ErrInvalidImageContentType = errors.New("image must be JPEG, PNG or WebP")
 )

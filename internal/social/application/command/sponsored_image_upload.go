@@ -46,6 +46,6 @@ func (h *CreateSponsoredImageUploadHandler) Handle(
 	if !ok {
 		return "", "", fmt.Errorf("%w: cover image must be JPEG, PNG or WebP", derror.ErrInvalidSponsoredContent)
 	}
-	key := "sponsored/" + userID + "/" + uuid.NewString() + ext
+	key := userID + "/" + uuid.NewString() + ext
 	return h.signer.PresignImageUpload(ctx, key, contentType)
 }

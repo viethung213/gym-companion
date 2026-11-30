@@ -20,6 +20,7 @@ import (
 	profileGRPC "github.com/viethung213/gym-companion/internal/profile/transport/grpc"
 	"github.com/viethung213/gym-companion/internal/shared/database"
 	sharedKafka "github.com/viethung213/gym-companion/internal/shared/kafka"
+	sharedStorage "github.com/viethung213/gym-companion/internal/shared/storage"
 )
 
 type ModuleDeps struct {
@@ -46,6 +47,9 @@ func Initialize(ctx context.Context, deps ModuleDeps) (*profileGRPC.GRPCHandler,
 	reportInjuryHandler := command.NewReportInjuryHandler(userRepo, eventRecorder, txManager)
 	recoverInjuryHandler := command.NewRecoverInjuryHandler(userRepo, eventRecorder, txManager)
 	replaceWorkoutSlotHandler := command.NewReplaceWorkoutSlotHandler(userRepo, eventRecorder, txManager)
+	createProfileImageUploadHandler := command.NewCreateProfileImageUploadHandler(
+		sharedStorage.NewS3Presigner(sharedStorage.S3ConfigFromEnv()).WithPrefix("profile"),
+	)
 
 	getProfileHandler := query.NewGetProfileHandler(userRepo)
 	getBodyMetricsHistoryHandler := query.NewGetBodyMetricsHistoryHandler(userRepo)
@@ -103,6 +107,7 @@ func Initialize(ctx context.Context, deps ModuleDeps) (*profileGRPC.GRPCHandler,
 		getBodyMetricsHistoryHandler,
 		getInjuryHistoryHandler,
 		replaceWorkoutSlotHandler,
+		createProfileImageUploadHandler,
 	)
 	slog.Info("Profile Bounded Context initialized successfully.")
 	return grpcHandler, shutdown, nil

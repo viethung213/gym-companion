@@ -53,8 +53,8 @@ func TestImageUpload_KeyIsTheServersChoice(t *testing.T) {
 		t.Fatal(err)
 	}
 	key := signer.keys[0]
-	if !strings.HasPrefix(key, "sponsored/brand-1/") || !strings.HasSuffix(key, ".webp") || strings.Contains(key, "..") {
-		t.Errorf("key = %q, want sponsored/brand-1/<random>.webp whatever the file name", key)
+	if !strings.HasPrefix(key, "brand-1/") || !strings.HasSuffix(key, ".webp") || strings.Contains(key, "..") || strings.Count(key, "/") != 1 {
+		t.Errorf("key = %q, want brand-1/<random>.webp whatever the file name", key)
 	}
 	if !strings.Contains(upload, key) || public != "https://cdn.example.com/"+key {
 		t.Errorf("urls = %s, %s", upload, public)
