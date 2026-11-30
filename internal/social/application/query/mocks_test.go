@@ -138,6 +138,11 @@ func (m *queryMockFeedItemRepo) Create(ctx context.Context, item *aggregate.Feed
 	return nil
 }
 func (m *queryMockFeedItemRepo) GetByID(ctx context.Context, id string) (*aggregate.FeedItem, error) {
+	for _, it := range m.items {
+		if it.ID() == id {
+			return it, nil
+		}
+	}
 	return nil, nil
 }
 func (m *queryMockFeedItemRepo) GetByIDs(ctx context.Context, ids []string) ([]*aggregate.FeedItem, error) {

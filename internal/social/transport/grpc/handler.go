@@ -32,6 +32,34 @@ type GRPCHandler struct {
 	listReactionsHandler      *query.ListReactionsHandler
 	searchUsersHandler        *query.SearchUsersHandler
 	searchPostsHandler        *query.SearchPostsHandler
+	getFeedItemHandler        *query.GetFeedItemHandler
+}
+
+// WithGetFeedItem enables reading one post by id.
+func (h *GRPCHandler) WithGetFeedItem(handler *query.GetFeedItemHandler) *GRPCHandler {
+	h.getFeedItemHandler = handler
+	return h
+}
+
+func (h *GRPCHandler) GetFeedItem(
+	ctx context.Context,
+	req *socialv1message.GetFeedItemRequest,
+) (*socialv1message.GetFeedItemResponse, error) {
+	actor, err := middleware.RequireAuthenticated(ctx)
+	if err != nil {
+		return nil, connect.NewError(connect.CodeUnauthenticated, "authentication required")
+	}
+	if h.getFeedItemHandler == nil {
+		return nil, connect.NewError(connect.CodeUnimplemented, "not available")
+	}
+	item, err := h.getFeedItemHandler.Handle(ctx, actor.UserID, req.GetFeedItemId())
+	if errors.Is(err, derror.ErrPostNotFound) {
+		return nil, connect.NewError(connect.CodeNotFound, "post not found")
+	}
+	if err != nil {
+		return nil, connect.NewError(connect.CodeInternal, "read post failed").WithCause(err)
+	}
+	return &socialv1message.GetFeedItemResponse{Item: mapFeedItemDTOToProto(item)}, nil
 }
 
 var _ socialv1serviceconnect.SocialServiceHandler = (*GRPCHandler)(nil)

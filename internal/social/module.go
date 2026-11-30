@@ -142,7 +142,7 @@ func Initialize(ctx context.Context, deps ModuleDeps) (*socialGRPC.GRPCHandler, 
 		listReactionsHandler,
 		searchUsersHandler,
 		searchPostsHandler,
-	)
+	).WithGetFeedItem(query.NewGetFeedItemHandler(feedItemRepo, followRepo, interactionRepo, userSnapshotRepo))
 
 	// Background workers (Kafka publisher & consumers)
 	var kafkaPub *socialKafka.Publisher

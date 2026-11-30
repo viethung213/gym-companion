@@ -156,6 +156,14 @@ message GetUserProfileFeedResponse {
   string next_cursor = 2;
 }
 
+message GetFeedItemRequest {
+  string feed_item_id = 1;
+}
+
+message GetFeedItemResponse {
+  FeedItem item = 1;
+}
+
 // --- Reaction Messages ---
 
 message ReactTargetRequest {
