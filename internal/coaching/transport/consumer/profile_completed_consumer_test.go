@@ -7,7 +7,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/viethung213/gym-companion/internal/coaching/application/command"
 	"github.com/viethung213/gym-companion/internal/coaching/application/port"
+	"github.com/viethung213/gym-companion/internal/coaching/domain/generation"
 	"github.com/viethung213/gym-companion/internal/coaching/domain/roadmap"
 )
 
@@ -181,4 +183,64 @@ func searchSubstring(s, substr string) bool {
 	}
 
 	return false
+}
+
+type recStarter struct {
+	cmds []command.StartRoadmapGenerationCommand
+	err  error
+}
+
+func (r *recStarter) Handle(_ context.Context, cmd command.StartRoadmapGenerationCommand) (generation.Generation, error) {
+	r.cmds = append(r.cmds, cmd)
+	return generation.Generation{ID: "gen-1", UserID: cmd.UserID}, r.err
+}
+
+type recApplier struct {
+	cmds []command.ApplyProfileChangeCommand
+}
+
+func (r *recApplier) Handle(_ context.Context, cmd command.ApplyProfileChangeCommand) error {
+	r.cmds = append(r.cmds, cmd)
+	return nil
+}
+
+func TestProfileCompleted_QueuesWithTheEventIDAndAcks(t *testing.T) {
+	starter := &recStarter{}
+	c := NewProfileCompletedConsumer(nil, starter, nil, &stubOutbox{})
+
+	raw := makeProfileCE(t, "evt-ready-1", profileCompletedEventType, ProfileEventPayload{UserID: "usr-1"})
+	if err := c.HandleMessage(context.Background(), raw); err != nil {
+		t.Fatalf("HandleMessage: %v", err)
+	}
+	if len(starter.cmds) != 1 {
+		t.Fatalf("starts = %d, want 1", len(starter.cmds))
+	}
+	got := starter.cmds[0]
+	if got.SourceEventID != "evt-ready-1" || got.Trigger != generation.TriggerProfileReady || got.UserID != "usr-1" {
+		t.Fatalf("start = %+v", got)
+	}
+}
+
+func TestProfileCompleted_RefusalsAreAcked(t *testing.T) {
+	for _, refusal := range []error{generation.ErrDuplicateEvent, generation.ErrProfileIncomplete, roadmap.ErrActiveRoadmapExists} {
+		c := NewProfileCompletedConsumer(nil, &recStarter{err: refusal}, nil, &stubOutbox{})
+		raw := makeProfileCE(t, "evt-"+refusal.Error(), profileCompletedEventType, ProfileEventPayload{UserID: "usr-1"})
+		if err := c.HandleMessage(context.Background(), raw); err != nil {
+			t.Errorf("%v must be acknowledged, got %v", refusal, err)
+		}
+	}
+}
+
+func TestProfileUpdated_PassesChangedFields(t *testing.T) {
+	apply := &recApplier{}
+	c := NewProfileCompletedConsumer(nil, nil, apply, &stubOutbox{})
+	raw := makeProfileCE(t, "evt-upd-2", profileUpdatedEventType,
+		map[string]any{"userId": "usr-1", "changedFields": []string{"weight", "equipment"}})
+	if err := c.HandleMessage(context.Background(), raw); err != nil {
+		t.Fatal(err)
+	}
+	if len(apply.cmds) != 1 || apply.cmds[0].Reason != "profile_updated" ||
+		len(apply.cmds[0].ChangedFields) != 2 || apply.cmds[0].ChangedFields[1] != "equipment" {
+		t.Fatalf("applied = %+v", apply.cmds)
+	}
 }

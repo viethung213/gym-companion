@@ -11,6 +11,7 @@ import (
 	"github.com/viethung213/gym-companion/internal/coaching/application/port"
 	"github.com/viethung213/gym-companion/internal/coaching/application/query"
 	"github.com/viethung213/gym-companion/internal/coaching/domain/checkin"
+	"github.com/viethung213/gym-companion/internal/coaching/domain/generation"
 	"github.com/viethung213/gym-companion/internal/coaching/domain/roadmap"
 	pbmsg "github.com/viethung213/gym-companion/internal/gen/go/contracts/core/coaching/v1/message"
 	pbsvc "github.com/viethung213/gym-companion/internal/gen/go/contracts/core/coaching/v1/service"
@@ -32,6 +33,10 @@ type Server struct {
 	queries      *query.Handlers
 	getCheckIn   *query.GetActiveCheckInHandler
 	respondCheck *command.RespondToCheckInHandler
+
+	startGeneration  *command.StartRoadmapGenerationHandler
+	getGeneration    *query.GetRoadmapGenerationHandler
+	cancelGeneration *command.CancelRoadmapGenerationHandler
 }
 
 // NewServer wires the gRPC handler.
@@ -298,8 +303,12 @@ func mapDomainErr(err error) error {
 		errors.Is(err, roadmap.ErrSessionNotFound):
 		return status.Error(codes.NotFound, err.Error())
 
-	case errors.Is(err, checkin.ErrNotFound):
+	case errors.Is(err, checkin.ErrNotFound),
+		errors.Is(err, generation.ErrNotFound):
 		return status.Error(codes.NotFound, err.Error())
+
+	case errors.Is(err, generation.ErrProfileIncomplete):
+		return status.Error(codes.FailedPrecondition, err.Error())
 
 	case errors.Is(err, checkin.ErrNotPending),
 		errors.Is(err, checkin.ErrSlotGone):
@@ -803,4 +812,22 @@ func (c *ConnectCoachingHandler) RespondToCheckIn(
 		return nil, err
 	}
 	return res, nil
+}
+
+func (c *ConnectCoachingHandler) StartRoadmapGeneration(
+	ctx context.Context, req *pbmsg.StartRoadmapGenerationRequest,
+) (*pbmsg.StartRoadmapGenerationResponse, error) {
+	return c.server.StartRoadmapGeneration(ctx, req)
+}
+
+func (c *ConnectCoachingHandler) GetRoadmapGeneration(
+	ctx context.Context, req *pbmsg.GetRoadmapGenerationRequest,
+) (*pbmsg.GetRoadmapGenerationResponse, error) {
+	return c.server.GetRoadmapGeneration(ctx, req)
+}
+
+func (c *ConnectCoachingHandler) CancelRoadmapGeneration(
+	ctx context.Context, req *pbmsg.CancelRoadmapGenerationRequest,
+) (*pbmsg.CancelRoadmapGenerationResponse, error) {
+	return c.server.CancelRoadmapGeneration(ctx, req)
 }

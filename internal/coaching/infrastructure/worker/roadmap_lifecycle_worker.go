@@ -9,6 +9,7 @@ import (
 
 	"github.com/viethung213/gym-companion/internal/coaching/application/command"
 	"github.com/viethung213/gym-companion/internal/coaching/application/port"
+	"github.com/viethung213/gym-companion/internal/coaching/domain/generation"
 	"github.com/viethung213/gym-companion/internal/coaching/domain/roadmap"
 )
 
@@ -50,7 +51,7 @@ type (
 		Handle(ctx context.Context, roadmapID string) (*roadmap.Roadmap, error)
 	}
 	roadmapInitiator interface {
-		Handle(ctx context.Context, cmd command.InitiateRoadmapCommand) (*command.InitiateRoadmapResult, error)
+		Handle(ctx context.Context, cmd command.StartRoadmapGenerationCommand) (generation.Generation, error)
 	}
 	checkInDetector interface {
 		Handle(ctx context.Context, userID string) (*command.DetectCheckInsResult, error)
@@ -273,17 +274,19 @@ func (w *RoadmapLifecycleWorker) rollOverUser(ctx context.Context, userID string
 }
 
 func (w *RoadmapLifecycleWorker) startFresh(ctx context.Context, userID string) {
-	res, err := w.initiator.Handle(ctx, command.InitiateRoadmapCommand{UserID: userID})
-	if errors.Is(err, roadmap.ErrActiveRoadmapExists) {
-		return // the athlete started one themselves meanwhile
+	g, err := w.initiator.Handle(ctx, command.StartRoadmapGenerationCommand{
+		UserID: userID, Trigger: generation.TriggerBlockEnded,
+	})
+	if errors.Is(err, roadmap.ErrActiveRoadmapExists) || errors.Is(err, generation.ErrProfileIncomplete) {
+		return // the athlete started one meanwhile, or the profile no longer allows one
 	}
 	if err != nil {
-		slog.ErrorContext(ctx, "Starting a fresh roadmap after the block ended failed; the app offers it",
+		slog.ErrorContext(ctx, "Queueing a fresh roadmap after the block ended failed; the app offers it",
 			slog.String("user_id", userID), slog.Any("error", err))
 		return
 	}
-	slog.InfoContext(ctx, "Fresh roadmap started after the block ended",
-		slog.String("user_id", userID), slog.String("roadmap_id", res.Roadmap.ID()))
+	slog.InfoContext(ctx, "Fresh roadmap queued after the block ended",
+		slog.String("user_id", userID), slog.String("generation_id", g.ID))
 }
 
 // regenerate retries the profile change waiting on the athlete's roadmap; it

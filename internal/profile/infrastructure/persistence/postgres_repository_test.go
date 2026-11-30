@@ -45,6 +45,8 @@ func setupTestDB(t *testing.T) *gorm.DB {
 			completion_rate REAL,
 			ai_coach_activated INTEGER,
 			timezone TEXT NOT NULL DEFAULT 'UTC',
+			height_cm REAL NOT NULL DEFAULT 0,
+			onboarding_finished_at DATETIME,
 			created_at DATETIME,
 			updated_at DATETIME
 		);
@@ -226,4 +228,45 @@ func TestMapper_ToDomainAggregate_EdgeCases(t *testing.T) {
 	badMetric := &persistence.BodyMetricModel{ID: ""}
 	_, err = persistence.ToDomainAggregate(userModel, []*persistence.BodyMetricModel{badMetric}, nil)
 	assert.Error(t, err)
+}
+
+func TestRepository_HeightLivesOnUsers(t *testing.T) {
+	db := setupTestDB(t)
+	repo := persistence.NewPostgresUserProfileRepository(db)
+	ctx := context.Background()
+
+	p, err := aggregate.NewBlankUserProfile("user-height-only", time.Now())
+	require.NoError(t, err)
+	bio, err := vo.NewBiologicalMetrics(0, 182, 0, "")
+	require.NoError(t, err)
+	require.NoError(t, p.UpdateProfile(bio, "", nil, nil, nil, nil, "", 0, 0))
+	finished := time.Date(2026, 11, 29, 10, 0, 0, 0, time.UTC)
+	p.FinishOnboarding(finished)
+	require.NoError(t, repo.Save(ctx, p))
+
+	got, err := repo.FindByUserID(ctx, "user-height-only")
+	require.NoError(t, err)
+	assert.Equal(t, 182.0, got.BiologicalMetrics().HeightCm(), "height is kept without a weight row")
+	assert.Zero(t, got.BiologicalMetrics().WeightKg())
+	assert.True(t, finished.Equal(got.OnboardingFinishedAt()))
+	assert.Empty(t, got.CoachStyle())
+}
+
+func TestRepository_CreateIfAbsentKeepsExisting(t *testing.T) {
+	db := setupTestDB(t)
+	repo := persistence.NewPostgresUserProfileRepository(db)
+	ctx := context.Background()
+
+	saved, err := aggregate.NewBlankUserProfile("user-race", time.Now())
+	require.NoError(t, err)
+	require.NoError(t, saved.UpdateProfile(vo.BiologicalMetrics{}, "ADVANCED", nil, nil, nil, nil, "", 0, 0))
+	require.NoError(t, repo.Save(ctx, saved))
+
+	late, err := aggregate.NewBlankUserProfile("user-race", time.Now())
+	require.NoError(t, err)
+	require.NoError(t, repo.CreateIfAbsent(ctx, late))
+
+	got, err := repo.FindByUserID(ctx, "user-race")
+	require.NoError(t, err)
+	assert.Equal(t, "ADVANCED", got.ExperienceLevel(), "a late registration event keeps onboarding data")
 }

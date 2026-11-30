@@ -184,3 +184,35 @@ CREATE TABLE IF NOT EXISTS coaching.declined_check_in_slots (
     declined_at TIMESTAMPTZ NOT NULL,
     PRIMARY KEY (user_id, slot)
 );
+
+-- Roadmap generations: the queue the dispatcher draws from and the status the
+-- athlete sees (QUEUED, RUNNING, SUCCEEDED, FAILED, CANCELLED).
+CREATE TABLE IF NOT EXISTS coaching.roadmap_generations (
+    id                     VARCHAR(36) PRIMARY KEY,
+    user_id                VARCHAR(36) NOT NULL,
+    status                 VARCHAR(16) NOT NULL,
+    trigger                VARCHAR(16) NOT NULL,
+    source_event_id        VARCHAR(64) NULL,
+    error                  TEXT NOT NULL DEFAULT '',
+    roadmap_id             VARCHAR(36) NOT NULL DEFAULT '',
+    attempts               INTEGER NOT NULL DEFAULT 0,
+    pending_profile_change BOOLEAN NOT NULL DEFAULT FALSE,
+    created_at             TIMESTAMPTZ NOT NULL,
+    next_run_at            TIMESTAMPTZ NOT NULL,
+    started_at             TIMESTAMPTZ NULL,
+    finished_at            TIMESTAMPTZ NULL
+);
+DO $$ BEGIN
+    ALTER TABLE coaching.roadmap_generations ADD CONSTRAINT chk_roadmap_generations_status
+        CHECK (status IN ('QUEUED', 'RUNNING', 'SUCCEEDED', 'FAILED', 'CANCELLED'));
+EXCEPTION WHEN duplicate_object THEN NULL; END $$;
+-- At most one unfinished generation per athlete.
+CREATE UNIQUE INDEX IF NOT EXISTS ux_roadmap_generations_user_unfinished
+    ON coaching.roadmap_generations(user_id) WHERE status IN ('QUEUED', 'RUNNING');
+-- One event asks for one generation, even after that one was cancelled.
+CREATE UNIQUE INDEX IF NOT EXISTS ux_roadmap_generations_source_event
+    ON coaching.roadmap_generations(source_event_id) WHERE source_event_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS ix_roadmap_generations_due
+    ON coaching.roadmap_generations(next_run_at) WHERE status = 'QUEUED';
+CREATE INDEX IF NOT EXISTS ix_roadmap_generations_user_created
+    ON coaching.roadmap_generations(user_id, created_at DESC);

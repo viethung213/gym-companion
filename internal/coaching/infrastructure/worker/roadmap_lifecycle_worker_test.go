@@ -3,6 +3,7 @@ package worker
 import (
 	"context"
 	"errors"
+	"fmt"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -10,6 +11,7 @@ import (
 
 	"github.com/viethung213/gym-companion/internal/coaching/application/command"
 	"github.com/viethung213/gym-companion/internal/coaching/application/port"
+	"github.com/viethung213/gym-companion/internal/coaching/domain/generation"
 	"github.com/viethung213/gym-companion/internal/coaching/domain/roadmap"
 )
 
@@ -158,11 +160,14 @@ type recInitiator struct {
 	users []string
 }
 
-func (r *recInitiator) Handle(_ context.Context, cmd command.InitiateRoadmapCommand) (*command.InitiateRoadmapResult, error) {
+func (r *recInitiator) Handle(_ context.Context, cmd command.StartRoadmapGenerationCommand) (generation.Generation, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	if cmd.Trigger != generation.TriggerBlockEnded {
+		return generation.Generation{}, fmt.Errorf("trigger %s, want BLOCK_ENDED", cmd.Trigger)
+	}
 	r.users = append(r.users, cmd.UserID)
-	return &command.InitiateRoadmapResult{Roadmap: &roadmap.Roadmap{}}, nil
+	return generation.Generation{ID: "gen-" + cmd.UserID, UserID: cmd.UserID, Status: generation.StatusQueued}, nil
 }
 
 // An athlete whose block ended with no successor gets a fresh roadmap in the

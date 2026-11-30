@@ -37,6 +37,7 @@ type UserProfile struct {
 	completionRate        float64
 	aiCoachActivated      bool
 	timezone              vo.Timezone
+	onboardingFinishedAt  time.Time
 	createdAt             time.Time
 	updatedAt             time.Time
 
@@ -64,10 +65,6 @@ func NewUserProfile(
 	}
 	if err := validateWorkoutTimes(preferredWorkoutTimes); err != nil {
 		return nil, err
-	}
-
-	if coachStyle == "" {
-		coachStyle = "FRIENDLY"
 	}
 
 	now := time.Now()
@@ -119,17 +116,25 @@ func NewUserProfile(
 		domainEvents:          make([]any, 0),
 	}
 
-	// Always record ProfileUpdatedEvent
-	p.RecordEvent(event.NewProfileUpdatedEvent(userID, bio, p.goals, result.CompletionRate, now))
-
-	// Record ProfileCompletedEvent only if completionRate >= 80% or AI coach activated
-	if result.AICoachActivated || result.CompletionRate >= 80.0 {
-		p.RecordEvent(event.NewProfileCompletedEvent(
-			userID, bio, p.goals, p.injuries, p.preferredWorkoutTimes, now,
-		))
-	}
+	// ProfileCompleted waits for FinishOnboarding: a new profile has not finished onboarding.
+	p.RecordEvent(event.NewProfileUpdatedEvent(userID, bio, p.goals, result.CompletionRate, now,
+		changedFields(&profileState{}, p.state())))
 
 	return p, nil
+}
+
+// NewBlankUserProfile creates an empty profile: every field unset, nothing assumed.
+func NewBlankUserProfile(userID string, now time.Time) (*UserProfile, error) {
+	if userID == "" {
+		return nil, errors.New("user_id required")
+	}
+	return &UserProfile{
+		userID:       userID,
+		avatarURL:    DefaultAvatarURL,
+		createdAt:    now,
+		updatedAt:    now,
+		domainEvents: make([]any, 0),
+	}, nil
 }
 
 func ReconstituteUserProfile(
@@ -259,6 +264,77 @@ func (p *UserProfile) SetTimezone(tz vo.Timezone) {
 	}
 }
 
+// Field codes reported by MissingFields.
+const (
+	FieldGoal            = "goal"
+	FieldExperienceLevel = "experience_level"
+	FieldWorkoutTimes    = "workout_times"
+	FieldEquipment       = "equipment"
+	FieldWeight          = "weight"
+	FieldHeight          = "height"
+	FieldDateOfBirth     = "date_of_birth"
+	FieldGender          = "gender"
+)
+
+// MissingFields lists what a complete profile still lacks. A complete profile
+// starts both the roadmap and the daily menu: coaching plans from the training
+// fields and bodyweight, nutrition computes calories from the body data, the
+// goal and the weekly sessions.
+func (p *UserProfile) MissingFields() []string {
+	var missing []string
+	bio := p.biologicalMetrics
+	if len(p.goals) == 0 {
+		missing = append(missing, FieldGoal)
+	}
+	if p.experienceLevel == "" {
+		missing = append(missing, FieldExperienceLevel)
+	}
+	if len(p.preferredWorkoutTimes) == 0 {
+		missing = append(missing, FieldWorkoutTimes)
+	}
+	if len(p.availableEquipment) == 0 {
+		missing = append(missing, FieldEquipment)
+	}
+	if bio.WeightKg() <= 0 {
+		missing = append(missing, FieldWeight)
+	}
+	if bio.HeightCm() <= 0 {
+		missing = append(missing, FieldHeight)
+	}
+	if bio.Age() <= 0 {
+		missing = append(missing, FieldDateOfBirth)
+	}
+	if bio.Gender() == "" {
+		missing = append(missing, FieldGender)
+	}
+	return missing
+}
+
+// OnboardingFinishedAt is when the athlete finished (or skipped) onboarding; zero before.
+func (p *UserProfile) OnboardingFinishedAt() time.Time { return p.onboardingFinishedAt }
+
+// RestoreOnboardingFinishedAt sets the stored value when the profile is loaded.
+func (p *UserProfile) RestoreOnboardingFinishedAt(t time.Time) { p.onboardingFinishedAt = t }
+
+// FinishOnboarding records that the athlete left onboarding, once. A profile
+// complete at that moment gets ProfileCompleted, which starts the plan and the menu.
+func (p *UserProfile) FinishOnboarding(now time.Time) {
+	if !p.onboardingFinishedAt.IsZero() {
+		return
+	}
+	p.onboardingFinishedAt = now
+	p.updatedAt = now
+	if len(p.MissingFields()) == 0 {
+		p.recordCompleted()
+	}
+}
+
+func (p *UserProfile) recordCompleted() {
+	p.RecordEvent(event.NewProfileCompletedEvent(
+		p.userID, p.biologicalMetrics, p.goals, p.injuries, p.preferredWorkoutTimes, p.updatedAt,
+	))
+}
+
 // validateTraining rejects unknown equipment or muscle group codes, which may
 // reach the aggregate from stored JSONB or callers.
 // MaxWorkoutSlotsPerWeek caps the weekly slots an athlete may select. The coach
@@ -367,8 +443,7 @@ func (p *UserProfile) UpdateProfile(
 		}
 	}
 
-	prevActivated := p.aiCoachActivated
-	prevRate := p.completionRate
+	prev := p.state()
 
 	if bio.WeightKg() > 0 || bio.HeightCm() > 0 || !bio.DateOfBirth().IsZero() || bio.Gender() != "" {
 		w := bio.WeightKg()
@@ -458,13 +533,14 @@ func (p *UserProfile) UpdateProfile(
 	if targetBodyFatPercent > 0 {
 		p.targetBodyFatPercent = targetBodyFatPercent
 	}
-	p.recordUpdate(prevActivated, prevRate)
+	p.recordUpdate(prev)
 	return nil
 }
 
-// recordUpdate stamps the change, recomputes completion and records ProfileUpdated, plus
-// ProfileCompleted when the profile has just become complete.
-func (p *UserProfile) recordUpdate(prevActivated bool, prevRate float64) {
+// recordUpdate stamps the change, recomputes completion and records ProfileUpdated (with the
+// changed fields), plus ProfileCompleted when a finished onboarding has just become ready for a
+// roadmap.
+func (p *UserProfile) recordUpdate(prev *profileState) {
 	p.updatedAt = time.Now()
 
 	calc := service.NewCompletionCalculator()
@@ -482,12 +558,11 @@ func (p *UserProfile) recordUpdate(prevActivated bool, prevRate float64) {
 	p.completionRate = result.CompletionRate
 	p.aiCoachActivated = result.AICoachActivated
 
-	p.RecordEvent(event.NewProfileUpdatedEvent(p.userID, p.biologicalMetrics, p.goals, result.CompletionRate, p.updatedAt))
+	p.RecordEvent(event.NewProfileUpdatedEvent(p.userID, p.biologicalMetrics, p.goals, result.CompletionRate,
+		p.updatedAt, changedFields(prev, p.state())))
 
-	if (!prevActivated || prevRate < 80.0) && (result.AICoachActivated || result.CompletionRate >= 80.0) {
-		p.RecordEvent(event.NewProfileCompletedEvent(
-			p.userID, p.biologicalMetrics, p.goals, p.injuries, p.preferredWorkoutTimes, p.updatedAt,
-		))
+	if !p.onboardingFinishedAt.IsZero() && !prev.complete && len(p.MissingFields()) == 0 {
+		p.recordCompleted()
 	}
 }
 
@@ -532,9 +607,9 @@ func (p *UserProfile) ReplaceWorkoutSlot(from, to string) error {
 		return err
 	}
 
-	prevActivated, prevRate := p.aiCoachActivated, p.completionRate
+	prev := p.state()
 	p.preferredWorkoutTimes = next
-	p.recordUpdate(prevActivated, prevRate)
+	p.recordUpdate(prev)
 	return nil
 }
 

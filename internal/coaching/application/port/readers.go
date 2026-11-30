@@ -54,6 +54,9 @@ type Profile struct {
 	Location       *time.Location
 	ActiveInjuries []InjuryStatus
 	UpdatedAt      time.Time
+	// MissingFields lists what the profile still lacks to be complete, as the
+	// Profile context reports it (empty when complete). Defaults never fill it.
+	MissingFields []string
 }
 
 // Athlete returns the eligibility view of the profile: owned equipment,
@@ -102,6 +105,10 @@ func (p *Profile) Zone() *time.Location {
 	}
 	return p.Location
 }
+
+// ErrProfileNotFound means the athlete has no profile yet (registration is
+// still being processed): nothing a roadmap needs is known.
+var ErrProfileNotFound = errors.New("profile not found")
 
 // UserProfileReader is the port for querying the Profile bounded context.
 type UserProfileReader interface {

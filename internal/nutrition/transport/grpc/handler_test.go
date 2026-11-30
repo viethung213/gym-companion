@@ -224,13 +224,29 @@ func TestGRPCHandler_Integration(t *testing.T) {
 
 	userCtx := middleware.WithActor(ctx, "grpc-user-1", "User")
 
-	// 2. GetTodayMenu (Auto-generates daily plan)
-	menuResp, err := handler.GetTodayMenu(userCtx, &nutritionv1msg.GetTodayMenuRequest{})
-	if err != nil {
-		t.Fatalf("unexpected error GetTodayMenu: %v", err)
+	// 2. No menu yet: GetTodayMenu never builds one from assumed numbers.
+	if _, err = handler.GetTodayMenu(userCtx, &nutritionv1msg.GetTodayMenuRequest{}); status.Code(err) != codes.NotFound {
+		t.Fatalf("GetTodayMenu without a menu: got %v, want NotFound", status.Code(err))
 	}
-	if menuResp.TargetCalories <= 0 {
-		t.Fatalf("got target calories %f, want > 0", menuResp.TargetCalories)
+
+	// 2b. GenerateTodayMenu refuses an incomplete profile, then builds from a complete one.
+	profiles := &switchProfiles{}
+	handler.WithTodayPlan(command.NewEnsureTodayPlanHandler(profiles, nil, genPlanHdlr))
+	profiles.metrics = &repository.UserBiologicalMetrics{MissingFields: []string{"height"}}
+	if _, err = handler.GenerateTodayMenu(userCtx, &nutritionv1msg.GenerateTodayMenuRequest{}); status.Code(err) != codes.FailedPrecondition {
+		t.Fatalf("GenerateTodayMenu on an incomplete profile: got %v, want FailedPrecondition", status.Code(err))
+	}
+	profiles.metrics = &repository.UserBiologicalMetrics{WeightKg: 72, HeightCm: 178, Age: 29, Gender: "MALE", Goals: []string{"BUILD_MUSCLE"}, WorkoutSlots: 3}
+	genResp, err := handler.GenerateTodayMenu(userCtx, &nutritionv1msg.GenerateTodayMenuRequest{})
+	if err != nil {
+		t.Fatalf("unexpected error GenerateTodayMenu: %v", err)
+	}
+	if genResp.TargetCalories <= 0 {
+		t.Fatalf("got target calories %f, want > 0", genResp.TargetCalories)
+	}
+	menuResp, err := handler.GetTodayMenu(userCtx, &nutritionv1msg.GetTodayMenuRequest{})
+	if err != nil || menuResp.TargetCalories != genResp.TargetCalories {
+		t.Fatalf("GetTodayMenu after generation: %v, calories %v want %v", err, menuResp.GetTargetCalories(), genResp.TargetCalories)
 	}
 
 	// 3. CreateFoodItem
@@ -650,4 +666,12 @@ func TestGRPCHandler_UserAllergiesCRUD(t *testing.T) {
 	if len(getRespMD.GetAllergies()) != 0 {
 		t.Fatalf("expected 0 allergies for new gateway user, got %d", len(getRespMD.GetAllergies()))
 	}
+}
+
+type switchProfiles struct {
+	metrics *repository.UserBiologicalMetrics
+}
+
+func (s *switchProfiles) GetBiologicalMetrics(context.Context, string) (*repository.UserBiologicalMetrics, error) {
+	return s.metrics, nil
 }

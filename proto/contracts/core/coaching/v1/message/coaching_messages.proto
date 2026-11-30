@@ -236,3 +236,45 @@ message RespondToCheckInRequest {
 message RespondToCheckInResponse {
   int32 eased_sessions = 1;
 }
+
+enum RoadmapGenerationStatus {
+  ROADMAP_GENERATION_STATUS_UNSPECIFIED = 0;
+  ROADMAP_GENERATION_STATUS_QUEUED = 1;
+  ROADMAP_GENERATION_STATUS_RUNNING = 2;
+  ROADMAP_GENERATION_STATUS_SUCCEEDED = 3;
+  ROADMAP_GENERATION_STATUS_FAILED = 4;
+  ROADMAP_GENERATION_STATUS_CANCELLED = 5;
+}
+
+// RoadmapGeneration is one background request to build the athlete's roadmap.
+message RoadmapGeneration {
+  string generation_id = 1;
+  RoadmapGenerationStatus status = 2;
+  string trigger = 3; // USER, PROFILE_READY or BLOCK_ENDED
+  string error = 4; // why it failed; empty otherwise
+  string created_at = 5; // RFC3339
+  string started_at = 6; // RFC3339; empty while queued
+  string finished_at = 7; // RFC3339; empty while unfinished
+  string roadmap_id = 8; // set once succeeded
+  bool pending_profile_change = 9; // a profile change will be applied after it finishes
+}
+
+message StartRoadmapGenerationRequest {}
+
+message StartRoadmapGenerationResponse {
+  RoadmapGeneration generation = 1;
+}
+
+message GetRoadmapGenerationRequest {}
+
+message GetRoadmapGenerationResponse {
+  RoadmapGeneration generation = 1; // unset when the athlete never requested one
+}
+
+message CancelRoadmapGenerationRequest {
+  string generation_id = 1;
+}
+
+message CancelRoadmapGenerationResponse {
+  RoadmapGeneration generation = 1;
+}

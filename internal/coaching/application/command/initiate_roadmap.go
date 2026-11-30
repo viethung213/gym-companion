@@ -91,16 +91,14 @@ func (h *InitiateRoadmapHandler) Handle(ctx context.Context, cmd InitiateRoadmap
 	}
 }
 
-func (h *InitiateRoadmapHandler) initiate(ctx context.Context, cmd InitiateRoadmapCommand) (*InitiateRoadmapResult, error) {
-	// Reject if an ACTIVE roadmap already exists (BR-AC constraint enforced also
-	// at DB level via ux_roadmaps_user_active).
-
-	existing, err := h.repo.FindActiveByUser(ctx, cmd.UserID)
-
+// Draft plans a vetted roadmap for the athlete without saving it, dated by
+// when planning started. An ACTIVE roadmap yields roadmap.ErrActiveRoadmapExists
+// (also enforced by ux_roadmaps_user_active).
+func (h *InitiateRoadmapHandler) Draft(ctx context.Context, userID string) (*roadmap.Roadmap, error) {
+	existing, err := h.repo.FindActiveByUser(ctx, userID)
 	if err != nil && !errors.Is(err, roadmap.ErrRoadmapNotFound) {
 		return nil, fmt.Errorf("check active roadmap: %w", err)
 	}
-
 	if existing != nil {
 		return nil, roadmap.ErrActiveRoadmapExists
 	}
@@ -109,18 +107,25 @@ func (h *InitiateRoadmapHandler) initiate(ctx context.Context, cmd InitiateRoadm
 	// change made before this instant.
 	now := h.clock.Now()
 
-	draft, err := h.agent.GenerateRoadmap(ctx, cmd.UserID)
-
+	draft, err := h.agent.GenerateRoadmap(ctx, userID)
 	if err != nil {
 		return nil, fmt.Errorf("agent generate: %w", err)
 	}
 	if stampErr := draft.StampPlannedAt(now); stampErr != nil {
 		return nil, stampErr
 	}
-
 	if vetErr := vetDraft(ctx, h.guard, h.profiles, draft); vetErr != nil {
 		return nil, vetErr
 	}
+	return draft, nil
+}
+
+func (h *InitiateRoadmapHandler) initiate(ctx context.Context, cmd InitiateRoadmapCommand) (*InitiateRoadmapResult, error) {
+	draft, err := h.Draft(ctx, cmd.UserID)
+	if err != nil {
+		return nil, err
+	}
+	now := draft.Info().CreatedAt
 
 	var out *InitiateRoadmapResult
 

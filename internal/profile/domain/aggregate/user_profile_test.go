@@ -40,7 +40,7 @@ func TestUserProfile_NewUserProfile(t *testing.T) {
 		assert.GreaterOrEqual(t, p.CompletionRate(), 80.0)
 
 		events := p.PopEvents()
-		assert.Len(t, events, 2) // ProfileUpdatedEvent & ProfileCompletedEvent
+		assert.Len(t, events, 1) // ProfileUpdated only: ProfileCompleted waits for FinishOnboarding
 
 		// Test getters
 		assert.Equal(t, bio, p.BiologicalMetrics())
@@ -132,7 +132,7 @@ func TestUserProfile_UpdateAndMetrics(t *testing.T) {
 
 	assert.True(t, p.AICoachActivated())
 	events := p.PopEvents()
-	assert.Len(t, events, 2) // ProfileUpdatedEvent & ProfileCompletedEvent
+	assert.Len(t, events, 1) // ProfileUpdated only: onboarding is not finished
 
 	// Add Periodic Metric
 	pm, _ := vo.NewPeriodicMetric("pm-10", 69.0, 14.0, "", time.Now())

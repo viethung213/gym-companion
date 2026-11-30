@@ -182,6 +182,10 @@ func (f *FallbackLLM) GenerateContent(ctx context.Context, req *model.LLMRequest
 	}
 }
 
+// IsRetryableModelError reports a model error worth another run later: rate
+// limits, quota and overload.
+func IsRetryableModelError(err error) bool { return isQuotaOrRateLimitErr(err) }
+
 // isQuotaOrRateLimitErr checks if err is a 429 / 413 / Quota Exceeded / Rate Limit error.
 func isQuotaOrRateLimitErr(err error) bool {
 	if err == nil {

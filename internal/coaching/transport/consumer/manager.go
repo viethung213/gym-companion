@@ -21,8 +21,8 @@ type ConsumerManager struct {
 
 func NewConsumerManager(
 	registry *sharedKafka.Registry,
-	initiateHandler *command.InitiateRoadmapHandler,
-	regenerateHandler *command.RegenerateScheduleHandler,
+	startGenerationHandler *command.StartRoadmapGenerationHandler,
+	applyProfileChangeHandler *command.ApplyProfileChangeHandler,
 	completeSessionHandler *command.CompleteSessionHandler,
 	abortSessionHandler *command.AbortSessionHandler,
 	outboxRepo port.OutboxRepository,
@@ -33,10 +33,10 @@ func NewConsumerManager(
 	mgr := &ConsumerManager{}
 	dlqWriter, _ := registry.GetDLQWriter()
 
-	if initiateHandler != nil && outboxRepo != nil {
+	if startGenerationHandler != nil && outboxRepo != nil {
 		reader, err := registry.GetReader("coaching-profile-completed-group", "profile.events")
 		if err == nil && reader != nil {
-			mgr.profileConsumer = NewProfileCompletedConsumer(reader, initiateHandler, regenerateHandler, outboxRepo).
+			mgr.profileConsumer = NewProfileCompletedConsumer(reader, startGenerationHandler, applyProfileChangeHandler, outboxRepo).
 				WithDLQWriter(dlqWriter)
 		} else if err != nil {
 			slog.Warn("Coaching ProfileCompletedConsumer reader error", slog.Any("error", err))

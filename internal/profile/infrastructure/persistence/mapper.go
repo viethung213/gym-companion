@@ -38,12 +38,18 @@ func ToPersistenceModels(domain *aggregate.UserProfile) (*UserProfileModel, []*B
 		dob = &t
 	}
 
+	var finished *time.Time
+	if t := domain.OnboardingFinishedAt(); !t.IsZero() {
+		finished = &t
+	}
+
 	userModel := &UserProfileModel{
 		UserID:                domain.UserID(),
 		FullName:              domain.FullName(),
 		AvatarURL:             domain.AvatarURL(),
 		DateOfBirth:           dob,
 		Gender:                bio.Gender(),
+		HeightCm:              bio.HeightCm(),
 		ExperienceLevel:       domain.ExperienceLevel(),
 		Goals:                 goalsJSON,
 		PreferredWorkoutTimes: timesJSON,
@@ -55,6 +61,7 @@ func ToPersistenceModels(domain *aggregate.UserProfile) (*UserProfileModel, []*B
 		CompletionRate:        domain.CompletionRate(),
 		AICoachActivated:      domain.AICoachActivated(),
 		Timezone:              domain.Timezone().String(),
+		OnboardingFinishedAt:  finished,
 		CreatedAt:             domain.CreatedAt(),
 		UpdatedAt:             domain.UpdatedAt(),
 	}
@@ -89,8 +96,8 @@ func ToDomainAggregate(
 	metricModels []*BodyMetricModel,
 	injuryModels []*InjuryModel,
 ) (*aggregate.UserProfile, error) {
+	// Height lives on the user row; body_metrics keeps the weight history.
 	var latestWeight float64
-	var latestHeight float64
 
 	periodicMetrics := make([]vo.PeriodicMetric, 0, len(metricModels))
 	for _, mm := range metricModels {
@@ -102,21 +109,17 @@ func ToDomainAggregate(
 		if mm.WeightKg > 0 {
 			latestWeight = mm.WeightKg
 		}
-		if mm.HeightCm > 0 {
-			latestHeight = mm.HeightCm
-		}
 	}
 
 	var bio vo.BiologicalMetrics
 	var err error
 	if userModel.DateOfBirth != nil && !userModel.DateOfBirth.IsZero() {
-		bio, err = vo.NewBiologicalMetricsWithDOB(latestWeight, latestHeight, *userModel.DateOfBirth, userModel.Gender)
+		bio, err = vo.NewBiologicalMetricsWithDOB(latestWeight, userModel.HeightCm, *userModel.DateOfBirth, userModel.Gender)
 	} else {
-		bio, err = vo.NewBiologicalMetrics(latestWeight, latestHeight, 0, userModel.Gender)
+		bio, err = vo.NewBiologicalMetrics(latestWeight, userModel.HeightCm, 0, userModel.Gender)
 	}
-
 	if err != nil {
-		bio, _ = vo.NewBiologicalMetrics(1.0, 1.0, 0, userModel.Gender)
+		return nil, fmt.Errorf("biological metrics of user %s: %w", userModel.UserID, err)
 	}
 
 	var goals []string
@@ -175,6 +178,9 @@ func ToDomainAggregate(
 		return nil, fmt.Errorf("timezone: %w", err)
 	}
 	domainProfile.SetTimezone(tz)
+	if userModel.OnboardingFinishedAt != nil {
+		domainProfile.RestoreOnboardingFinishedAt(*userModel.OnboardingFinishedAt)
+	}
 	return domainProfile, nil
 }
 

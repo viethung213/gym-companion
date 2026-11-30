@@ -12,10 +12,10 @@
 | | |
 |---|---|
 | **Actor** | System (AI Nutrition) |
-| **Precondition** | `UserProfileCompleted`. Chưa có `NutritionPlan` cho ngày hôm nay. |
+| **Precondition** | Hồ sơ không còn `missing_fields`. Chưa có `NutritionPlan` cho ngày hôm nay. Kích hoạt bởi `ProfileUpdated` / `ProfileCompleted`, cron hằng ngày, hoặc `GenerateTodayMenu`. |
 
 **Main Flow**
-1. System đọc `BiologicalMetrics` (cân nặng, mục tiêu, mức vận động từ `WorkoutSession` hôm nay) từ `User`.
+1. System đọc `BiologicalMetrics` thật từ Profile: cân nặng, chiều cao, tuổi (từ ngày sinh), giới tính, mục tiêu; mức vận động suy từ số buổi tập/tuần (0 → SEDENTARY, 1–2 → LIGHTLY_ACTIVE, 3–4 → MODERATELY_ACTIVE, ≥ 5 → VERY_ACTIVE). Không dùng giá trị mặc định.
 2. System tính TDEE theo công thức Mifflin-St Jeor, tính `CalorieAllocation` (Protein/Carb/Fat).
 3. System truy vấn danh sách nguyên liệu dị ứng của người dùng trực tiếp từ cơ sở dữ liệu `nutrition.user_allergies`, áp dụng bộ lọc dị ứng nghiêm ngặt (`ValidatePantryIngredientsAgainstAllergens` và `FilterAllergensOnly` - BR-NU-04), đồng thời truy vấn lịch sử tiêu thụ gần đây (`FindByUserIDAndDates`) để tính điểm mềm phân rã hàm mũ (`CandidateSelector` - BR-NU-02).
 4. System sinh `DailyMealOption` cho 3 bữa chính + 1 bữa phụ theo `BudgetTier` user đã chọn. Đối với mỗi bữa ăn, System ưu tiên đính kèm đề xuất sản phẩm đối tác tiện lợi tương đương nếu có sẵn trong cơ sở dữ liệu; nếu không có, hệ thống hiển thị hướng dẫn định lượng để người dùng tự chuẩn bị hoặc mua ngoài tiệm bình thường (BR-NU-03). Client không cần truyền tham số dị ứng thủ công trong request.

@@ -303,8 +303,10 @@ func (h *GRPCHandler) Register(
 	ctx context.Context,
 	req *authv1message.RegisterRequest,
 ) (*authv1message.RegisterResponse, error) {
+	// Gender and date of birth are asked in onboarding; registration may leave them unset.
 	var genderStr string
 	switch req.Gender {
+	case authv1message.Gender_GENDER_UNSPECIFIED:
 	case authv1message.Gender_GENDER_MALE:
 		genderStr = "MALE"
 	case authv1message.Gender_GENDER_FEMALE:

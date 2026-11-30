@@ -41,12 +41,14 @@ type SaveHealthProfileCommand struct {
 	TargetBodyFatPercent  float64
 	Injuries              []InjuryInput
 	Timezone              vo.Timezone // zero keeps the stored zone
+	FinishOnboarding      bool        // marks onboarding finished (once)
 }
 
 type SaveHealthProfileResult struct {
 	UserID           string
 	CompletionRate   float64
 	AICoachActivated bool
+	MissingFields    []string
 }
 
 type SaveHealthProfileHandler struct {
@@ -67,79 +69,57 @@ func NewSaveHealthProfileHandler(
 	}
 }
 
+// Handle saves what the command carries; zero values keep what is stored, so a
+// skipped onboarding step sends nothing. A missing profile (the registration
+// consumer has not run yet) is created blank first.
+//
 //nolint:gocritic // Command value object passed by value for CQRS pattern consistency
 func (h *SaveHealthProfileHandler) Handle(ctx context.Context, cmd SaveHealthProfileCommand) (*SaveHealthProfileResult, error) {
-	var bio vo.BiologicalMetrics
-	var err error
-
-	if cmd.DateOfBirth != "" {
-		dob, parseErr := time.Parse("2006-01-02", cmd.DateOfBirth)
-		if parseErr == nil {
-			bio, err = vo.NewBiologicalMetricsWithDOB(cmd.WeightKg, cmd.HeightCm, dob, cmd.Gender)
-		} else {
-			bio, err = vo.NewBiologicalMetrics(cmd.WeightKg, cmd.HeightCm, cmd.Age, cmd.Gender)
-		}
-	} else {
-		bio, err = vo.NewBiologicalMetrics(cmd.WeightKg, cmd.HeightCm, cmd.Age, cmd.Gender)
-	}
-
+	bio, err := biologicalMetricsOf(cmd.WeightKg, cmd.HeightCm, cmd.DateOfBirth, cmd.Age, cmd.Gender)
 	if err != nil {
 		return nil, fmt.Errorf("create biological metrics: %w", err)
 	}
 
+	now := time.Now()
 	injuries := make([]*entity.Injury, 0, len(cmd.Injuries))
 	for _, in := range cmd.Injuries {
-		inj, injErr := entity.NewInjury(in.ID, in.Region, in.Muscle, in.Side, in.Severity, in.Notes, time.Now())
+		inj, injErr := entity.NewInjury(in.ID, in.Region, in.Muscle, in.Side, in.Severity, in.Notes, now)
 		if injErr != nil {
 			return nil, fmt.Errorf("create injury: %w", injErr)
 		}
 		injuries = append(injuries, inj)
 	}
 
-	existingProfile, findErr := h.repo.FindByUserID(ctx, cmd.UserID)
-	var profile *aggregate.UserProfile
+	profile, err := h.repo.FindByUserID(ctx, cmd.UserID)
+	if errors.Is(err, derror.ErrProfileNotFound) {
+		profile, err = aggregate.NewBlankUserProfile(cmd.UserID, now)
+	}
+	if err != nil {
+		return nil, fmt.Errorf("load user profile: %w", err)
+	}
 
-	if findErr == nil && existingProfile != nil {
-		// Update existing profile (such as blank profile created at registration)
-		if updateErr := existingProfile.UpdateProfile(
-			bio,
-			cmd.ExperienceLevel,
-			cmd.Goals,
-			cmd.PreferredWorkoutTimes,
-			cmd.AvailableEquipment,
-			cmd.PreferredMuscleGroups,
-			cmd.CoachStyle,
-			cmd.TargetWeightKg,
-			cmd.TargetBodyFatPercent,
-			cmd.BodyFatPercent,
-		); updateErr != nil {
-			return nil, fmt.Errorf("update user profile: %w", updateErr)
+	if updateErr := profile.UpdateProfile(
+		bio,
+		cmd.ExperienceLevel,
+		cmd.Goals,
+		cmd.PreferredWorkoutTimes,
+		cmd.AvailableEquipment,
+		cmd.PreferredMuscleGroups,
+		cmd.CoachStyle,
+		cmd.TargetWeightKg,
+		cmd.TargetBodyFatPercent,
+		cmd.BodyFatPercent,
+	); updateErr != nil {
+		return nil, fmt.Errorf("update user profile: %w", updateErr)
+	}
+	for _, inj := range injuries {
+		// An injury already active at the same location is kept as is.
+		if addErr := profile.AddInjury(inj); addErr != nil && !errors.Is(addErr, derror.ErrInjuryAlreadyActive) {
+			return nil, fmt.Errorf("add injury: %w", addErr)
 		}
-		for _, inj := range injuries {
-			// An injury already active at the same location is kept as is.
-			if addErr := existingProfile.AddInjury(inj); addErr != nil && !errors.Is(addErr, derror.ErrInjuryAlreadyActive) {
-				return nil, fmt.Errorf("add injury: %w", addErr)
-			}
-		}
-		profile = existingProfile
-	} else {
-		var createErr error
-		profile, createErr = aggregate.NewUserProfile(
-			cmd.UserID,
-			bio,
-			cmd.ExperienceLevel,
-			cmd.Goals,
-			cmd.PreferredWorkoutTimes,
-			cmd.AvailableEquipment,
-			cmd.PreferredMuscleGroups,
-			cmd.CoachStyle,
-			cmd.TargetWeightKg,
-			cmd.TargetBodyFatPercent,
-			injuries,
-		)
-		if createErr != nil {
-			return nil, fmt.Errorf("create user profile: %w", createErr)
-		}
+	}
+	if cmd.FinishOnboarding {
+		profile.FinishOnboarding(now)
 	}
 
 	profile.SetTimezone(cmd.Timezone)
@@ -165,5 +145,23 @@ func (h *SaveHealthProfileHandler) Handle(ctx context.Context, cmd SaveHealthPro
 		UserID:           profile.UserID(),
 		CompletionRate:   profile.CompletionRate(),
 		AICoachActivated: profile.AICoachActivated(),
+		MissingFields:    profile.MissingFields(),
 	}, nil
+}
+
+// biologicalMetricsOf builds the measurements a command carries; zero means not sent.
+func biologicalMetricsOf(weightKg, heightCm float64, dateOfBirth string, age int32, gender string) (vo.BiologicalMetrics, error) {
+	if dateOfBirth == "" {
+		return vo.NewBiologicalMetrics(weightKg, heightCm, age, gender)
+	}
+	dob, err := time.Parse("2006-01-02", dateOfBirth)
+	if err != nil {
+		// Some clients send a full RFC3339 timestamp; its calendar date is the birth date.
+		ts, tsErr := time.Parse(time.RFC3339, dateOfBirth)
+		if tsErr != nil {
+			return vo.BiologicalMetrics{}, fmt.Errorf("%w: date_of_birth must be YYYY-MM-DD", derror.ErrInvalidBiological)
+		}
+		dob = time.Date(ts.Year(), ts.Month(), ts.Day(), 0, 0, 0, 0, time.UTC)
+	}
+	return vo.NewBiologicalMetricsWithDOB(weightKg, heightCm, dob, gender)
 }

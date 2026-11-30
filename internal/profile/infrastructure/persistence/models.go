@@ -11,6 +11,7 @@ type UserProfileModel struct {
 	AvatarURL             string     `gorm:"column:avatar_url"`
 	DateOfBirth           *time.Time `gorm:"column:date_of_birth"`
 	Gender                string     `gorm:"column:gender"`
+	HeightCm              float64    `gorm:"column:height_cm"`
 	ExperienceLevel       string     `gorm:"column:experience_level"`
 	Goals                 []byte     `gorm:"column:goals;type:jsonb"`
 	PreferredWorkoutTimes []byte     `gorm:"column:preferred_workout_times;type:jsonb"`
@@ -22,6 +23,7 @@ type UserProfileModel struct {
 	CompletionRate        float64    `gorm:"column:completion_rate"`
 	AICoachActivated      bool       `gorm:"column:ai_coach_activated"`
 	Timezone              string     `gorm:"column:timezone"`
+	OnboardingFinishedAt  *time.Time `gorm:"column:onboarding_finished_at"`
 	CreatedAt             time.Time  `gorm:"column:created_at"`
 	UpdatedAt             time.Time  `gorm:"column:updated_at"`
 }

@@ -90,11 +90,20 @@ func (w *OutboxWriter) marshalPayload(ev domainevent.Event) ([]byte, error) {
 
 	case *domainevent.RoadmapInitiated:
 		protoEv := &coachingv1event.RoadmapInitiated{
-			RoadmapId:   e.RoadmapID,
-			UserId:      e.UserID,
-			InitiatedAt: timestamppb.New(e.InitiatedAt),
+			RoadmapId:    e.RoadmapID,
+			UserId:       e.UserID,
+			InitiatedAt:  timestamppb.New(e.InitiatedAt),
+			GenerationId: e.GenerationID,
 		}
 		return protojson.Marshal(protoEv)
+
+	case *domainevent.RoadmapGenerationFailed:
+		return protojson.Marshal(&coachingv1event.RoadmapGenerationFailed{
+			UserId:       e.UserID,
+			GenerationId: e.GenerationID,
+			Reason:       e.Reason,
+			FailedAt:     timestamppb.New(e.FailedAt),
+		})
 
 	case *domainevent.RoadmapAdjusted:
 		protoEv := &coachingv1event.RoadmapAdjusted{

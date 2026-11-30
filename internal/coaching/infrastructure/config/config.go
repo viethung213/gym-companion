@@ -22,7 +22,13 @@ type Config struct {
 	GoogleAPIKey         string
 	MaxOutputTokens      int
 	EnableReview         bool
+	// GenerationConcurrency caps the roadmap generations one instance runs at
+	// once (COACHING_GENERATION_CONCURRENCY, default 10).
+	GenerationConcurrency int
 }
+
+// defaultGenerationConcurrency is the per-instance cap when the variable is unset.
+const defaultGenerationConcurrency = 10
 
 //nolint:gochecknoglobals // Process-wide once guard: the startup config is logged a single time.
 var logConfigOnce sync.Once
@@ -101,17 +107,23 @@ func LoadConfig() Config {
 
 	enableReview := strings.EqualFold(os.Getenv("COACHING_ENABLE_REVIEW"), "true")
 
+	generationConcurrency := defaultGenerationConcurrency
+	if parsed, err := strconv.Atoi(os.Getenv("COACHING_GENERATION_CONCURRENCY")); err == nil && parsed > 0 {
+		generationConcurrency = parsed
+	}
+
 	return Config{
-		AIProvider:           aiProvider,
-		GroqAPIKey:           groqAPIKey,
-		GroqBaseURL:          groqBaseURL,
-		GroqModel:            groqModel,
-		GroqFallbackModels:   groqFallbackModels,
-		GeminiModel:          geminiModel,
-		GeminiFallbackModels: fallbackModels,
-		CoachPromptDumpDir:   os.Getenv("COACH_PROMPT_DUMP_DIR"),
-		GoogleAPIKey:         apiKey,
-		MaxOutputTokens:      maxOutputTokens,
-		EnableReview:         enableReview,
+		GenerationConcurrency: generationConcurrency,
+		AIProvider:            aiProvider,
+		GroqAPIKey:            groqAPIKey,
+		GroqBaseURL:           groqBaseURL,
+		GroqModel:             groqModel,
+		GroqFallbackModels:    groqFallbackModels,
+		GeminiModel:           geminiModel,
+		GeminiFallbackModels:  fallbackModels,
+		CoachPromptDumpDir:    os.Getenv("COACH_PROMPT_DUMP_DIR"),
+		GoogleAPIKey:          apiKey,
+		MaxOutputTokens:       maxOutputTokens,
+		EnableReview:          enableReview,
 	}
 }

@@ -65,3 +65,13 @@ func TestPackCloudEvent_InjuryPayloads(t *testing.T) {
 		t.Errorf("ProfileCompleted injuries = %v", completed.GetInjuries())
 	}
 }
+
+func TestPack_ProfileUpdatedCarriesChangedFields(t *testing.T) {
+	ev := domainEvent.NewProfileUpdatedEvent("u-1", vo.BiologicalMetrics{}, nil, 40, time.Now(), []string{"weight", "equipment"})
+	var got profilev1event.ProfileUpdated
+	unpackData(t, ev, &got)
+	if want := []string{"weight", "equipment"}; len(got.GetChangedFields()) != 2 ||
+		got.GetChangedFields()[0] != want[0] || got.GetChangedFields()[1] != want[1] {
+		t.Fatalf("changed_fields = %v, want %v", got.GetChangedFields(), want)
+	}
+}

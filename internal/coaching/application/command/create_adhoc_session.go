@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/viethung213/gym-companion/internal/coaching/application/port"
+	"github.com/viethung213/gym-companion/internal/coaching/domain/generation"
 	"github.com/viethung213/gym-companion/internal/coaching/domain/roadmap"
 	"github.com/viethung213/gym-companion/internal/coaching/domain/service"
 )
@@ -59,9 +60,9 @@ type roadmapRollover interface {
 	Handle(ctx context.Context, userID string) (*RollOverResult, error)
 }
 
-// roadmapStarter is the InitiateRoadmapHandler contract.
+// roadmapStarter is the StartRoadmapGenerationHandler contract.
 type roadmapStarter interface {
-	Handle(ctx context.Context, cmd InitiateRoadmapCommand) (*InitiateRoadmapResult, error)
+	Handle(ctx context.Context, cmd StartRoadmapGenerationCommand) (generation.Generation, error)
 }
 
 // errRoadmapEnded marks a session asked for after the active roadmap ended.
@@ -153,8 +154,9 @@ func (h *CreateAdhocSessionHandler) rollOver(ctx context.Context, userID string)
 	if !res.StartFresh || h.starter == nil {
 		return nil
 	}
-	if _, err := h.starter.Handle(ctx, InitiateRoadmapCommand{UserID: userID}); err != nil &&
-		!errors.Is(err, roadmap.ErrActiveRoadmapExists) {
+	// Queued, not awaited: the session waits for the roadmap, the request does not wait for the model.
+	_, err = h.starter.Handle(ctx, StartRoadmapGenerationCommand{UserID: userID, Trigger: generation.TriggerBlockEnded})
+	if err != nil && !errors.Is(err, roadmap.ErrActiveRoadmapExists) && !errors.Is(err, generation.ErrProfileIncomplete) {
 		return fmt.Errorf("start a fresh roadmap: %w", err)
 	}
 	return nil

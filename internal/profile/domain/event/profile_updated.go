@@ -12,6 +12,7 @@ type ProfileUpdatedEvent struct {
 	goals             []string
 	completionRate    float64
 	updatedAt         time.Time
+	changedFields     []string
 }
 
 func NewProfileUpdatedEvent(
@@ -20,6 +21,7 @@ func NewProfileUpdatedEvent(
 	goals []string,
 	completionRate float64,
 	updatedAt time.Time,
+	changedFields []string,
 ) *ProfileUpdatedEvent {
 	if updatedAt.IsZero() {
 		updatedAt = time.Now()
@@ -30,6 +32,7 @@ func NewProfileUpdatedEvent(
 		goals:             goals,
 		completionRate:    completionRate,
 		updatedAt:         updatedAt,
+		changedFields:     changedFields,
 	}
 }
 
@@ -38,3 +41,6 @@ func (e *ProfileUpdatedEvent) BiologicalMetrics() vo.BiologicalMetrics { return 
 func (e *ProfileUpdatedEvent) Goals() []string                         { return e.goals }
 func (e *ProfileUpdatedEvent) CompletionRate() float64                 { return e.completionRate }
 func (e *ProfileUpdatedEvent) UpdatedAt() time.Time                    { return e.updatedAt }
+
+// ChangedFields lists the codes of the fields the update changed (see profile_updated.proto).
+func (e *ProfileUpdatedEvent) ChangedFields() []string { return e.changedFields }

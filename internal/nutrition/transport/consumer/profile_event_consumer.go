@@ -3,6 +3,7 @@ package consumer
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"time"
@@ -12,10 +13,11 @@ import (
 	profilev1event "github.com/viethung213/gym-companion/internal/gen/go/contracts/supporting/profile/v1/event"
 	"github.com/viethung213/gym-companion/internal/nutrition/application/command"
 	"github.com/viethung213/gym-companion/internal/nutrition/application/port"
+	"github.com/viethung213/gym-companion/internal/nutrition/domain/aggregate"
 	"github.com/viethung213/gym-companion/internal/nutrition/domain/repository"
-	"github.com/viethung213/gym-companion/internal/nutrition/domain/service"
 	sharedKafka "github.com/viethung213/gym-companion/internal/shared/kafka"
 	"google.golang.org/protobuf/encoding/protojson"
+	"google.golang.org/protobuf/proto"
 )
 
 type CloudEventEnvelope struct {
@@ -28,19 +30,19 @@ type CloudEventEnvelope struct {
 	Data            json.RawMessage `json:"data"`
 }
 
-// ProfileEventConsumer listens to Profile & Auth events to initialize user meal schedules and generate daily plans.
-type ProfileEventConsumer struct {
-	reader              *kafka.Reader
-	dlqWriter           sharedKafka.MessageWriter
-	planRepo            repository.NutritionPlanRepository
-	outboxLogRepo       port.OutboxLogRepository
-	generatePlanHandler *command.GenerateDailyPlanHandler
-	allergyRepo         repository.UserAllergyRepository
+// todayPlanEnsurer builds today's menu when the profile is ready for one.
+type todayPlanEnsurer interface {
+	Handle(ctx context.Context, userID string) (*aggregate.NutritionPlan, error)
 }
 
-func (c *ProfileEventConsumer) WithUserAllergyRepository(repo repository.UserAllergyRepository) *ProfileEventConsumer {
-	c.allergyRepo = repo
-	return c
+// ProfileEventConsumer seeds meal schedules on registration and builds today's
+// menu once a profile change leaves it ready for one.
+type ProfileEventConsumer struct {
+	reader        *kafka.Reader
+	dlqWriter     sharedKafka.MessageWriter
+	planRepo      repository.NutritionPlanRepository
+	outboxLogRepo port.OutboxLogRepository
+	todayPlan     todayPlanEnsurer
 }
 
 func (c *ProfileEventConsumer) WithDLQWriter(writer sharedKafka.MessageWriter) *ProfileEventConsumer {
@@ -52,13 +54,13 @@ func NewProfileEventConsumer(
 	reader *kafka.Reader,
 	planRepo repository.NutritionPlanRepository,
 	outboxLogRepo port.OutboxLogRepository,
-	generatePlanHandler *command.GenerateDailyPlanHandler,
+	todayPlan todayPlanEnsurer,
 ) *ProfileEventConsumer {
 	return &ProfileEventConsumer{
-		reader:              reader,
-		planRepo:            planRepo,
-		outboxLogRepo:       outboxLogRepo,
-		generatePlanHandler: generatePlanHandler,
+		reader:        reader,
+		planRepo:      planRepo,
+		outboxLogRepo: outboxLogRepo,
+		todayPlan:     todayPlan,
 	}
 }
 
@@ -68,7 +70,7 @@ func (c *ProfileEventConsumer) Start(ctx context.Context) error {
 		return nil
 	}
 
-	slog.InfoContext(ctx, "Started listening to Kafka events (UserRegistered & ProfileUpdated >= 80%)")
+	slog.InfoContext(ctx, "Started listening to Kafka events (UserRegistered, ProfileUpdated, ProfileCompleted)")
 	sharedKafka.RunConsumerLoop(
 		ctx,
 		c.reader,
@@ -138,147 +140,56 @@ func (c *ProfileEventConsumer) ProcessMessage(ctx context.Context, msg kafka.Mes
 
 	case "contracts.supporting.profile.v1.event.ProfileUpdated", "ProfileUpdated":
 		var data profilev1event.ProfileUpdated
-		if err := protojson.Unmarshal(env.Data, &data); err != nil {
-			if errLegacy := json.Unmarshal(env.Data, &data); errLegacy != nil {
-				processErr = fmt.Errorf("unmarshal ProfileUpdated payload: %w", err)
-				c.saveLog(ctx, msg.Value, env, "", "FAILED", processErr)
-				return processErr
-			}
+		if err := unmarshalPayload(env.Data, &data); err != nil {
+			processErr = fmt.Errorf("unmarshal ProfileUpdated payload: %w", err)
+			c.saveLog(ctx, msg.Value, env, "", "FAILED", processErr)
+			return processErr
 		}
-
-		userID := data.GetUserId()
-		if userID == "" {
-			return nil
-		}
-
-		rate := data.GetCompletionRate()
-		// Tỉ lệ hoàn thiện profile >= 80% (thang 0-100 hoặc 0-1)
-		isAbove80 := (rate >= 80.0) || (rate >= 0.80 && rate <= 1.0)
-		if !isAbove80 {
-			slog.DebugContext(ctx, "Profile completion rate is < 80%, skipping auto plan generation",
-				slog.Float64("rate", float64(rate)), slog.String("user_id", userID))
-			c.saveLog(ctx, msg.Value, env, userID, "SKIPPED", nil)
-			return nil
-		}
-
-		if err := c.planRepo.SaveUserMealSchedules(ctx, userID, defaultSchedules); err != nil {
-			slog.WarnContext(ctx, "SaveUserMealSchedules warning", slog.Any("error", err))
-		}
-
-		bioMetrics := service.BiologicalMetrics{
-			WeightKg:      float64(data.GetWeightKg()),
-			HeightCm:      float64(data.GetHeightCm()),
-			Age:           25,
-			Gender:        data.GetGender(),
-			ActivityLevel: "MODERATELY_ACTIVE",
-		}
-		if bioMetrics.WeightKg <= 0 {
-			bioMetrics.WeightKg = 70.0
-		}
-		if bioMetrics.HeightCm <= 0 {
-			bioMetrics.HeightCm = 170.0
-		}
-
-		var userRestrictions []string
-		if c.allergyRepo != nil {
-			allergies, aErr := c.allergyRepo.FindAllergiesByUserID(ctx, userID)
-			if aErr == nil {
-				for _, a := range allergies {
-					if a != nil {
-						userRestrictions = append(userRestrictions, a.AllergenName())
-					}
-				}
-			}
-		}
-
-		if c.generatePlanHandler != nil {
-			_, genErr := c.generatePlanHandler.Handle(ctx, command.GenerateDailyPlanCommand{
-				UserID:            userID,
-				PlanDate:          time.Now(),
-				BiologicalMetrics: bioMetrics,
-				UserRestrictions:  userRestrictions,
-			})
-			if genErr != nil {
-				slog.ErrorContext(ctx, "GenerateDailyPlan error", slog.String("user_id", userID), slog.Any("error", genErr))
-				c.saveLog(ctx, msg.Value, env, userID, "FAILED", genErr)
-				return genErr
-			}
-			slog.InfoContext(ctx, "Successfully generated daily meals for user (profile completion >= 80%)", slog.String("user_id", userID))
-		}
-		c.saveLog(ctx, msg.Value, env, userID, "PROCESSED", nil)
+		return c.ensureTodayPlan(ctx, msg.Value, env, data.GetUserId())
 
 	case "contracts.supporting.profile.v1.event.ProfileCompleted", "ProfileCompleted":
 		var data profilev1event.ProfileCompleted
-		if err := protojson.Unmarshal(env.Data, &data); err != nil {
-			if errLegacy := json.Unmarshal(env.Data, &data); errLegacy != nil {
-				processErr = fmt.Errorf("unmarshal ProfileCompleted payload: %w", err)
-				c.saveLog(ctx, msg.Value, env, "", "FAILED", processErr)
-				return processErr
-			}
+		if err := unmarshalPayload(env.Data, &data); err != nil {
+			processErr = fmt.Errorf("unmarshal ProfileCompleted payload: %w", err)
+			c.saveLog(ctx, msg.Value, env, "", "FAILED", processErr)
+			return processErr
 		}
-
-		userID := data.GetUserId()
-		if userID == "" {
-			return nil
-		}
-
-		if err := c.planRepo.SaveUserMealSchedules(ctx, userID, defaultSchedules); err != nil {
-			slog.WarnContext(ctx, "SaveUserMealSchedules warning", slog.Any("error", err))
-		}
-
-		bioMetrics := service.BiologicalMetrics{
-			WeightKg:      70.0,
-			HeightCm:      170.0,
-			Age:           25,
-			Gender:        "MALE",
-			ActivityLevel: "MODERATELY_ACTIVE",
-		}
-
-		bio := data.GetBiologicalMetrics()
-		if bio != nil {
-			if bio.GetWeightKg() > 0 {
-				bioMetrics.WeightKg = float64(bio.GetWeightKg())
-			}
-			if bio.GetHeightCm() > 0 {
-				bioMetrics.HeightCm = float64(bio.GetHeightCm())
-			}
-			if bio.GetAge() > 0 {
-				bioMetrics.Age = int(bio.GetAge())
-			}
-			if bio.GetGender() != "" {
-				bioMetrics.Gender = bio.GetGender()
-			}
-		}
-
-		var userRestrictions []string
-		if c.allergyRepo != nil {
-			allergies, aErr := c.allergyRepo.FindAllergiesByUserID(ctx, userID)
-			if aErr == nil {
-				for _, a := range allergies {
-					if a != nil {
-						userRestrictions = append(userRestrictions, a.AllergenName())
-					}
-				}
-			}
-		}
-
-		if c.generatePlanHandler != nil {
-			_, genErr := c.generatePlanHandler.Handle(ctx, command.GenerateDailyPlanCommand{
-				UserID:            userID,
-				PlanDate:          time.Now(),
-				BiologicalMetrics: bioMetrics,
-				UserRestrictions:  userRestrictions,
-			})
-			if genErr != nil {
-				slog.ErrorContext(ctx, "GenerateDailyPlan error", slog.String("user_id", userID), slog.Any("error", genErr))
-				c.saveLog(ctx, msg.Value, env, userID, "FAILED", genErr)
-				return genErr
-			}
-			slog.InfoContext(ctx, "Successfully generated daily meals for user (ProfileCompleted 100%)", slog.String("user_id", userID))
-		}
-		c.saveLog(ctx, msg.Value, env, userID, "PROCESSED", nil)
+		return c.ensureTodayPlan(ctx, msg.Value, env, data.GetUserId())
 	}
 
+	return nil
+}
+
+// ensureTodayPlan builds today's menu after a profile change; a profile not
+// ready for one is acknowledged and skipped.
+//
+//nolint:gocritic // env envelope value object is passed by value per helper design
+func (c *ProfileEventConsumer) ensureTodayPlan(ctx context.Context, raw []byte, env CloudEventEnvelope, userID string) error {
+	if userID == "" || c.todayPlan == nil {
+		return nil
+	}
+	_, err := c.todayPlan.Handle(ctx, userID)
+	switch {
+	case errors.Is(err, command.ErrProfileNotReadyForMenu):
+		slog.DebugContext(ctx, "Profile not ready for a menu yet", slog.String("user_id", userID))
+		c.saveLog(ctx, raw, env, userID, "SKIPPED", nil)
+		return nil
+	case err != nil:
+		slog.ErrorContext(ctx, "Building today's menu failed", slog.String("user_id", userID), slog.Any("error", err))
+		c.saveLog(ctx, raw, env, userID, "FAILED", err)
+		return err
+	}
+	c.saveLog(ctx, raw, env, userID, "PROCESSED", nil)
+	return nil
+}
+
+// unmarshalPayload reads a proto JSON payload, falling back to plain JSON.
+func unmarshalPayload(data []byte, msg proto.Message) error {
+	if err := protojson.Unmarshal(data, msg); err != nil {
+		if legacyErr := json.Unmarshal(data, msg); legacyErr != nil {
+			return err
+		}
+	}
 	return nil
 }
 

@@ -108,4 +108,29 @@ service CoachingService {
       body: "*"
     };
   }
+
+  // Queue a roadmap generation and return at once. FAILED_PRECONDITION when the
+  // profile is not ready, ALREADY_EXISTS when a roadmap is active; an unfinished
+  // generation is returned as is.
+  rpc StartRoadmapGeneration (contracts.core.coaching.v1.message.StartRoadmapGenerationRequest) returns (contracts.core.coaching.v1.message.StartRoadmapGenerationResponse) {
+    option (google.api.http) = {
+      post: "/api/v1/coaching/roadmap-generations"
+      body: "*"
+    };
+  }
+
+  // Get the athlete's latest roadmap generation.
+  rpc GetRoadmapGeneration (contracts.core.coaching.v1.message.GetRoadmapGenerationRequest) returns (contracts.core.coaching.v1.message.GetRoadmapGenerationResponse) {
+    option (google.api.http) = {
+      get: "/api/v1/coaching/roadmap-generations/latest"
+    };
+  }
+
+  // Cancel a queued or running generation of the caller.
+  rpc CancelRoadmapGeneration (contracts.core.coaching.v1.message.CancelRoadmapGenerationRequest) returns (contracts.core.coaching.v1.message.CancelRoadmapGenerationResponse) {
+    option (google.api.http) = {
+      post: "/api/v1/coaching/roadmap-generations/{generation_id}:cancel"
+      body: "*"
+    };
+  }
 }
