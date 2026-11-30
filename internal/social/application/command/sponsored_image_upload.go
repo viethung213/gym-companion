@@ -10,11 +10,17 @@ import (
 	"github.com/viethung213/gym-companion/internal/social/domain/repository"
 )
 
-// coverImageTypes maps the accepted cover image types to their file extension.
-var coverImageTypes = map[string]string{
-	"image/jpeg": ".jpg",
-	"image/png":  ".png",
-	"image/webp": ".webp",
+// coverImageExt is the file extension of an accepted cover image type.
+func coverImageExt(contentType string) (string, bool) {
+	switch contentType {
+	case "image/jpeg":
+		return ".jpg", true
+	case "image/png":
+		return ".png", true
+	case "image/webp":
+		return ".webp", true
+	}
+	return "", false
 }
 
 // CreateSponsoredImageUploadHandler lets a partner upload an ad's cover image
@@ -36,7 +42,7 @@ func (h *CreateSponsoredImageUploadHandler) Handle(
 	if _, _, err := brand(ctx, h.users, userID); err != nil {
 		return "", "", err
 	}
-	ext, ok := coverImageTypes[contentType]
+	ext, ok := coverImageExt(contentType)
 	if !ok {
 		return "", "", fmt.Errorf("%w: cover image must be JPEG, PNG or WebP", derror.ErrInvalidSponsoredContent)
 	}

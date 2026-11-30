@@ -28,7 +28,7 @@ type SponsoredPostInput struct {
 	EndsAt        *time.Time
 }
 
-func (in SponsoredPostInput) content(now time.Time) (vo.SponsoredContent, error) {
+func (in *SponsoredPostInput) content(now time.Time) (*vo.SponsoredContent, error) {
 	return vo.NewSponsoredContent(in.Title, in.CoverImageURL, in.CTALabel, in.CTAURL,
 		in.Description, in.PromoCode, in.EndsAt, now)
 }
@@ -61,7 +61,7 @@ func NewCreateSponsoredPostHandler(
 	return &CreateSponsoredPostHandler{repo: repo, users: users, events: events, tx: tx, now: now}
 }
 
-func (h *CreateSponsoredPostHandler) Handle(ctx context.Context, userID string, in SponsoredPostInput) (*CreatePostResult, error) {
+func (h *CreateSponsoredPostHandler) Handle(ctx context.Context, userID string, in *SponsoredPostInput) (*CreatePostResult, error) {
 	name, avatar, err := brand(ctx, h.users, userID)
 	if err != nil {
 		return nil, err
@@ -76,8 +76,8 @@ func (h *CreateSponsoredPostHandler) Handle(ctx context.Context, userID string, 
 		return nil, err
 	}
 	err = h.tx.WithTransaction(ctx, func(txCtx context.Context) error {
-		if err := h.repo.Create(txCtx, item); err != nil {
-			return fmt.Errorf("save sponsored post: %w", err)
+		if saveErr := h.repo.Create(txCtx, item); saveErr != nil {
+			return fmt.Errorf("save sponsored post: %w", saveErr)
 		}
 		return h.events.RecordEvents(txCtx, []any{&event.SponsoredPostPublishedEvent{
 			PostID: item.ID(), BrandID: userID, BrandName: name, Title: content.Title(), CreatedAt: now,
@@ -119,7 +119,7 @@ func NewUpdateSponsoredPostHandler(
 	return &UpdateSponsoredPostHandler{repo: repo, users: users, tx: tx, now: now}
 }
 
-func (h *UpdateSponsoredPostHandler) Handle(ctx context.Context, userID, id string, in SponsoredPostInput) (*CreatePostResult, error) {
+func (h *UpdateSponsoredPostHandler) Handle(ctx context.Context, userID, id string, in *SponsoredPostInput) (*CreatePostResult, error) {
 	name, avatar, err := brand(ctx, h.users, userID)
 	if err != nil {
 		return nil, err
@@ -131,14 +131,15 @@ func (h *UpdateSponsoredPostHandler) Handle(ctx context.Context, userID, id stri
 	}
 	var item *aggregate.FeedItem
 	err = h.tx.WithTransaction(ctx, func(txCtx context.Context) error {
-		var err error
-		if item, err = authorsAd(txCtx, h.repo, userID, id); err != nil {
-			return err
+		ad, findErr := authorsAd(txCtx, h.repo, userID, id)
+		if findErr != nil {
+			return findErr
 		}
-		if err := item.UpdateSponsored(content, now); err != nil {
-			return err
+		if updErr := ad.UpdateSponsored(content, now); updErr != nil {
+			return updErr
 		}
-		return h.repo.Update(txCtx, item)
+		item = ad
+		return h.repo.Update(txCtx, ad)
 	})
 	if err != nil {
 		return nil, err
@@ -164,14 +165,15 @@ func NewEndSponsoredPostHandler(
 func (h *EndSponsoredPostHandler) Handle(ctx context.Context, userID, id string) (*CreatePostResult, error) {
 	var item *aggregate.FeedItem
 	err := h.tx.WithTransaction(ctx, func(txCtx context.Context) error {
-		var err error
-		if item, err = authorsAd(txCtx, h.repo, userID, id); err != nil {
-			return err
+		ad, findErr := authorsAd(txCtx, h.repo, userID, id)
+		if findErr != nil {
+			return findErr
 		}
-		if err := item.EndSponsored(h.now()); err != nil {
-			return err
+		if endErr := ad.EndSponsored(h.now()); endErr != nil {
+			return endErr
 		}
-		return h.repo.Update(txCtx, item)
+		item = ad
+		return h.repo.Update(txCtx, ad)
 	})
 	if err != nil {
 		return nil, err

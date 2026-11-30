@@ -26,8 +26,8 @@ func WithSponsoredPosts(repo repository.SponsoredPostRepository) GetActivityFeed
 // InjectSponsored places ads[offset:] among ordinary items: the first after
 // min(2, len(ordinary)) items, the next ones after every 8. It returns the feed
 // and how many ads of the list the scroll has now used.
-func InjectSponsored(ordinary, ads []*aggregate.FeedItem, offset int) ([]*aggregate.FeedItem, int) {
-	used := min(max(offset, 0), len(ads))
+func InjectSponsored(ordinary, ads []*aggregate.FeedItem, offset int) (feed []*aggregate.FeedItem, used int) {
+	used = min(max(offset, 0), len(ads))
 	out := make([]*aggregate.FeedItem, 0, len(ordinary)+len(ads))
 	next := min(firstAdSlot, len(ordinary))
 	for i := 0; i <= len(ordinary); i++ {
@@ -69,7 +69,7 @@ func joinAdCursor(used int, inner string) string {
 
 // withAds drops ads from the ordinary items (a followed partner's ad would come
 // twice) and injects the running ones this scroll has not shown yet.
-func (h *GetActivityFeedHandler) withAds(ctx context.Context, items []*aggregate.FeedItem, used int) ([]*aggregate.FeedItem, int) {
+func (h *GetActivityFeedHandler) withAds(ctx context.Context, items []*aggregate.FeedItem, used int) (feed []*aggregate.FeedItem, adsUsed int) {
 	ordinary := make([]*aggregate.FeedItem, 0, len(items))
 	for _, it := range items {
 		if it.ItemType() != vo.ItemTypeSponsored {

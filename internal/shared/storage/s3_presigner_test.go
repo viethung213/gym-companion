@@ -8,7 +8,7 @@ import (
 )
 
 func TestS3Presigner_SignsPutAndBuildsPublicURL(t *testing.T) {
-	p := NewS3Presigner(S3Config{
+	p := NewS3Presigner(&S3Config{
 		Bucket: "assets", Region: "us-east-1", AccessKey: "AK", SecretKey: "SK",
 		Endpoint: "https://proj.supabase.co/storage/v1/s3",
 	})

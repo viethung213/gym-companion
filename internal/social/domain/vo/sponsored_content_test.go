@@ -10,7 +10,7 @@ import (
 	"github.com/viethung213/gym-companion/internal/social/domain/vo"
 )
 
-var adNow = time.Date(2026, 11, 30, 9, 0, 0, 0, time.UTC)
+func adNow() time.Time { return time.Date(2026, 11, 30, 9, 0, 0, 0, time.UTC) }
 
 type adFields struct {
 	title, cover, ctaLabel, ctaURL, description, promo string
@@ -24,13 +24,13 @@ func validAd() adFields {
 	}
 }
 
-func (f adFields) build() (vo.SponsoredContent, error) {
-	return vo.NewSponsoredContent(f.title, f.cover, f.ctaLabel, f.ctaURL, f.description, f.promo, f.endsAt, adNow)
+func (f adFields) build() (*vo.SponsoredContent, error) {
+	return vo.NewSponsoredContent(f.title, f.cover, f.ctaLabel, f.ctaURL, f.description, f.promo, f.endsAt, adNow())
 }
 
 func TestNewSponsoredContent_Validates(t *testing.T) {
-	past := adNow.Add(-time.Second)
-	future := adNow.Add(48 * time.Hour)
+	past := adNow().Add(-time.Second)
+	future := adNow().Add(48 * time.Hour)
 	cases := map[string]func(*adFields){
 		"empty title":          func(f *adFields) { f.title = "  " },
 		"title too long":       func(f *adFields) { f.title = strings.Repeat("a", 81) },
@@ -73,17 +73,17 @@ func TestNewSponsoredContent_Validates(t *testing.T) {
 
 func TestSponsoredContent_Running(t *testing.T) {
 	open, _ := validAd().build()
-	if !open.Running(adNow.Add(365 * 24 * time.Hour)) {
+	if !open.Running(adNow().Add(365 * 24 * time.Hour)) {
 		t.Error("no end date: runs until ended")
 	}
-	end := adNow.Add(time.Hour)
+	end := adNow().Add(time.Hour)
 	f := validAd()
 	f.endsAt = &end
 	timed, _ := f.build()
-	if !timed.Running(adNow) || timed.Running(end) {
+	if !timed.Running(adNow()) || timed.Running(end) {
 		t.Error("runs before its end, not at or after it")
 	}
-	if ended := timed.EndedAt(adNow); ended.Running(adNow) {
+	if ended := timed.EndedAt(adNow()); ended.Running(adNow()) {
 		t.Error("an ended ad no longer runs")
 	}
 }

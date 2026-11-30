@@ -109,13 +109,14 @@ func ToPersistenceFeedItem(item *aggregate.FeedItem) *FeedItemModel {
 	urlsBytes, _ := json.Marshal(item.MediaURLs())
 
 	var dataBytes []byte
-	if item.ItemType() == vo.ItemTypeSponsored {
+	switch {
+	case item.ItemType() == vo.ItemTypeSponsored && item.Sponsored() != nil:
 		c := item.Sponsored()
 		dataBytes, _ = json.Marshal(sponsoredJSON{
 			Title: c.Title(), CoverImageURL: c.CoverImageURL(), CTALabel: c.CTALabel(), CTAURL: c.CTAURL(),
 			Description: c.Description(), PromoCode: c.PromoCode(), EndsAt: c.EndsAt(),
 		})
-	} else if item.ItemType() == vo.ItemTypeWorkoutActivity && !item.WorkoutData().IsZero() {
+	case item.ItemType() == vo.ItemTypeWorkoutActivity && !item.WorkoutData().IsZero():
 		wj := workoutDataJSON{
 			SessionID:       item.WorkoutData().SessionID(),
 			WorkoutTitle:    item.WorkoutData().WorkoutTitle(),
@@ -125,7 +126,7 @@ func ToPersistenceFeedItem(item *aggregate.FeedItem) *FeedItemModel {
 			TotalSets:       item.WorkoutData().TotalSets(),
 		}
 		dataBytes, _ = json.Marshal(wj)
-	} else {
+	default:
 		dataBytes = []byte("{}")
 	}
 

@@ -9,7 +9,7 @@ import (
 	"github.com/viethung213/gym-companion/internal/social/domain/vo"
 )
 
-func sponsoredContent(t *testing.T, title string, now time.Time) vo.SponsoredContent {
+func sponsoredContent(t *testing.T, title string, now time.Time) *vo.SponsoredContent {
 	t.Helper()
 	c, err := vo.NewSponsoredContent(title, "https://cdn.example.com/a.jpg", "Shop now",
 		"https://shop.example.com", "", "", nil, now)

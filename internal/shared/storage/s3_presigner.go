@@ -26,7 +26,7 @@ type S3Config struct {
 }
 
 // S3ConfigFromEnv reads AWS_S3_BUCKET, AWS_S3_ENDPOINT, AWS_REGION and the access keys.
-func S3ConfigFromEnv() S3Config {
+func S3ConfigFromEnv() *S3Config {
 	bucket := os.Getenv("AWS_S3_BUCKET")
 	if bucket == "" {
 		bucket = "gym-companion-assets"
@@ -36,7 +36,7 @@ func S3ConfigFromEnv() S3Config {
 	if region == "" || strings.Contains(endpoint, "supabase.co") {
 		region = "us-east-1"
 	}
-	return S3Config{
+	return &S3Config{
 		Bucket: bucket, Region: region, Endpoint: endpoint,
 		AccessKey: os.Getenv("AWS_ACCESS_KEY_ID"), SecretKey: os.Getenv("AWS_SECRET_ACCESS_KEY"),
 	}
@@ -49,7 +49,7 @@ type S3Presigner struct {
 	presign    *s3.PresignClient
 }
 
-func NewS3Presigner(cfg S3Config) *S3Presigner {
+func NewS3Presigner(cfg *S3Config) *S3Presigner {
 	opts := s3.Options{
 		Region:       cfg.Region,
 		Credentials:  credentials.NewStaticCredentialsProvider(cfg.AccessKey, cfg.SecretKey, ""),
@@ -63,7 +63,7 @@ func NewS3Presigner(cfg S3Config) *S3Presigner {
 
 // publicBase is where uploaded objects are readable: Supabase serves a public
 // bucket at <endpoint without /s3>/object/public/<bucket>.
-func publicBase(cfg S3Config) string {
+func publicBase(cfg *S3Config) string {
 	if cfg.Endpoint == "" {
 		return "https://cdn.fitai.com"
 	}
@@ -72,7 +72,7 @@ func publicBase(cfg S3Config) string {
 }
 
 // PresignImageUpload returns a URL to PUT the object at key, and its public URL.
-func (p *S3Presigner) PresignImageUpload(ctx context.Context, key, contentType string) (uploadURL, publicURL string, err error) {
+func (p *S3Presigner) PresignImageUpload(ctx context.Context, key, _ string) (uploadURL, publicURL string, err error) {
 	key = strings.TrimPrefix(key, "/")
 	req, err := p.presign.PresignPutObject(ctx, &s3.PutObjectInput{
 		Bucket: aws.String(p.bucket),

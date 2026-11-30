@@ -478,7 +478,7 @@ func TestSponsoredRepository_RunningListAndUpdate(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var ids []string
+	ids := make([]string, 0, len(running))
 	for _, it := range running {
 		ids = append(ids, it.ID())
 	}

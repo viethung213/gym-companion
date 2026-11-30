@@ -28,7 +28,7 @@ type FeedItemDTO struct {
 
 // SponsoredDTO is an ad's content and whether feeds still show it.
 type SponsoredDTO struct {
-	Content vo.SponsoredContent
+	Content *vo.SponsoredContent
 	Running bool
 }
 

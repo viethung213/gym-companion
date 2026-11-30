@@ -140,3 +140,10 @@ Thay vì chia tách bảng tin thành nhiều nguồn dữ liệu rời rạc, h
   - Thực thi ngầm (Background goroutine) bất đồng bộ lúc khởi động server, không làm chậm quá trình khởi động hoặc chặn kết nối người dùng.
   - Thực thi hoàn toàn thông qua tầng API chuẩn (`SocialAPI`) với danh tính được gắn vào Context, tuyệt đối không chèn trực tiếp bằng SQL thô vào DB.
   - Đảm bảo tính lũy đẳng (Idempotent): Tự động kiểm tra số lượng bài viết hiện có của các bot, nếu đã có $\ge 200$ bài thì tự động bỏ qua để tránh trùng lặp dữ liệu khi restart server.
+
+### 2.10. Bài Quảng Cáo Của Đối Tác (Partner Sponsored Posts)
+- **Ai**: chỉ tài khoản role `brand` (đối tác đã được admin duyệt) tạo bài quảng cáo; sửa và kết thúc chỉ tác giả. Đăng không giới hạn, miễn phí.
+- **Nội dung**: tiêu đề (1–80), ảnh bìa https (dán link hoặc upload qua link ký sẵn, JPEG/PNG/WebP), nút CTA (1–24 ký tự + link https), mô tả (≤ 500), mã giảm giá (≤ 32, `A-Z a-z 0-9 _ -`), ngày kết thúc (tuỳ chọn, phải ở tương lai). Luôn PUBLIC. Lưu là `feed_items` loại `SPONSORED`, nội dung trong cột `data`.
+- **Hiển thị**: chỉ chế độ "For you": vị trí thứ 3 (hoặc sau `min(2, số bài)`), sau đó cứ 8 bài thường một bài; bài còn chạy, của tác giả còn role `brand`, mới nhất trước, mỗi bài một lần trong một lượt cuộn (đếm trong cursor `ads:<n>|...`). Không đi qua bể trending/public. Bài đã kết thúc vẫn ở trang cá nhân đối tác.
+- **Thông báo**: khi đăng (không khi sửa) gửi một `NormalPriorityNotificationRequested` tới `all_users`, kênh `IN_APP` duy nhất: "{Brand} just posted a new offer", mở `/community/posts/{id}`.
+

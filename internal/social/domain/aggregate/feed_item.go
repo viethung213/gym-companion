@@ -15,7 +15,7 @@ type FeedItem struct {
 	caption       string
 	mediaURLs     []string
 	workoutData   vo.WorkoutMetrics
-	sponsored     vo.SponsoredContent
+	sponsored     *vo.SponsoredContent
 	visibility    vo.Visibility
 	reactionCount int32
 	commentCount  int32
@@ -112,21 +112,21 @@ func NewWorkoutActivityItem(
 }
 
 // NewSponsoredItem is a brand partner's ad: always public, captioned with its title.
-func NewSponsoredItem(id, userID string, content vo.SponsoredContent, now time.Time) (*FeedItem, error) {
+func NewSponsoredItem(id, userID string, content *vo.SponsoredContent, now time.Time) (*FeedItem, error) {
 	return RestoreSponsoredItem(id, userID, content, 0, 0, now.UTC(), now.UTC())
 }
 
 // RestoreSponsoredItem rebuilds a stored ad.
 func RestoreSponsoredItem(
 	id, userID string,
-	content vo.SponsoredContent,
+	content *vo.SponsoredContent,
 	reactionCount, commentCount int32,
 	createdAt, updatedAt time.Time,
 ) (*FeedItem, error) {
 	if strings.TrimSpace(userID) == "" {
 		return nil, derror.ErrUnauthorized
 	}
-	if content.Title() == "" {
+	if content == nil || content.Title() == "" {
 		return nil, derror.ErrEmptyContent
 	}
 	return &FeedItem{
@@ -143,12 +143,12 @@ func RestoreSponsoredItem(
 	}, nil
 }
 
-// Sponsored is the ad content; zero for other items.
-func (f *FeedItem) Sponsored() vo.SponsoredContent { return f.sponsored }
+// Sponsored is the ad content; nil for other items.
+func (f *FeedItem) Sponsored() *vo.SponsoredContent { return f.sponsored }
 
 // UpdateSponsored replaces an ad's content.
-func (f *FeedItem) UpdateSponsored(content vo.SponsoredContent, now time.Time) error {
-	if f.itemType != vo.ItemTypeSponsored {
+func (f *FeedItem) UpdateSponsored(content *vo.SponsoredContent, now time.Time) error {
+	if f.itemType != vo.ItemTypeSponsored || content == nil {
 		return derror.ErrPostNotFound
 	}
 	f.sponsored = content

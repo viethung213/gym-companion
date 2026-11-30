@@ -45,10 +45,10 @@ func (r *memSponsoredRepo) ListRunningSponsored(context.Context, time.Time, int)
 	return nil, nil
 }
 
-var sponsoredNow = time.Date(2026, 11, 30, 9, 0, 0, 0, time.UTC)
+func sponsoredNow() time.Time { return time.Date(2026, 11, 30, 9, 0, 0, 0, time.UTC) }
 
-func adInput(title string) SponsoredPostInput {
-	return SponsoredPostInput{
+func adInput(title string) *SponsoredPostInput {
+	return &SponsoredPostInput{
 		Title: title, CoverImageURL: "https://cdn.example.com/a.jpg", CTALabel: "Shop now",
 		CTAURL: "https://shop.example.com", PromoCode: "FITAI30",
 	}
@@ -65,11 +65,11 @@ type sponsoredFixture struct {
 func newSponsoredFixture() *sponsoredFixture {
 	f := &sponsoredFixture{repo: &memSponsoredRepo{items: map[string]*aggregate.FeedItem{}}, events: &mockEventRecorder{}}
 	users := &mockUserSnapshotRepo{users: map[string]*entity.UserSnapshot{
-		"brand-1": entity.NewUserSnapshot("brand-1", "Gym Brand", "https://img/b.png", "brand", sponsoredNow),
-		"brand-2": entity.NewUserSnapshot("brand-2", "Other Brand", "", "brand", sponsoredNow),
-		"user-1":  entity.NewUserSnapshot("user-1", "Athlete", "", "user", sponsoredNow),
+		"brand-1": entity.NewUserSnapshot("brand-1", "Gym Brand", "https://img/b.png", "brand", sponsoredNow()),
+		"brand-2": entity.NewUserSnapshot("brand-2", "Other Brand", "", "brand", sponsoredNow()),
+		"user-1":  entity.NewUserSnapshot("user-1", "Athlete", "", "user", sponsoredNow()),
 	}}
-	clock := func() time.Time { return sponsoredNow }
+	clock := sponsoredNow
 	f.create = NewCreateSponsoredPostHandler(f.repo, users, f.events, &mockTxManager{}, clock)
 	f.update = NewUpdateSponsoredPostHandler(f.repo, users, &mockTxManager{}, clock)
 	f.end = NewEndSponsoredPostHandler(f.repo, users, &mockTxManager{}, clock)
@@ -159,7 +159,7 @@ func TestEndSponsored_StopsRunning(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if ended.Item.Sponsored().Running(sponsoredNow.Add(time.Second)) {
+	if ended.Item.Sponsored().Running(sponsoredNow().Add(time.Second)) {
 		t.Error("an ended ad must stop running")
 	}
 }
