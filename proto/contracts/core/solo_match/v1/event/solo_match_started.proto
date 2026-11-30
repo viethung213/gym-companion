@@ -15,4 +15,5 @@ message SoloMatchStarted {
   string player2_id = 6;
   string bot_user_id = 7;
   google.protobuf.Timestamp started_at = 8;
+  string source = 9; // QUEUE hoặc INVITE
 }

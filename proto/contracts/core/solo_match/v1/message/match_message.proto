@@ -60,6 +60,8 @@ message SoloMatchView {
   google.protobuf.Timestamp timeout_at = 10;
   google.protobuf.Timestamp ended_at = 11;
   google.protobuf.Timestamp ready_deadline = 12;
+  string source = 13;           // QUEUE hoặc INVITE
+  int32 check_in_seconds = 14;  // Tổng thời gian vào phòng (60s ghép thường, 180s lời mời)
 }
 
 message GetActiveMatchRequest {

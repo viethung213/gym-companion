@@ -23,17 +23,19 @@ type ParticipantDTO struct {
 }
 
 type SoloMatchDTO struct {
-	MatchID       string           `json:"matchId"`
-	ExerciseID    string           `json:"exerciseId"`
-	ExerciseName  string           `json:"exerciseName"`
-	ChallengeType string           `json:"challengeType"`
-	Status        string           `json:"status"`
-	Participants  []ParticipantDTO `json:"participants"`
-	WinnerID      string           `json:"winnerId,omitempty"`
-	IsDraw        bool             `json:"isDraw"`
-	StartedAt     *time.Time       `json:"startedAt,omitempty"`
-	ReadyDeadline time.Time        `json:"readyDeadline"`
-	EndedAt       *time.Time       `json:"endedAt,omitempty"`
+	MatchID        string           `json:"matchId"`
+	ExerciseID     string           `json:"exerciseId"`
+	ExerciseName   string           `json:"exerciseName"`
+	ChallengeType  string           `json:"challengeType"`
+	Status         string           `json:"status"`
+	Participants   []ParticipantDTO `json:"participants"`
+	WinnerID       string           `json:"winnerId,omitempty"`
+	IsDraw         bool             `json:"isDraw"`
+	StartedAt      *time.Time       `json:"startedAt,omitempty"`
+	ReadyDeadline  time.Time        `json:"readyDeadline"`
+	Source         string           `json:"source"`
+	CheckInSeconds int32            `json:"checkInSeconds"`
+	EndedAt        *time.Time       `json:"endedAt,omitempty"`
 }
 
 func ToSoloMatchDTO(m *aggregate.SoloMatch, snapshots map[string]*entity.UserSnapshot, botFlags ...map[string]bool) SoloMatchDTO {
@@ -75,16 +77,18 @@ func ToSoloMatchDTO(m *aggregate.SoloMatch, snapshots map[string]*entity.UserSna
 	}
 
 	return SoloMatchDTO{
-		MatchID:       m.ID(),
-		ExerciseID:    m.ExerciseID(),
-		ExerciseName:  m.ExerciseName(),
-		ChallengeType: m.ChallengeType().String(),
-		Status:        m.Status().String(),
-		Participants:  participants,
-		WinnerID:      winner,
-		IsDraw:        m.IsDraw(),
-		StartedAt:     m.StartedAt(),
-		ReadyDeadline: m.ReadyDeadline(),
-		EndedAt:       m.EndedAt(),
+		MatchID:        m.ID(),
+		ExerciseID:     m.ExerciseID(),
+		ExerciseName:   m.ExerciseName(),
+		ChallengeType:  m.ChallengeType().String(),
+		Status:         m.Status().String(),
+		Participants:   participants,
+		WinnerID:       winner,
+		IsDraw:         m.IsDraw(),
+		StartedAt:      m.StartedAt(),
+		ReadyDeadline:  m.ReadyDeadline(),
+		Source:         m.Source().String(),
+		CheckInSeconds: int32(m.CheckInWindow() / time.Second),
+		EndedAt:        m.EndedAt(),
 	}
 }

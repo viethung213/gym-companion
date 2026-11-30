@@ -18,6 +18,7 @@ type SoloMatchStarted struct {
 	Player1ID     string
 	Player2ID     string
 	BotUserID     string // Rỗng nếu không có bot
+	Source        string // QUEUE hoặc INVITE
 	StartedAt     time.Time
 }
 

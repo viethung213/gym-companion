@@ -107,3 +107,20 @@ func TestPackCloudEvent_NilEvent(t *testing.T) {
 		t.Errorf("expected error for nil event, got nil")
 	}
 }
+
+func TestPackCloudEvent_SoloMatchStartedCarriesSource(t *testing.T) {
+	evt := &domainEvent.SoloMatchStarted{MatchID: "m", Player1ID: "u1", Player2ID: "u2", Source: "INVITE", StartedAt: time.Now()}
+	_, _, payload, _, err := infraEvent.PackCloudEvent(evt)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var envelope struct {
+		Data map[string]any `json:"data"`
+	}
+	if err := json.Unmarshal(payload, &envelope); err != nil {
+		t.Fatal(err)
+	}
+	if envelope.Data["source"] != "INVITE" {
+		t.Fatalf("data.source = %v", envelope.Data["source"])
+	}
+}

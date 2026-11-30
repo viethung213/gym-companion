@@ -42,16 +42,18 @@ func ToSoloMatchView(d *dto.SoloMatchDTO) *solomatchv1message.SoloMatchView {
 	}
 
 	return &solomatchv1message.SoloMatchView{
-		MatchId:       d.MatchID,
-		ExerciseId:    d.ExerciseID,
-		ExerciseName:  d.ExerciseName,
-		ChallengeType: d.ChallengeType,
-		Status:        d.Status,
-		Participants:  participants,
-		WinnerId:      d.WinnerID,
-		IsDraw:        d.IsDraw,
-		StartedAt:     startedAt,
-		EndedAt:       endedAt,
-		ReadyDeadline: readyDeadline,
+		MatchId:        d.MatchID,
+		ExerciseId:     d.ExerciseID,
+		ExerciseName:   d.ExerciseName,
+		ChallengeType:  d.ChallengeType,
+		Status:         d.Status,
+		Participants:   participants,
+		WinnerId:       d.WinnerID,
+		IsDraw:         d.IsDraw,
+		StartedAt:      startedAt,
+		EndedAt:        endedAt,
+		ReadyDeadline:  readyDeadline,
+		Source:         d.Source,
+		CheckInSeconds: d.CheckInSeconds,
 	}
 }
