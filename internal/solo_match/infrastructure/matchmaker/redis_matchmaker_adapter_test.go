@@ -652,7 +652,7 @@ func TestRedisMatchmakerAdapter_PreventDuplicateUserAndSelfMatch(t *testing.T) {
 
 type passthroughTx struct{}
 
-func (passthroughTx) WithTransaction(ctx context.Context, fn func(context.Context) error) error {
+func (passthroughTx) WithPlayers(ctx context.Context, _ []string, fn func(context.Context) error) error {
 	return fn(ctx)
 }
 
@@ -665,7 +665,7 @@ func newTestAdapter(
 	events port.EventRecorder,
 	pollInterval, botTimeout time.Duration,
 ) *matchmaker.RedisMatchmakerAdapter {
-	starter := service.NewStartMatchService(matchRepo, exercises, events, passthroughTx{},
-		matchmaker.NewRedisUserLock(rdb), time.Now)
-	return matchmaker.NewRedisMatchmakerAdapter(rdb, matchRepo, botRepo, starter, pollInterval, botTimeout)
+	tx := passthroughTx{}
+	starter := service.NewStartMatchService(matchRepo, exercises, events, tx, time.Now)
+	return matchmaker.NewRedisMatchmakerAdapter(rdb, matchRepo, botRepo, starter, tx, pollInterval, botTimeout)
 }

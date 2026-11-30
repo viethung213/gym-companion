@@ -25,8 +25,7 @@ type StartMatchService struct {
 	matches   MatchStore
 	exercises port.ExerciseProvider
 	events    port.EventRecorder
-	tx        port.TransactionManager
-	lock      port.UserLock
+	tx        port.PlayerTransaction
 	now       func() time.Time
 }
 
@@ -36,11 +35,10 @@ func NewStartMatchService(
 	matches MatchStore,
 	exercises port.ExerciseProvider,
 	events port.EventRecorder,
-	tx port.TransactionManager,
-	lock port.UserLock,
+	tx port.PlayerTransaction,
 	now func() time.Time,
 ) *StartMatchService {
-	return &StartMatchService{matches: matches, exercises: exercises, events: events, tx: tx, lock: lock, now: now}
+	return &StartMatchService{matches: matches, exercises: exercises, events: events, tx: tx, now: now}
 }
 
 // StartPvP creates a match between two people. Both are locked while it is created, and a
@@ -53,7 +51,17 @@ func (s *StartMatchService) StartPvP(
 	if player1ID == player2ID {
 		return nil, fmt.Errorf("start pvp: %w", derror.ErrInvalidParticipantCount)
 	}
-	return s.start(ctx, player1ID, player2ID, "", source, player1ID, player2ID)
+	return s.start(ctx, uuid.NewString(), player1ID, player2ID, "", source, []string{player1ID, player2ID})
+}
+
+func (s *StartMatchService) StartInvite(
+	ctx context.Context, matchID, inviterID, acceptorID string,
+) (*aggregate.SoloMatch, error) {
+	if inviterID == acceptorID {
+		return nil, derror.ErrInviteSelf
+	}
+	return s.start(ctx, matchID, inviterID, acceptorID, "", valueobject.MatchSourceInvite,
+		[]string{inviterID, acceptorID})
 }
 
 // StartWithBot creates a queue match between a person and a bot account.
@@ -61,37 +69,47 @@ func (s *StartMatchService) StartWithBot(ctx context.Context, userID, botUserID 
 	if userID == botUserID {
 		return nil, fmt.Errorf("start bot match: %w", derror.ErrInvalidParticipantCount)
 	}
-	return s.start(ctx, userID, botUserID, botUserID, valueobject.MatchSourceQueue, userID)
+	return s.start(ctx, uuid.NewString(), userID, botUserID, botUserID,
+		valueobject.MatchSourceQueue, []string{userID})
 }
 
 func (s *StartMatchService) start(
 	ctx context.Context,
-	player1ID, player2ID, botUserID string,
+	matchID, player1ID, player2ID, botUserID string,
 	source valueobject.MatchSource,
-	humans ...string,
+	humans []string,
 ) (*aggregate.SoloMatch, error) {
-	release, err := s.lock.Acquire(ctx, humans...)
+	var match *aggregate.SoloMatch
+	err := s.tx.WithPlayers(ctx, humans, func(txCtx context.Context) error {
+		for _, id := range humans {
+			active, err := s.matches.FindActiveByUserID(txCtx, id)
+			if err != nil {
+				return fmt.Errorf("check active match: %w", err)
+			}
+			if active != nil {
+				return derror.ErrActiveMatchAlreadyExists
+			}
+		}
+		var err error
+		match, err = s.create(txCtx, matchID, player1ID, player2ID, botUserID, source)
+		return err
+	})
 	if err != nil {
 		return nil, err
 	}
-	defer release()
+	return match, nil
+}
 
-	for _, id := range humans {
-		active, findErr := s.matches.FindActiveByUserID(ctx, id)
-		if findErr != nil {
-			return nil, fmt.Errorf("check active match: %w", findErr)
-		}
-		if active != nil {
-			return nil, derror.ErrActiveMatchAlreadyExists
-		}
-	}
-
+func (s *StartMatchService) create(
+	ctx context.Context,
+	matchID, player1ID, player2ID, botUserID string,
+	source valueobject.MatchSource,
+) (*aggregate.SoloMatch, error) {
 	challenge, err := s.exercises.GetRandomChallenge(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("get exercise challenge: %w", err)
 	}
 
-	matchID := uuid.NewString()
 	now := s.now().UTC()
 	p1, err := entity.NewMatchParticipant(uuid.NewString(), matchID, player1ID)
 	if err != nil {
@@ -118,17 +136,11 @@ func (s *StartMatchService) start(
 		Source:        source.String(),
 		StartedAt:     now,
 	}
-	err = s.tx.WithTransaction(ctx, func(txCtx context.Context) error {
-		if saveErr := s.matches.Save(txCtx, match); saveErr != nil {
-			return fmt.Errorf("save match: %w", saveErr)
-		}
-		if recErr := s.events.RecordEvents(txCtx, []any{started}); recErr != nil {
-			return fmt.Errorf("record match started: %w", recErr)
-		}
-		return nil
-	})
-	if err != nil {
-		return nil, err
+	if err := s.matches.Save(ctx, match); err != nil {
+		return nil, fmt.Errorf("save match: %w", err)
+	}
+	if err := s.events.RecordEvents(ctx, []any{started}); err != nil {
+		return nil, fmt.Errorf("record match started: %w", err)
 	}
 	return match, nil
 }

@@ -27,8 +27,10 @@ type RedisMatchmakerAdapter struct {
 	matchRepo    repository.SoloMatchRepository
 	botRepo      repository.BotRepository
 	starter      port.MatchStarter
+	players      port.PlayerTransaction
 	pollInterval time.Duration
 	botTimeout   time.Duration
+	removeScript *redis.Script
 	triggerCh    chan struct{}
 	closeCh      chan struct{}
 	wg           sync.WaitGroup
@@ -41,6 +43,7 @@ func NewRedisMatchmakerAdapter(
 	matchRepo repository.SoloMatchRepository,
 	botRepo repository.BotRepository,
 	starter port.MatchStarter,
+	players port.PlayerTransaction,
 	pollInterval time.Duration,
 	botTimeout time.Duration,
 ) *RedisMatchmakerAdapter {
@@ -56,8 +59,10 @@ func NewRedisMatchmakerAdapter(
 		matchRepo:    matchRepo,
 		botRepo:      botRepo,
 		starter:      starter,
+		players:      players,
 		pollInterval: pollInterval,
 		botTimeout:   botTimeout,
+		removeScript: redis.NewScript(removeQueueTickets),
 		triggerCh:    make(chan struct{}, 10),
 		closeCh:      make(chan struct{}),
 	}
@@ -119,7 +124,9 @@ func (a *RedisMatchmakerAdapter) Enqueue(ctx context.Context, ticket *aggregate.
 
 func (a *RedisMatchmakerAdapter) Cancel(ctx context.Context, ticketID, userID string) error {
 	member := ticketID + ":" + userID
-	err := a.redisClient.ZRem(ctx, RedisQueueKey, member).Err()
+	err := a.players.WithPlayers(ctx, []string{userID}, func(txCtx context.Context) error {
+		return a.redisClient.ZRem(txCtx, RedisQueueKey, member).Err()
+	})
 	if err != nil {
 		return fmt.Errorf("cancel redis ticket: %w", err)
 	}
@@ -241,7 +248,6 @@ func (a *RedisMatchmakerAdapter) matchPairs() {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 
-	// Lua script nguyên tử: Lấy 2 phần tử đầu tiên có user_id khác nhau và xóa khỏi ZSET
 	luaScript := `
 		local members = redis.call('ZRANGE', KEYS[1], 0, -1)
 		if #members < 2 then
@@ -255,7 +261,6 @@ func (a *RedisMatchmakerAdapter) matchPairs() {
 			local second = members[i]
 			local second_user = string.match(second, ":([^:]+)$")
 			if first_user ~= second_user then
-				redis.call('ZREM', KEYS[1], first, second)
 				return {first, second}
 			end
 		end
@@ -293,10 +298,16 @@ func (a *RedisMatchmakerAdapter) matchPairs() {
 		return
 	}
 
-	match, err := a.starter.StartPvP(ctx, u1ID, u2ID, valueobject.MatchSourceQueue)
+	match, err := a.startQueuedMatch(ctx, []string{u1ID, u2ID}, []string{m1Str, m2Str},
+		func(txCtx context.Context) (*aggregate.SoloMatch, error) {
+			return a.starter.StartPvP(txCtx, u1ID, u2ID, valueobject.MatchSourceQueue)
+		})
 	if err != nil {
 		slog.ErrorContext(ctx, "Failed to start PvP match", slog.String("u1", u1ID), slog.String("u2", u2ID), slog.Any("error", err))
 		a.notifyTicketsError(ctx, []string{t1ID, t2ID}, "failed to start match")
+		return
+	}
+	if match == nil {
 		return
 	}
 	matchID := match.ID()
@@ -320,11 +331,9 @@ func (a *RedisMatchmakerAdapter) fallbackBots() {
 
 	threshold := float64(time.Now().UTC().Add(-a.botTimeout).Unix())
 
-	// Lua script: Lấy 1 vé có score <= threshold và xóa khỏi ZSET
 	luaScript := `
 		local members = redis.call('ZRANGEBYSCORE', KEYS[1], '-inf', ARGV[1], 'LIMIT', 0, 1)
 		if #members >= 1 then
-			redis.call('ZREM', KEYS[1], members[1])
 			return members[1]
 		end
 		return ""
@@ -351,30 +360,23 @@ func (a *RedisMatchmakerAdapter) fallbackBots() {
 
 	ticketID, userID := parts[0], parts[1]
 
-	var botUserID string
-	if a.botRepo != nil {
-		id, bErr := a.botRepo.GetRandomBotUserID(ctx)
-		if bErr == nil {
-			botUserID = id
-		} else {
-			slog.ErrorContext(ctx, "Failed to get random bot user id", slog.Any("error", bErr))
-		}
-	}
-	if botUserID == "" {
-		slog.WarnContext(ctx, "No bot available to match with ticket", slog.String("ticket_id", ticketID), slog.String("user_id", userID))
-		a.notifyTicketsError(ctx, []string{ticketID}, "no bot available for match")
-		return
-	}
-	if userID == botUserID {
-		slog.WarnContext(ctx, "User has identical id as bot", slog.String("user_id", userID), slog.String("bot_id", botUserID))
-		a.notifyTicketsError(ctx, []string{ticketID}, "user and bot have identical id")
-		return
-	}
-
-	match, err := a.starter.StartWithBot(ctx, userID, botUserID)
+	match, err := a.startQueuedMatch(ctx, []string{userID}, []string{memberStr},
+		func(txCtx context.Context) (*aggregate.SoloMatch, error) {
+			botUserID, lookupErr := a.botRepo.GetRandomBotUserID(txCtx)
+			if lookupErr != nil {
+				return nil, fmt.Errorf("select solo bot: %w", lookupErr)
+			}
+			if botUserID == "" {
+				return nil, derror.ErrNoBotAvailable
+			}
+			return a.starter.StartWithBot(txCtx, userID, botUserID)
+		})
 	if err != nil {
 		slog.ErrorContext(ctx, "Failed to start bot match", slog.String("user_id", userID), slog.Any("error", err))
 		a.notifyTicketsError(ctx, []string{ticketID}, "failed to start bot match")
+		return
+	}
+	if match == nil {
 		return
 	}
 	matchID := match.ID()
@@ -382,4 +384,41 @@ func (a *RedisMatchmakerAdapter) fallbackBots() {
 	if err := a.redisClient.Publish(ctx, RedisEventPrefix+ticketID, matchID).Err(); err != nil {
 		slog.ErrorContext(ctx, "Failed to publish bot match to ticket", slog.String("match_id", matchID), slog.String("ticket_id", ticketID), slog.Any("error", err))
 	}
+}
+
+const removeQueueTickets = `
+for _, member in ipairs(ARGV) do
+  if not redis.call('ZSCORE', KEYS[1], member) then return 0 end
+end
+return redis.call('ZREM', KEYS[1], unpack(ARGV))
+`
+
+func (a *RedisMatchmakerAdapter) startQueuedMatch(
+	ctx context.Context,
+	userIDs, members []string,
+	start func(context.Context) (*aggregate.SoloMatch, error),
+) (*aggregate.SoloMatch, error) {
+	var match *aggregate.SoloMatch
+	var removed bool
+	err := a.players.WithPlayers(ctx, userIDs, func(txCtx context.Context) error {
+		args := make([]any, 0, len(members))
+		for _, member := range members {
+			args = append(args, member)
+		}
+		n, err := a.removeScript.Run(txCtx, a.redisClient, []string{RedisQueueKey}, args...).Int()
+		if err != nil {
+			return fmt.Errorf("claim queue tickets: %w", err)
+		}
+		if n == 0 {
+			return nil
+		}
+		removed = true
+		match, err = start(txCtx)
+		return err
+	})
+	if err != nil && !removed {
+		slog.WarnContext(ctx, "Queue claim did not complete", slog.Any("error", err))
+		return nil, nil
+	}
+	return match, err
 }

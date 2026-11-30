@@ -37,6 +37,7 @@ var (
 	ErrInviterBusy          = errors.New("the inviter is in another match")
 	ErrInviteRateLimited    = errors.New("too many invites, try again later")
 	ErrInviteOpen           = errors.New("you have an open invite")
+	ErrInviteCodeCollision  = errors.New("invite code already exists")
 	ErrInvalidInvitee       = errors.New("invalid invitee")
 	ErrInvalidInviteCode    = errors.New("invalid invite code")
 	ErrInvalidMatchResult   = errors.New("invalid match result")

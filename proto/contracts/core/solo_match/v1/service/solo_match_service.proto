@@ -6,6 +6,7 @@ option go_package = "github.com/viethung213/gym-companion/internal/gen/go/contra
 
 import "google/api/annotations.proto";
 import "protoc-gen-openapiv2/options/annotations.proto";
+import "contracts/core/solo_match/v1/message/invite_message.proto";
 import "contracts/core/solo_match/v1/message/match_message.proto";
 
 option (grpc.gateway.protoc_gen_openapiv2.options.openapiv2_swagger) = {
@@ -38,6 +39,47 @@ service SoloMatchService {
     name: "Solo Match / User"
     description: "API quản lý hàng đợi ghép trận và kết quả Solo Match"
   };
+
+  rpc CreateInvite(contracts.core.solo_match.v1.message.CreateInviteRequest)
+      returns (contracts.core.solo_match.v1.message.CreateInviteResponse) {
+    option (google.api.http) = {
+      post: "/api/v1/solo-matches/invites"
+      body: "*"
+    };
+  }
+
+  rpc WatchInvite(contracts.core.solo_match.v1.message.WatchInviteRequest)
+      returns (stream contracts.core.solo_match.v1.message.WatchInviteResponse) {
+    option (google.api.http) = {
+      get: "/api/v1/solo-matches/invites/{code}/watch"
+    };
+  }
+
+  rpc GetInvite(contracts.core.solo_match.v1.message.GetInviteRequest)
+      returns (contracts.core.solo_match.v1.message.GetInviteResponse) {
+    option (google.api.http) = {
+      get: "/api/v1/solo-matches/invites/{code}"
+    };
+    option (grpc.gateway.protoc_gen_openapiv2.options.openapiv2_operation) = {
+      security: {}
+    };
+  }
+
+  rpc AcceptInvite(contracts.core.solo_match.v1.message.AcceptInviteRequest)
+      returns (contracts.core.solo_match.v1.message.AcceptInviteResponse) {
+    option (google.api.http) = {
+      post: "/api/v1/solo-matches/invites/{code}/accept"
+      body: "*"
+    };
+  }
+
+  rpc CancelInvite(contracts.core.solo_match.v1.message.CancelInviteRequest)
+      returns (contracts.core.solo_match.v1.message.CancelInviteResponse) {
+    option (google.api.http) = {
+      post: "/api/v1/solo-matches/invites/{code}/cancel"
+      body: "*"
+    };
+  }
 
   // Client kết nối stream để vào hàng đợi và nhận thông báo khi ghép trận thành công (hoặc với Bot)
   rpc JoinQueue(contracts.core.solo_match.v1.message.JoinQueueRequest) 
