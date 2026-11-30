@@ -14,4 +14,6 @@ var (
 	ErrInvalidUserID       = errors.New("invalid user id format: must be a valid UUID")
 	ErrInvalidTargetType   = errors.New("invalid target type: must be POST or ACTIVITY")
 	ErrInvalidReactionType = errors.New("invalid reaction type")
+	// ErrInvalidSponsoredContent wraps the field a partner got wrong.
+	ErrInvalidSponsoredContent = errors.New("invalid sponsored post")
 )

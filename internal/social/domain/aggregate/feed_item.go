@@ -15,6 +15,7 @@ type FeedItem struct {
 	caption       string
 	mediaURLs     []string
 	workoutData   vo.WorkoutMetrics
+	sponsored     vo.SponsoredContent
 	visibility    vo.Visibility
 	reactionCount int32
 	commentCount  int32
@@ -108,6 +109,64 @@ func NewWorkoutActivityItem(
 		createdAt:     createdAt,
 		updatedAt:     updatedAt,
 	}, nil
+}
+
+// NewSponsoredItem is a brand partner's ad: always public, captioned with its title.
+func NewSponsoredItem(id, userID string, content vo.SponsoredContent, now time.Time) (*FeedItem, error) {
+	return RestoreSponsoredItem(id, userID, content, 0, 0, now.UTC(), now.UTC())
+}
+
+// RestoreSponsoredItem rebuilds a stored ad.
+func RestoreSponsoredItem(
+	id, userID string,
+	content vo.SponsoredContent,
+	reactionCount, commentCount int32,
+	createdAt, updatedAt time.Time,
+) (*FeedItem, error) {
+	if strings.TrimSpace(userID) == "" {
+		return nil, derror.ErrUnauthorized
+	}
+	if content.Title() == "" {
+		return nil, derror.ErrEmptyContent
+	}
+	return &FeedItem{
+		id:            id,
+		userID:        userID,
+		itemType:      vo.ItemTypeSponsored,
+		caption:       content.Title(),
+		sponsored:     content,
+		visibility:    vo.VisibilityPublic,
+		reactionCount: reactionCount,
+		commentCount:  commentCount,
+		createdAt:     createdAt,
+		updatedAt:     updatedAt,
+	}, nil
+}
+
+// Sponsored is the ad content; zero for other items.
+func (f *FeedItem) Sponsored() vo.SponsoredContent { return f.sponsored }
+
+// UpdateSponsored replaces an ad's content.
+func (f *FeedItem) UpdateSponsored(content vo.SponsoredContent, now time.Time) error {
+	if f.itemType != vo.ItemTypeSponsored {
+		return derror.ErrPostNotFound
+	}
+	f.sponsored = content
+	f.caption = content.Title()
+	f.updatedAt = now.UTC()
+	return nil
+}
+
+// EndSponsored stops an ad from showing in feeds from now on; it stays on the partner's profile.
+func (f *FeedItem) EndSponsored(now time.Time) error {
+	if f.itemType != vo.ItemTypeSponsored {
+		return derror.ErrPostNotFound
+	}
+	if f.sponsored.Running(now) {
+		f.sponsored = f.sponsored.EndedAt(now)
+	}
+	f.updatedAt = now.UTC()
+	return nil
 }
 
 func (f *FeedItem) ID() string            { return f.id }
