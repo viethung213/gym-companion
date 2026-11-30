@@ -12,7 +12,7 @@
 | | |
 |---|---|
 | **Actor** | System (AI Coach) |
-| **Precondition** | Một `roadmap_generations` ở trạng thái `QUEUED` (do `StartRoadmapGeneration`, `ProfileCompleted`, hoặc block kết thúc). Hồ sơ không còn `missing_for_plan`. |
+| **Precondition** | Một `roadmap_generations` ở trạng thái `QUEUED` (do `StartRoadmapGeneration`, `ProfileCompleted`, hoặc block kết thúc). Hồ sơ không còn `missing_fields`. |
 
 **Main Flow**
 0. Dispatcher lấy generation `QUEUED` (`FOR UPDATE SKIP LOCKED`, tối đa `COACHING_GENERATION_CONCURRENCY` mỗi instance), chuyển `RUNNING` và đọc lại hồ sơ. Lời gọi trả về ngay cho FE; trạng thái đọc qua `GetRoadmapGeneration`, kết quả báo qua push.
@@ -30,7 +30,7 @@
 - A2: `preferred_muscle_groups` rỗng → System tự động áp dụng `MuscleSplit` cân bằng chuẩn (Push/Pull/Legs hoặc Upper/Lower split).
 
 **Error / Edge Cases**
-- E1: Hồ sơ không còn đủ (`missing_for_plan`) → generation `FAILED` (`profile_incomplete`), phát `RoadmapGenerationFailed`.
+- E1: Hồ sơ không còn đủ (`missing_fields`) → generation `FAILED` (`profile_incomplete`), phát `RoadmapGenerationFailed`.
 - E3: Model báo quá tải / 429 → generation quay lại `QUEUED`, chờ 30 s × 2^(n-1) ± 20 %, tối đa 5 lần rồi `FAILED`.
 - E4: User huỷ (`CancelRoadmapGeneration`) → `CANCELLED`; kết quả về sau bị bỏ, không phát event.
 - E5: `RUNNING` quá 6 phút (process chết) → `FAILED` (`timed_out`), phát `RoadmapGenerationFailed`.

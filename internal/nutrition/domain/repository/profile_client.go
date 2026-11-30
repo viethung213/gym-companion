@@ -10,8 +10,9 @@ type UserBiologicalMetrics struct {
 	Gender       string   // "MALE", "FEMALE"
 	Goals        []string // training goals, primary first (e.g. "FAT_LOSS")
 	WorkoutSlots int      // weekly training slots the athlete chose
-	// MissingForMenu lists the profile fields still needed before a menu can be built.
-	MissingForMenu []string
+	// MissingFields lists what the profile still lacks to be complete; a menu
+	// is built only for a complete profile.
+	MissingFields []string
 }
 
 // ProfileClient là port để lấy dữ liệu sinh trắc học của người dùng từ Profile module.

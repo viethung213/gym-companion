@@ -55,9 +55,9 @@ func (h *StartRoadmapGenerationHandler) Handle(ctx context.Context, cmd StartRoa
 	if err != nil {
 		return generation.Generation{}, fmt.Errorf("read profile: %w", err)
 	}
-	if len(profile.MissingForPlan) > 0 {
+	if len(profile.MissingFields) > 0 {
 		return generation.Generation{}, fmt.Errorf("%w: missing %s",
-			generation.ErrProfileIncomplete, strings.Join(profile.MissingForPlan, ","))
+			generation.ErrProfileIncomplete, strings.Join(profile.MissingFields, ","))
 	}
 	active, err := h.repo.FindActiveByUser(ctx, cmd.UserID)
 	if err != nil && !errors.Is(err, roadmap.ErrRoadmapNotFound) {
@@ -148,7 +148,7 @@ func (h *RunRoadmapGenerationHandler) Handle(ctx context.Context, job generation
 		h.retryOrFail(store, &job, fmt.Errorf("read profile: %w", err), true)
 		return
 	}
-	if err != nil || len(profile.MissingForPlan) > 0 {
+	if err != nil || len(profile.MissingFields) > 0 {
 		// The profile changed while the generation waited in the queue.
 		h.fail(store, &job, generation.ReasonProfileIncomplete)
 		return

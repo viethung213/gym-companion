@@ -12,7 +12,7 @@
 | | |
 |---|---|
 | **Actor** | System (AI Nutrition) |
-| **Precondition** | Hồ sơ không còn `missing_for_menu`. Chưa có `NutritionPlan` cho ngày hôm nay. Kích hoạt bởi `ProfileUpdated` / `ProfileCompleted`, cron hằng ngày, hoặc `GenerateTodayMenu`. |
+| **Precondition** | Hồ sơ không còn `missing_fields`. Chưa có `NutritionPlan` cho ngày hôm nay. Kích hoạt bởi `ProfileUpdated` / `ProfileCompleted`, cron hằng ngày, hoặc `GenerateTodayMenu`. |
 
 **Main Flow**
 1. System đọc `BiologicalMetrics` thật từ Profile: cân nặng, chiều cao, tuổi (từ ngày sinh), giới tính, mục tiêu; mức vận động suy từ số buổi tập/tuần (0 → SEDENTARY, 1–2 → LIGHTLY_ACTIVE, 3–4 → MODERATELY_ACTIVE, ≥ 5 → VERY_ACTIVE). Không dùng giá trị mặc định.

@@ -232,7 +232,7 @@ func TestGRPCHandler_Integration(t *testing.T) {
 	// 2b. GenerateTodayMenu refuses an incomplete profile, then builds from a complete one.
 	profiles := &switchProfiles{}
 	handler.WithTodayPlan(command.NewEnsureTodayPlanHandler(profiles, nil, genPlanHdlr))
-	profiles.metrics = &repository.UserBiologicalMetrics{MissingForMenu: []string{"height"}}
+	profiles.metrics = &repository.UserBiologicalMetrics{MissingFields: []string{"height"}}
 	if _, err = handler.GenerateTodayMenu(userCtx, &nutritionv1msg.GenerateTodayMenuRequest{}); status.Code(err) != codes.FailedPrecondition {
 		t.Fatalf("GenerateTodayMenu on an incomplete profile: got %v, want FailedPrecondition", status.Code(err))
 	}

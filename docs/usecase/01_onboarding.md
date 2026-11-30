@@ -44,8 +44,8 @@
 **Main Flow**
 1. User đi qua các bước: mục tiêu; cân nặng và trình độ; chiều cao, ngày sinh, giới tính, mục tiêu cân nặng; lịch rảnh `available_slots`; dụng cụ `available_equipment` và nhóm cơ ưu tiên; chấn thương; phong cách coach. Bước nào cũng bỏ qua được.
 2. Mỗi bước được lưu ngay khi user bấm Tiếp hoặc Bỏ qua (`SaveHealthProfile`). Trường không gửi giữ nguyên giá trị đã lưu; hệ thống không tự điền giá trị nào.
-3. System tính hai danh sách còn thiếu: `missing_for_plan` (mục tiêu, trình độ, lịch rảnh, dụng cụ, cân nặng) và `missing_for_menu` (mục tiêu, cân nặng, chiều cao, ngày sinh, giới tính). `ProfileCompletionRate` chỉ còn dùng cho thanh tiến độ.
-4. Bước cuối hoặc "Hoàn thành sau" gửi `finish_onboarding`: System ghi `onboarding_finished_at` (một lần). Nếu `missing_for_plan` rỗng, System phát `ProfileCompleted`.
+3. System tính danh sách còn thiếu `missing_fields`: mục tiêu, trình độ, lịch rảnh, dụng cụ, cân nặng, chiều cao, ngày sinh, giới tính. Đủ cả 8 thì hồ sơ hoàn thành; lộ trình và thực đơn cùng dùng điều kiện này. `ProfileCompletionRate` chỉ còn dùng cho thanh tiến độ.
+4. Bước cuối hoặc "Hoàn thành sau" gửi `finish_onboarding`: System ghi `onboarding_finished_at` (một lần). Nếu `missing_fields` rỗng, System phát `ProfileCompleted`.
 
 **Alternative Flow**
 - A1: User bỏ qua một bước — dữ liệu của bước đó để trống, Home nhắc "Hoàn thiện hồ sơ" và mở lại onboarding ở các bước còn thiếu. Khi hồ sơ sau đó đủ cho lịch tập, System phát `ProfileCompleted`.
@@ -53,7 +53,7 @@
 
 **Error / Edge Cases**
 - E1: Giá trị cân nặng / chiều cao không hợp lệ (< 0, > 500 kg, > 300 cm) hoặc ngày sinh sai định dạng → từ chối lưu (`INVALID_ARGUMENT`). Giá trị 0 nghĩa là "chưa nhập".
-- E2: `missing_for_plan` còn mục → không sinh lộ trình; `missing_for_menu` còn mục → không sinh thực đơn.
+- E2: `missing_fields` còn mục → không sinh lộ trình và không sinh thực đơn.
 
 **Postcondition**: Các trường user đã nhập được lưu (chiều cao trên `profile.users`, cân nặng trong `body_metrics`). `ProfileCompleted` được phát khi onboarding đã kết thúc và hồ sơ vừa đủ cho lịch tập.  
 > *`SaveHealthProfileHandler` gọi `UserProfileRepository.Save()` và ghi event vào outbox cùng transaction.*

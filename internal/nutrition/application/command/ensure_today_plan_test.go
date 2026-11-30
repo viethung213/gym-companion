@@ -46,7 +46,7 @@ func readyMetrics() *repository.UserBiologicalMetrics {
 
 func TestEnsureTodayPlan_NotReadySkips(t *testing.T) {
 	for name, profiles := range map[string]stubProfiles{
-		"missing fields": {metrics: &repository.UserBiologicalMetrics{WeightKg: 60, MissingForMenu: []string{"height"}}},
+		"missing fields": {metrics: &repository.UserBiologicalMetrics{WeightKg: 60, MissingFields: []string{"height"}}},
 		"no profile":     {},
 	} {
 		gen := &captureGenerator{}

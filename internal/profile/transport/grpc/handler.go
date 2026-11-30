@@ -140,8 +140,7 @@ func (h *GRPCHandler) SaveHealthProfile(
 		CompletionRate:   float32(res.CompletionRate),
 		AiCoachActivated: res.AICoachActivated,
 		Message:          "Health profile saved successfully",
-		MissingForPlan:   res.MissingForPlan,
-		MissingForMenu:   res.MissingForMenu,
+		MissingFields:    res.MissingFields,
 	}, nil
 }
 
@@ -198,8 +197,7 @@ func (h *GRPCHandler) GetProfile(ctx context.Context, req *profilev1message.GetP
 		FullName:              profile.FullName(),
 		AvatarUrl:             profile.AvatarURL(),
 		Timezone:              profile.Timezone().String(),
-		MissingForPlan:        profile.MissingForPlan(),
-		MissingForMenu:        profile.MissingForMenu(),
+		MissingFields:         profile.MissingFields(),
 		OnboardingFinishedAt:  formatOptionalTime(profile.OnboardingFinishedAt()),
 	}, nil
 }

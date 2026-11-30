@@ -13,8 +13,8 @@ import (
 	"github.com/viethung213/gym-companion/internal/nutrition/domain/vo"
 )
 
-// ErrProfileNotReadyForMenu means the profile lacks a measurement or choice
-// calories depend on; no menu is built from assumed values.
+// ErrProfileNotReadyForMenu means the profile is not complete yet: no menu is
+// built from guessed values.
 var ErrProfileNotReadyForMenu = errors.New("profile not ready for a menu")
 
 type allergyReader interface {
@@ -49,7 +49,7 @@ func (h *EnsureTodayPlanHandler) Handle(ctx context.Context, userID string) (*ag
 	if err != nil {
 		return nil, fmt.Errorf("read profile: %w", err)
 	}
-	if profile == nil || len(profile.MissingForMenu) > 0 {
+	if profile == nil || len(profile.MissingFields) > 0 {
 		return nil, ErrProfileNotReadyForMenu
 	}
 

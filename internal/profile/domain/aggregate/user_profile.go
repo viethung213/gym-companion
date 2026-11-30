@@ -264,7 +264,7 @@ func (p *UserProfile) SetTimezone(tz vo.Timezone) {
 	}
 }
 
-// Field codes reported by MissingForPlan and MissingForMenu.
+// Field codes reported by MissingFields.
 const (
 	FieldGoal            = "goal"
 	FieldExperienceLevel = "experience_level"
@@ -276,10 +276,13 @@ const (
 	FieldGender          = "gender"
 )
 
-// MissingForPlan lists what coaching still needs before it can plan a roadmap.
-// Coaching uses only bodyweight among the measurements (it caps untested loads).
-func (p *UserProfile) MissingForPlan() []string {
+// MissingFields lists what a complete profile still lacks. A complete profile
+// starts both the roadmap and the daily menu: coaching plans from the training
+// fields and bodyweight, nutrition computes calories from the body data, the
+// goal and the weekly sessions.
+func (p *UserProfile) MissingFields() []string {
 	var missing []string
+	bio := p.biologicalMetrics
 	if len(p.goals) == 0 {
 		missing = append(missing, FieldGoal)
 	}
@@ -291,19 +294,6 @@ func (p *UserProfile) MissingForPlan() []string {
 	}
 	if len(p.availableEquipment) == 0 {
 		missing = append(missing, FieldEquipment)
-	}
-	if p.biologicalMetrics.WeightKg() <= 0 {
-		missing = append(missing, FieldWeight)
-	}
-	return missing
-}
-
-// MissingForMenu lists what nutrition still needs before it can compute calories.
-func (p *UserProfile) MissingForMenu() []string {
-	var missing []string
-	bio := p.biologicalMetrics
-	if len(p.goals) == 0 {
-		missing = append(missing, FieldGoal)
 	}
 	if bio.WeightKg() <= 0 {
 		missing = append(missing, FieldWeight)
@@ -327,14 +317,14 @@ func (p *UserProfile) OnboardingFinishedAt() time.Time { return p.onboardingFini
 func (p *UserProfile) RestoreOnboardingFinishedAt(t time.Time) { p.onboardingFinishedAt = t }
 
 // FinishOnboarding records that the athlete left onboarding, once. A profile
-// ready for a roadmap at that moment gets ProfileCompleted, which starts one.
+// complete at that moment gets ProfileCompleted, which starts the plan and the menu.
 func (p *UserProfile) FinishOnboarding(now time.Time) {
 	if !p.onboardingFinishedAt.IsZero() {
 		return
 	}
 	p.onboardingFinishedAt = now
 	p.updatedAt = now
-	if len(p.MissingForPlan()) == 0 {
+	if len(p.MissingFields()) == 0 {
 		p.recordCompleted()
 	}
 }
@@ -571,7 +561,7 @@ func (p *UserProfile) recordUpdate(prev *profileState) {
 	p.RecordEvent(event.NewProfileUpdatedEvent(p.userID, p.biologicalMetrics, p.goals, result.CompletionRate,
 		p.updatedAt, changedFields(prev, p.state())))
 
-	if !p.onboardingFinishedAt.IsZero() && !prev.readyForPlan && len(p.MissingForPlan()) == 0 {
+	if !p.onboardingFinishedAt.IsZero() && !prev.complete && len(p.MissingFields()) == 0 {
 		p.recordCompleted()
 	}
 }

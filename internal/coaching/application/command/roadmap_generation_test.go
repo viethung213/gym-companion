@@ -177,7 +177,7 @@ func (r *readinessProfiles) GetProfile(_ context.Context, userID string) (port.P
 	if r.err != nil {
 		return port.Profile{}, r.err
 	}
-	return port.Profile{UserID: userID, MissingForPlan: r.missing}, nil
+	return port.Profile{UserID: userID, MissingFields: r.missing}, nil
 }
 
 // scriptedAgent returns err, or a fresh roadmap after calling during (to act mid-flight).

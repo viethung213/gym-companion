@@ -39,7 +39,7 @@ type profileState struct {
 	targetWeightKg       float64
 	targetBodyFatPercent float64
 	bodyFatPercent       float64
-	readyForPlan         bool
+	complete             bool
 }
 
 func (p *UserProfile) state() *profileState {
@@ -58,7 +58,7 @@ func (p *UserProfile) state() *profileState {
 		coachStyle:           p.coachStyle,
 		targetWeightKg:       p.targetWeightKg,
 		targetBodyFatPercent: p.targetBodyFatPercent,
-		readyForPlan:         len(p.MissingForPlan()) == 0,
+		complete:             len(p.MissingFields()) == 0,
 	}
 	if n := len(p.periodicMetrics); n > 0 {
 		s.bodyFatPercent = p.periodicMetrics[n-1].BodyFatPercent()

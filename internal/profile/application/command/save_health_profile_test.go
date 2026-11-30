@@ -154,8 +154,7 @@ func TestSaveHealthProfileHandler(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, "user-test-1", res.UserID)
 	assert.Equal(t, 70.0, res.CompletionRate)
-	assert.Equal(t, []string{"equipment"}, res.MissingForPlan)
-	assert.Empty(t, res.MissingForMenu)
+	assert.Equal(t, []string{"equipment"}, res.MissingFields)
 	require.Len(t, eventRecorder.recorded, 2) // ProfileUpdated + InjuryReported
 	assert.IsType(t, &domainEvent.ProfileUpdatedEvent{}, eventRecorder.recorded[0])
 	assert.IsType(t, &domainEvent.InjuryReportedEvent{}, eventRecorder.recorded[1])
@@ -183,7 +182,10 @@ func TestSaveHealthProfile_SkippedEverythingSavesBlankAndFinishes(t *testing.T) 
 
 	res, err := h.Handle(context.Background(), command.SaveHealthProfileCommand{UserID: "u-skip", FinishOnboarding: true})
 	require.NoError(t, err)
-	assert.Equal(t, []string{"goal", "experience_level", "workout_times", "equipment", "weight"}, res.MissingForPlan)
+	assert.Equal(t, []string{
+		"goal", "experience_level", "workout_times", "equipment",
+		"weight", "height", "date_of_birth", "gender",
+	}, res.MissingFields)
 	assert.Zero(t, completedEvents(rec.recorded), "an empty profile never starts a roadmap")
 
 	saved, err := repo.FindByUserID(context.Background(), "u-skip")
@@ -215,7 +217,8 @@ func TestSaveHealthProfile_FinishingAReadyProfileStartsTheRoadmap(t *testing.T) 
 	ctx := context.Background()
 
 	_, err := h.Handle(ctx, command.SaveHealthProfileCommand{
-		UserID: "u-ready", WeightKg: 70, Goals: []string{"BUILD_MUSCLE"}, ExperienceLevel: "BEGINNER",
+		UserID: "u-ready", WeightKg: 70, HeightCm: 175, DateOfBirth: "1995-01-02", Gender: "FEMALE",
+		Goals: []string{"BUILD_MUSCLE"}, ExperienceLevel: "BEGINNER",
 		PreferredWorkoutTimes: []string{"mon:17:30-19:00"}, AvailableEquipment: []vo.Equipment{vo.EquipmentDumbbell},
 	})
 	require.NoError(t, err)
@@ -223,7 +226,7 @@ func TestSaveHealthProfile_FinishingAReadyProfileStartsTheRoadmap(t *testing.T) 
 
 	res, err := h.Handle(ctx, command.SaveHealthProfileCommand{UserID: "u-ready", FinishOnboarding: true})
 	require.NoError(t, err)
-	assert.Empty(t, res.MissingForPlan)
+	assert.Empty(t, res.MissingFields)
 	assert.Equal(t, 1, completedEvents(rec.recorded))
 
 	saved, err := repo.FindByUserID(ctx, "u-ready")

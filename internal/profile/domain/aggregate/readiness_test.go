@@ -27,11 +27,11 @@ func bioOf(t *testing.T, weight, height float64, dob time.Time, gender string) v
 	return b
 }
 
-// planReady fills the five fields a roadmap needs and nothing else.
-func planReady(t *testing.T, p *aggregate.UserProfile) {
+// complete fills the eight fields a complete profile needs and nothing else.
+func complete(t *testing.T, p *aggregate.UserProfile) {
 	t.Helper()
 	require.NoError(t, p.UpdateProfile(
-		bioOf(t, 70, 0, time.Time{}, ""),
+		bioOf(t, 70, 175, time.Date(1995, 1, 2, 0, 0, 0, 0, time.UTC), "FEMALE"),
 		"BEGINNER",
 		[]string{"BUILD_MUSCLE"},
 		[]string{"mon:17:30-19:00"},
@@ -71,28 +71,33 @@ func TestNewBlankUserProfile_HasNoMadeUpValues(t *testing.T) {
 	assert.Empty(t, p.PopEvents())
 }
 
-func TestMissingForPlan_ListsEveryGap(t *testing.T) {
+func TestMissingFields_ListsEveryRequiredField(t *testing.T) {
 	p := blank(t)
-	assert.Equal(t, []string{"goal", "experience_level", "workout_times", "equipment", "weight"}, p.MissingForPlan())
+	assert.Equal(t, []string{
+		"goal", "experience_level", "workout_times", "equipment",
+		"weight", "height", "date_of_birth", "gender",
+	}, p.MissingFields())
 
-	planReady(t, p)
-	assert.Empty(t, p.MissingForPlan())
+	complete(t, p)
+	assert.Empty(t, p.MissingFields())
 }
 
-func TestMissingForMenu_ListsEveryGap(t *testing.T) {
+func TestMissingFields_TrainingFieldsAloneAreNotEnough(t *testing.T) {
 	p := blank(t)
-	assert.Equal(t, []string{"goal", "weight", "height", "date_of_birth", "gender"}, p.MissingForMenu())
+	p.FinishOnboarding(time.Now())
+	_ = p.PopEvents()
 
 	require.NoError(t, p.UpdateProfile(
-		bioOf(t, 70, 175, time.Date(1995, 1, 2, 0, 0, 0, 0, time.UTC), "FEMALE"),
-		"", []string{"FAT_LOSS"}, nil, nil, nil, "", 0, 0,
+		bioOf(t, 70, 0, time.Time{}, ""), "BEGINNER", []string{"BUILD_MUSCLE"},
+		[]string{"mon:17:30-19:00"}, []vo.Equipment{vo.EquipmentDumbbell}, nil, "", 0, 0,
 	))
-	assert.Empty(t, p.MissingForMenu())
+	assert.Equal(t, []string{"height", "date_of_birth", "gender"}, p.MissingFields())
+	assert.Zero(t, countCompleted(p.PopEvents()), "no plan and no menu until the body data is in")
 }
 
 func TestFinishOnboarding_ReadyProfileEmitsCompletedOnce(t *testing.T) {
 	p := blank(t)
-	planReady(t, p)
+	complete(t, p)
 	assert.Zero(t, countCompleted(p.PopEvents()), "no ProfileCompleted before onboarding is finished")
 
 	now := time.Now()
@@ -117,7 +122,7 @@ func TestUpdateProfile_CompletedOnlyAfterOnboardingWhenBecomingReady(t *testing.
 	p.FinishOnboarding(time.Now())
 	_ = p.PopEvents()
 
-	planReady(t, p)
+	complete(t, p)
 	assert.Equal(t, 1, countCompleted(p.PopEvents()), "becoming ready after onboarding emits ProfileCompleted")
 
 	require.NoError(t, p.UpdateProfile(vo.BiologicalMetrics{}, "ADVANCED", nil, nil, nil, nil, "", 0, 0))
@@ -126,7 +131,7 @@ func TestUpdateProfile_CompletedOnlyAfterOnboardingWhenBecomingReady(t *testing.
 
 func TestUpdateProfile_ChangedFieldsListsOnlyWhatChanged(t *testing.T) {
 	p := blank(t)
-	planReady(t, p)
+	complete(t, p)
 	_ = p.PopEvents()
 
 	require.NoError(t, p.UpdateProfile(bioOf(t, 72, 0, time.Time{}, ""), "", nil, nil, nil, nil, "", 0, 0))

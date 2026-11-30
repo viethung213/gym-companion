@@ -48,8 +48,7 @@ type SaveHealthProfileResult struct {
 	UserID           string
 	CompletionRate   float64
 	AICoachActivated bool
-	MissingForPlan   []string
-	MissingForMenu   []string
+	MissingFields    []string
 }
 
 type SaveHealthProfileHandler struct {
@@ -146,8 +145,7 @@ func (h *SaveHealthProfileHandler) Handle(ctx context.Context, cmd SaveHealthPro
 		UserID:           profile.UserID(),
 		CompletionRate:   profile.CompletionRate(),
 		AICoachActivated: profile.AICoachActivated(),
-		MissingForPlan:   profile.MissingForPlan(),
-		MissingForMenu:   profile.MissingForMenu(),
+		MissingFields:    profile.MissingFields(),
 	}, nil
 }
 
