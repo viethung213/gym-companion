@@ -78,13 +78,13 @@ func sponsoredProto(s *query.SponsoredDTO) *socialv1message.SponsoredContent {
 }
 
 func (h *GRPCHandler) CreateSponsoredPost(
-	ctx context.Context, req *socialv1message.SponsoredPostInput,
+	ctx context.Context, req *socialv1message.CreateSponsoredPostRequest,
 ) (*socialv1message.CreateSponsoredPostResponse, error) {
 	actor, err := middleware.RequireAuthenticated(ctx)
 	if err != nil {
 		return nil, connect.NewError(connect.CodeUnauthenticated, "authentication required")
 	}
-	res, err := h.sponsored.Create.Handle(ctx, actor.UserID, sponsoredInput(req))
+	res, err := h.sponsored.Create.Handle(ctx, actor.UserID, sponsoredInput(req.GetInput()))
 	if err != nil {
 		return nil, sponsoredError(err)
 	}

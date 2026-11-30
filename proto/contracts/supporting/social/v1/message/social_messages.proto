@@ -142,6 +142,10 @@ message SponsoredPostInput {
   optional google.protobuf.Timestamp ends_at = 7;
 }
 
+message CreateSponsoredPostRequest {
+  SponsoredPostInput input = 1;
+}
+
 message CreateSponsoredPostResponse {
   FeedItem item = 1;
 }

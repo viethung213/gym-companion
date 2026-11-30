@@ -93,12 +93,12 @@ func sponsoredHandler() *socialGRPC.GRPCHandler {
 	})
 }
 
-func adRequest(ctaURL string) *socialv1message.SponsoredPostInput {
-	return &socialv1message.SponsoredPostInput{
+func adRequest(ctaURL string) *socialv1message.CreateSponsoredPostRequest {
+	return &socialv1message.CreateSponsoredPostRequest{Input: &socialv1message.SponsoredPostInput{
 		Title: "Winter sale", CoverImageUrl: "https://cdn.example.com/a.jpg", CtaLabel: "Shop now",
 		CtaUrl: ctaURL, PromoCode: "FITAI30",
 		EndsAt: timestamppb.New(time.Date(2026, 12, 5, 0, 0, 0, 0, time.UTC)),
-	}
+	}}
 }
 
 func connectCode(err error) connect.Code {

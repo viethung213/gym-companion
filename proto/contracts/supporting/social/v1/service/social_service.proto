@@ -108,7 +108,7 @@ service SocialService {
   }
 
   // Sponsored posts: brand partners only.
-  rpc CreateSponsoredPost (contracts.supporting.social.v1.message.SponsoredPostInput) returns (contracts.supporting.social.v1.message.CreateSponsoredPostResponse) {
+  rpc CreateSponsoredPost (contracts.supporting.social.v1.message.CreateSponsoredPostRequest) returns (contracts.supporting.social.v1.message.CreateSponsoredPostResponse) {
     option (google.api.http) = {
       post: "/api/v1/social/sponsored-posts"
       body: "*"
