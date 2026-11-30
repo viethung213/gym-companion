@@ -23,6 +23,7 @@ type SoloMatch struct {
 	isDraw        bool
 	startedAt     *time.Time
 	readyDeadline time.Time
+	source        valueobject.MatchSource
 	endedAt       *time.Time
 	domainEvents  []event.DomainEvent
 }
@@ -35,6 +36,22 @@ func NewSoloMatch(
 	participants []*entity.MatchParticipant,
 	now time.Time,
 ) (*SoloMatch, error) {
+	return NewSoloMatchWithSource(id, exerciseID, exerciseName, challengeType, participants, valueobject.MatchSourceQueue, now)
+}
+
+// NewSoloMatchWithSource creates a match whose check-in window depends on how it was formed.
+func NewSoloMatchWithSource(
+	id string,
+	exerciseID string,
+	exerciseName string,
+	challengeType valueobject.ChallengeType,
+	participants []*entity.MatchParticipant,
+	source valueobject.MatchSource,
+	now time.Time,
+) (*SoloMatch, error) {
+	if !source.IsValid() {
+		return nil, derror.ErrInvalidMatchSource
+	}
 	trimmedID := strings.TrimSpace(id)
 	if trimmedID == "" {
 		return nil, derror.ErrEmptyMatchID
@@ -46,7 +63,7 @@ func NewSoloMatch(
 		return nil, derror.ErrNilParticipant
 	}
 
-	deadline := now.UTC().Add(60 * time.Second)
+	deadline := now.UTC().Add(source.CheckInWindow())
 
 	return &SoloMatch{
 		id:            trimmedID,
@@ -56,6 +73,7 @@ func NewSoloMatch(
 		status:        valueobject.MatchStatusPendingReady,
 		participants:  participants,
 		readyDeadline: deadline,
+		source:        source,
 	}, nil
 }
 
@@ -73,6 +91,25 @@ func Reconstitute(
 	readyDeadline time.Time,
 	endedAt *time.Time,
 ) *SoloMatch {
+	return ReconstituteWithSource(id, exerciseID, exerciseName, challengeType, status, participants,
+		winnerID, isDraw, startedAt, readyDeadline, endedAt, valueobject.MatchSourceQueue)
+}
+
+// ReconstituteWithSource restores a match from storage, including how it was formed.
+func ReconstituteWithSource(
+	id string,
+	exerciseID string,
+	exerciseName string,
+	challengeType valueobject.ChallengeType,
+	status valueobject.MatchStatus,
+	participants []*entity.MatchParticipant,
+	winnerID *string,
+	isDraw bool,
+	startedAt *time.Time,
+	readyDeadline time.Time,
+	endedAt *time.Time,
+	source valueobject.MatchSource,
+) *SoloMatch {
 	return &SoloMatch{
 		id:            id,
 		exerciseID:    exerciseID,
@@ -85,11 +122,22 @@ func Reconstitute(
 		startedAt:     startedAt,
 		readyDeadline: readyDeadline,
 		endedAt:       endedAt,
+		source:        source,
 	}
 }
 
 func (m *SoloMatch) ID() string {
 	return m.id
+}
+
+// Source tells how the match was formed.
+func (m *SoloMatch) Source() valueobject.MatchSource {
+	return m.source
+}
+
+// CheckInWindow is the total time players had to enter the arena.
+func (m *SoloMatch) CheckInWindow() time.Duration {
+	return m.source.CheckInWindow()
 }
 
 func (m *SoloMatch) ExerciseID() string {

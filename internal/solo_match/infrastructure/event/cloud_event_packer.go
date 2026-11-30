@@ -50,6 +50,7 @@ func PackCloudEvent(ev domainEvent.DomainEvent) (eventID, eventType string, payl
 			Player2Id:     e.Player2ID,
 			BotUserId:     e.BotUserID,
 			StartedAt:     timestamppb.New(e.StartedAt),
+			Source:        e.Source,
 		}
 		dataBytes, err = protojson.Marshal(protoMsg)
 	case *domainEvent.SoloMatchCompleted:

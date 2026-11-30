@@ -85,3 +85,29 @@ func TestModels_Mapping(t *testing.T) {
 		t.Errorf("UserSnapshot mapping mismatch")
 	}
 }
+
+func TestSoloMatchModel_KeepsSource(t *testing.T) {
+	p1, _ := entity.NewMatchParticipant("p1", "m1", "u1")
+	p2, _ := entity.NewMatchParticipant("p2", "m1", "u2")
+	m, err := aggregate.NewSoloMatchWithSource("m1", "ex", "Squat", valueobject.ChallengeTypeReps,
+		[]*entity.MatchParticipant{p1, p2}, valueobject.MatchSourceInvite, time.Now().UTC())
+	if err != nil {
+		t.Fatal(err)
+	}
+	model := persistence.FromDomainSoloMatch(m)
+	if model.Source != "INVITE" {
+		t.Fatalf("model source = %q", model.Source)
+	}
+	back, err := model.ToDomain()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if back.Source() != valueobject.MatchSourceInvite {
+		t.Fatalf("domain source = %s", back.Source())
+	}
+	model.Source = ""
+	legacy, err := model.ToDomain()
+	if err != nil || legacy.Source() != valueobject.MatchSourceQueue {
+		t.Fatalf("legacy row: source=%v err=%v", legacy, err)
+	}
+}

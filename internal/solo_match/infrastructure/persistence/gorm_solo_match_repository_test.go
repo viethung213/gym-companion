@@ -42,6 +42,7 @@ func setupSoloMatchTestDB(t *testing.T) *gorm.DB {
 			winner_id TEXT,
 			is_draw NUMERIC DEFAULT 0,
 			ready_deadline DATETIME NOT NULL,
+			source TEXT NOT NULL DEFAULT 'QUEUE',
 			started_at DATETIME,
 			ended_at DATETIME,
 			created_at DATETIME,

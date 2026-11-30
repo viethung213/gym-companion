@@ -30,6 +30,7 @@ var (
 	// Value Object Errors
 	ErrNegativeScore        = errors.New("score cannot be negative")
 	ErrInvalidMatchStatus   = errors.New("invalid match status")
+	ErrInvalidMatchSource   = errors.New("invalid match source")
 	ErrInvalidMatchResult   = errors.New("invalid match result")
 	ErrInvalidChallengeType = errors.New("invalid challenge type")
 
