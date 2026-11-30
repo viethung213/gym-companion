@@ -14,6 +14,15 @@ type UserFollowedEvent struct {
 	FollowerAvatarURL string
 }
 
+// SponsoredPostPublishedEvent announces a brand partner's new ad to every user.
+type SponsoredPostPublishedEvent struct {
+	PostID    string
+	BrandID   string
+	BrandName string
+	Title     string
+	CreatedAt time.Time
+}
+
 type PostCreatedEvent struct {
 	PostID          string
 	UserID          string

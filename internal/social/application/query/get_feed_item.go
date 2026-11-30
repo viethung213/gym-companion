@@ -3,6 +3,7 @@ package query
 import (
 	"context"
 	"fmt"
+	"time"
 
 	"github.com/viethung213/gym-companion/internal/social/domain/derror"
 	"github.com/viethung213/gym-companion/internal/social/domain/entity"
@@ -60,7 +61,7 @@ func (h *GetFeedItemHandler) Handle(ctx context.Context, viewerID, feedItemID st
 		ItemType: item.ItemType().String(), Caption: item.Caption(), MediaURLs: item.MediaURLs(),
 		Visibility: item.Visibility().String(), ReactionCount: item.ReactionCount(),
 		CommentCount: item.CommentCount(), CreatedAt: item.CreatedAt(), UpdatedAt: item.UpdatedAt(),
-		WorkoutData: item.WorkoutData(),
+		WorkoutData: item.WorkoutData(), Sponsored: SponsoredOf(item, time.Now()),
 	}
 	if u, err := h.userSnapshotRepo.GetByID(ctx, item.UserID()); err == nil && u != nil {
 		dto.AuthorName = u.FullName()

@@ -151,3 +151,38 @@ func TestMapper_UserSnapshot(t *testing.T) {
 		t.Fatalf("fullname, role or follow counts mismatch")
 	}
 }
+
+func TestMapper_SponsoredRoundTrip(t *testing.T) {
+	now := time.Date(2026, 11, 30, 9, 0, 0, 0, time.UTC)
+	end := now.Add(72 * time.Hour)
+	content, err := vo.NewSponsoredContent("Winter sale", "https://cdn.example.com/a.jpg", "Shop now",
+		"https://shop.example.com", "Warm gear", "FITAI30", &end, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	item, err := aggregate.NewSponsoredItem("ad-1", "brand-1", content, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	m := persistence.ToPersistenceFeedItem(item)
+	if m.ItemType != "SPONSORED" {
+		t.Fatalf("item_type = %q", m.ItemType)
+	}
+	back, err := persistence.ToDomainFeedItem(m)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := back.Sponsored()
+	if back.ItemType() != vo.ItemTypeSponsored || got.Title() != "Winter sale" || got.CTAURL() != "https://shop.example.com" ||
+		got.PromoCode() != "FITAI30" || got.Description() != "Warm gear" || got.EndsAt() == nil || !got.EndsAt().Equal(end) {
+		t.Errorf("round trip lost content: %+v", got)
+	}
+
+	// An ad that ended is still read back (its end date is in the past by then).
+	_ = item.EndSponsored(now)
+	back, err = persistence.ToDomainFeedItem(persistence.ToPersistenceFeedItem(item))
+	if err != nil || back.Sponsored().Running(now.Add(time.Minute)) {
+		t.Errorf("ended ad: err %v, running %v", err, back.Sponsored().Running(now.Add(time.Minute)))
+	}
+}

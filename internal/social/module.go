@@ -14,6 +14,7 @@ import (
 	"github.com/viethung213/gym-companion/internal/shared/database"
 	sharedKafka "github.com/viethung213/gym-companion/internal/shared/kafka"
 	sharedRedis "github.com/viethung213/gym-companion/internal/shared/redis"
+	sharedStorage "github.com/viethung213/gym-companion/internal/shared/storage"
 	"github.com/viethung213/gym-companion/internal/social/application/command"
 	"github.com/viethung213/gym-companion/internal/social/application/port"
 	"github.com/viethung213/gym-companion/internal/social/application/query"
@@ -112,6 +113,7 @@ func Initialize(ctx context.Context, deps ModuleDeps) (*socialGRPC.GRPCHandler, 
 	if trendingCache != nil {
 		feedOpts = append(feedOpts, query.WithTrendingPoolCache(trendingCache))
 	}
+	feedOpts = append(feedOpts, query.WithSponsoredPosts(feedItemRepo))
 	getActivityFeedHandler := query.NewGetActivityFeedHandler(
 		followRepo, feedItemRepo, interactionRepo, userSnapshotRepo, feedOpts...,
 	)
@@ -142,7 +144,14 @@ func Initialize(ctx context.Context, deps ModuleDeps) (*socialGRPC.GRPCHandler, 
 		listReactionsHandler,
 		searchUsersHandler,
 		searchPostsHandler,
-	).WithGetFeedItem(query.NewGetFeedItemHandler(feedItemRepo, followRepo, interactionRepo, userSnapshotRepo))
+	).WithSponsoredPosts(socialGRPC.SponsoredHandlers{
+		Create: command.NewCreateSponsoredPostHandler(feedItemRepo, userSnapshotRepo, eventRecorder, txManager, time.Now),
+		Update: command.NewUpdateSponsoredPostHandler(feedItemRepo, userSnapshotRepo, txManager, time.Now),
+		End:    command.NewEndSponsoredPostHandler(feedItemRepo, userSnapshotRepo, txManager, time.Now),
+		List:   query.NewListMySponsoredPostsHandler(feedItemRepo, userSnapshotRepo, time.Now),
+		Upload: command.NewCreateSponsoredImageUploadHandler(
+			sharedStorage.NewS3Presigner(sharedStorage.S3ConfigFromEnv()), userSnapshotRepo),
+	}).WithGetFeedItem(query.NewGetFeedItemHandler(feedItemRepo, followRepo, interactionRepo, userSnapshotRepo))
 
 	// Background workers (Kafka publisher & consumers)
 	var kafkaPub *socialKafka.Publisher

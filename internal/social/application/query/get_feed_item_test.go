@@ -84,3 +84,21 @@ func TestGetFeedItem_RespectsVisibility(t *testing.T) {
 		}
 	}
 }
+
+func TestGetFeedItem_SponsoredKeepsItsContent(t *testing.T) {
+	now := time.Now().UTC()
+	ad := testAd(t, "ad-1", "Winter sale", now)
+	h := NewGetFeedItemHandler(
+		&queryMockFeedItemRepo{items: []*aggregate.FeedItem{ad}},
+		&followPairs{queryMockFollowRepo: &queryMockFollowRepo{}},
+		&queryMockInteractionRepo{},
+		&mockUserSnapshotRepo{users: map[string]*entity.UserSnapshot{}},
+	)
+	got, err := h.Handle(context.Background(), "someone", "ad-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Sponsored == nil || got.Sponsored.Content.Title() != "Winter sale" || !got.Sponsored.Running {
+		t.Fatalf("sponsored = %+v, want the running ad content", got.Sponsored)
+	}
+}

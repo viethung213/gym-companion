@@ -107,6 +107,41 @@ service SocialService {
     };
   }
 
+  // Sponsored posts: brand partners only.
+  rpc CreateSponsoredPost (contracts.supporting.social.v1.message.CreateSponsoredPostRequest) returns (contracts.supporting.social.v1.message.CreateSponsoredPostResponse) {
+    option (google.api.http) = {
+      post: "/api/v1/social/sponsored-posts"
+      body: "*"
+    };
+  }
+
+  rpc UpdateSponsoredPost (contracts.supporting.social.v1.message.UpdateSponsoredPostRequest) returns (contracts.supporting.social.v1.message.UpdateSponsoredPostResponse) {
+    option (google.api.http) = {
+      put: "/api/v1/social/sponsored-posts/{feed_item_id}"
+      body: "*"
+    };
+  }
+
+  rpc EndSponsoredPost (contracts.supporting.social.v1.message.EndSponsoredPostRequest) returns (contracts.supporting.social.v1.message.EndSponsoredPostResponse) {
+    option (google.api.http) = {
+      post: "/api/v1/social/sponsored-posts/{feed_item_id}:end"
+      body: "*"
+    };
+  }
+
+  rpc ListMySponsoredPosts (contracts.supporting.social.v1.message.ListMySponsoredPostsRequest) returns (contracts.supporting.social.v1.message.ListMySponsoredPostsResponse) {
+    option (google.api.http) = {
+      get: "/api/v1/social/me/sponsored-posts"
+    };
+  }
+
+  rpc CreateSponsoredImageUpload (contracts.supporting.social.v1.message.CreateSponsoredImageUploadRequest) returns (contracts.supporting.social.v1.message.CreateSponsoredImageUploadResponse) {
+    option (google.api.http) = {
+      post: "/api/v1/social/sponsored-posts/image-uploads"
+      body: "*"
+    };
+  }
+
   // Xóa bài viết / hoạt động
   rpc DeleteFeedItem (contracts.supporting.social.v1.message.DeleteFeedItemRequest) returns (contracts.supporting.social.v1.message.DeleteFeedItemResponse) {
     option (google.api.http) = {

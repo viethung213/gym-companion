@@ -46,9 +46,40 @@ func PackNotifications(ev any) ([]NotificationRecordData, error) {
 		return packPostCommentedNotification(e)
 	case *domainEvent.PostReactedEvent:
 		return packPostReactedNotification(e)
+	case *domainEvent.SponsoredPostPublishedEvent:
+		return packSponsoredPublishedNotification(e)
 	default:
 		return nil, nil
 	}
+}
+
+// packSponsoredPublishedNotification announces a partner's ad to every user,
+// in the app only: an ad never rings a phone.
+func packSponsoredPublishedNotification(e *domainEvent.SponsoredPostPublishedEvent) ([]NotificationRecordData, error) {
+	brandName := e.BrandName
+	if brandName == "" {
+		brandName = "A FITAI partner"
+	}
+	rec, err := buildNotificationEnvelope(
+		&notificationv1event.NotificationTarget{
+			Recipient: &notificationv1event.NotificationTarget_AllUsers{AllUsers: true},
+		},
+		"broadcast",
+		brandName+" just posted a new offer",
+		e.Title,
+		map[string]string{
+			"feedItemId": e.PostID,
+			"actorId":    e.BrandID,
+			"actorName":  e.BrandName,
+			"type":       "SPONSORED_POST",
+			"url":        "/community/posts/" + e.PostID,
+		},
+		[]string{"IN_APP"},
+	)
+	if err != nil {
+		return nil, err
+	}
+	return []NotificationRecordData{*rec}, nil
 }
 
 func packUserFollowedNotification(e *domainEvent.UserFollowedEvent) ([]NotificationRecordData, error) {
@@ -278,13 +309,23 @@ func buildNotificationCloudEvent(
 		}
 	}
 
+	return buildNotificationEnvelope(target, recipientIDs[0], title, body, dataMap, []string{"PUSH"})
+}
+
+// buildNotificationEnvelope wraps a NormalPriorityNotificationRequested in a CloudEvent outbox record.
+func buildNotificationEnvelope(
+	target *notificationv1event.NotificationTarget,
+	partitionKey, title, body string,
+	dataMap map[string]string,
+	channels []string,
+) (*NotificationRecordData, error) {
 	now := time.Now().UTC()
 	notifProto := &notificationv1event.NormalPriorityNotificationRequested{
 		Target:      target,
 		Title:       title,
 		Body:        body,
 		Data:        dataMap,
-		Channels:    []string{"PUSH"},
+		Channels:    channels,
 		RequestedAt: timestamppb.New(now),
 	}
 
@@ -314,9 +355,9 @@ func buildNotificationCloudEvent(
 	return &NotificationRecordData{
 		EventID:       eventID,
 		AggregateType: "SocialNotification",
-		AggregateID:   recipientIDs[0],
+		AggregateID:   partitionKey,
 		EventType:     eventType,
-		PartitionKey:  recipientIDs[0],
+		PartitionKey:  partitionKey,
 		OccurredAt:    now,
 		Payload:       envelopeBytes,
 	}, nil

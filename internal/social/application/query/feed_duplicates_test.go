@@ -38,12 +38,12 @@ func TestActivityFeed_TrendingAndFreshPostShownOnce(t *testing.T) {
 	for _, it := range res.Items {
 		seen[it.ID]++
 		if seen[it.ID] > 1 {
-			t.Fatalf("%s is on the page twice: %v", it.ID, ids(res.Items))
+			t.Fatalf("%s is on the page twice: %v", it.ID, dtoIDs(res.Items))
 		}
 	}
 }
 
-func ids(items []*FeedItemDTO) []string {
+func dtoIDs(items []*FeedItemDTO) []string {
 	out := make([]string, len(items))
 	for i, it := range items {
 		out[i] = it.ID

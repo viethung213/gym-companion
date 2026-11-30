@@ -58,6 +58,7 @@ type GetActivityFeedHandler struct {
 	diversityService *service.FeedDiversityService
 	bloomFilter      port.FeedBloomFilter
 	trendingCache    port.TrendingPoolCache
+	sponsored        repository.SponsoredPostRepository
 }
 
 func NewGetActivityFeedHandler(
@@ -88,6 +89,11 @@ func (h *GetActivityFeedHandler) Handle(ctx context.Context, q GetActivityFeedQu
 	}
 	if q.PageSize > 50 {
 		q.PageSize = 50
+	}
+	forYou := !strings.EqualFold(strings.TrimSpace(q.FeedMode), "following")
+	adsUsed := 0
+	if forYou {
+		adsUsed, q.Cursor = splitAdCursor(q.Cursor)
 	}
 
 	followingIDs, err := h.followRepo.GetFollowingIDs(ctx, q.CurrentUserID)
@@ -255,6 +261,10 @@ func (h *GetActivityFeedHandler) Handle(ctx context.Context, q GetActivityFeedQu
 			nextCursor = pubCursor
 		}
 
+		// Partners' ads: placed after the page is built, counted across the scroll.
+		feedItems, adsUsed = h.withAds(ctx, feedItems, adsUsed)
+		nextCursor = joinAdCursor(adsUsed, nextCursor)
+
 		// Ghi nhận các bài viết đã trả về vào Bloom Filter
 		if h.bloomFilter != nil && len(feedItems) > 0 && q.CurrentUserID != "" {
 			returnedIDs := make([]string, len(feedItems))
@@ -317,6 +327,7 @@ func (h *GetActivityFeedHandler) Handle(ctx context.Context, q GetActivityFeedQu
 			CreatedAt:       item.CreatedAt(),
 			UpdatedAt:       item.UpdatedAt(),
 			WorkoutData:     item.WorkoutData(),
+			Sponsored:       SponsoredOf(item, time.Now()),
 		})
 	}
 
