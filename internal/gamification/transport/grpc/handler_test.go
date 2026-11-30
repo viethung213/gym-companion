@@ -301,7 +301,7 @@ func (m *mockUserWalletRepo) ListLedgerEntries(ctx context.Context, userID strin
 func TestGRPCHandler_GetWallet_SelfAndAdmin(t *testing.T) {
 	walletRepo := &mockUserWalletRepo{
 		findByIDFn: func(ctx context.Context, userID string) (*aggregate.UserWallet, error) {
-			return aggregate.ReconstituteUserWallet(userID, 5, nil, nil, nil, time.Now().UTC()), nil
+			return aggregate.ReconstituteUserWallet(userID, 5, nil, nil, nil, nil, time.Now().UTC()), nil
 		},
 	}
 

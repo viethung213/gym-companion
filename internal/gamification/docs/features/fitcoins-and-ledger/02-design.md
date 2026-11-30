@@ -73,6 +73,7 @@ erDiagram
         date last_workout_reward_date "Ngày nhận thưởng tập gần nhất (O(1) Daily Cap)"
         date last_pr_reward_date "Ngày nhận thưởng PR gần nhất (O(1) Daily Cap)"
         date last_nutrition_reward_date "Ngày nhận thưởng dinh dưỡng gần nhất (O(1) Daily Cap)"
+        date last_share_reward_date "Ngày nhận thưởng chia sẻ buổi tập gần nhất (O(1) Daily Cap)"
         timestamptz created_at "Thời điểm tạo ví"
         timestamptz updated_at "Thời điểm cập nhật số dư"
     }
@@ -128,7 +129,7 @@ CREATE INDEX IF NOT EXISTS idx_coin_ledger_user_created
 
 CREATE UNIQUE INDEX IF NOT EXISTS uq_coin_ledger_daily_cap
     ON gamification.coin_ledger (user_id, reason, activity_date)
-    WHERE reason IN ('EARN_WORKOUT', 'EARN_PR', 'EARN_NUTRITION');
+    WHERE reason IN ('EARN_WORKOUT', 'EARN_PR', 'EARN_NUTRITION', 'EARN_SHARE');
 ```
 
 ---

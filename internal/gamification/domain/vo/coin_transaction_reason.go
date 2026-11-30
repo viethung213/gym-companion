@@ -14,6 +14,8 @@ const (
 	ReasonEarnBadge CoinTransactionReason = "EARN_BADGE"
 	// ReasonEarnNutrition is the daily FitCoins reward (+3) for completing daily nutrition targets.
 	ReasonEarnNutrition CoinTransactionReason = "EARN_NUTRITION"
+	// ReasonEarnShare is the daily FitCoins reward (+5) for sharing a completed workout to the community.
+	ReasonEarnShare CoinTransactionReason = "EARN_SHARE"
 
 	// ReasonSpendRedeem deducts FitCoins when redeeming a reward or voucher.
 	ReasonSpendRedeem CoinTransactionReason = "SPEND_REDEEM"
@@ -32,6 +34,8 @@ const (
 	PersonalRecordCoinReward int64 = 20
 	BadgeUnlockedCoinReward  int64 = 15
 	NutritionDailyCoinReward int64 = 3
+	// ShareCoinReward stays below WorkoutCoinReward so sharing never pays more than training.
+	ShareCoinReward          int64 = 5
 	StreakMilestone7Reward   int64 = 30
 	StreakMilestone14Reward  int64 = 75
 	StreakMilestone30Reward  int64 = 150
@@ -43,7 +47,7 @@ const (
 // IsEarn returns true if the reason is a valid positive earning category.
 func (r CoinTransactionReason) IsEarn() bool {
 	switch r {
-	case ReasonEarnWorkout, ReasonEarnPR, ReasonEarnStreakMilestone, ReasonEarnBadge, ReasonEarnNutrition:
+	case ReasonEarnWorkout, ReasonEarnPR, ReasonEarnStreakMilestone, ReasonEarnBadge, ReasonEarnNutrition, ReasonEarnShare:
 		return true
 	default:
 		return false
@@ -68,7 +72,7 @@ func (r CoinTransactionReason) IsAdmin() bool {
 // HasDailyCap returns true if the earning reason is limited to at most 1 reward per calendar day.
 func (r CoinTransactionReason) HasDailyCap() bool {
 	switch r {
-	case ReasonEarnWorkout, ReasonEarnPR, ReasonEarnNutrition:
+	case ReasonEarnWorkout, ReasonEarnPR, ReasonEarnNutrition, ReasonEarnShare:
 		return true
 	default:
 		return false

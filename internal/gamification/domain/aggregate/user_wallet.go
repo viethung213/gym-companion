@@ -56,6 +56,7 @@ type UserWallet struct {
 	lastWorkoutRewardDate   *string // YYYY-MM-DD
 	lastPRRewardDate        *string // YYYY-MM-DD
 	lastNutritionRewardDate *string // YYYY-MM-DD
+	lastShareRewardDate     *string // YYYY-MM-DD
 	updatedAt               time.Time
 }
 
@@ -78,6 +79,7 @@ func ReconstituteUserWallet(
 	lastWorkoutRewardDate *string,
 	lastPRRewardDate *string,
 	lastNutritionRewardDate *string,
+	lastShareRewardDate *string,
 	updatedAt time.Time,
 ) *UserWallet {
 	return &UserWallet{
@@ -86,6 +88,7 @@ func ReconstituteUserWallet(
 		lastWorkoutRewardDate:   copyOptionalDate(lastWorkoutRewardDate),
 		lastPRRewardDate:        copyOptionalDate(lastPRRewardDate),
 		lastNutritionRewardDate: copyOptionalDate(lastNutritionRewardDate),
+		lastShareRewardDate:     copyOptionalDate(lastShareRewardDate),
 		updatedAt:               updatedAt,
 	}
 }
@@ -115,6 +118,11 @@ func (w *UserWallet) LastNutritionRewardDate() *string {
 	return copyOptionalDate(w.lastNutritionRewardDate)
 }
 
+// LastShareRewardDate returns a copy of the YYYY-MM-DD date when workout-share FitCoins were last awarded.
+func (w *UserWallet) LastShareRewardDate() *string {
+	return copyOptionalDate(w.lastShareRewardDate)
+}
+
 // UpdatedAt returns the timestamp of the last wallet modification.
 func (w *UserWallet) UpdatedAt() time.Time {
 	return w.updatedAt
@@ -129,6 +137,8 @@ func (w *UserWallet) IsDailyCapReached(reason vo.CoinTransactionReason, activity
 		return w.lastPRRewardDate != nil && *w.lastPRRewardDate == activityDate
 	case vo.ReasonEarnNutrition:
 		return w.lastNutritionRewardDate != nil && *w.lastNutritionRewardDate == activityDate
+	case vo.ReasonEarnShare:
+		return w.lastShareRewardDate != nil && *w.lastShareRewardDate == activityDate
 	default:
 		return false
 	}
@@ -178,6 +188,8 @@ func (w *UserWallet) Award(
 		w.lastPRRewardDate = &dateCopy
 	case vo.ReasonEarnNutrition:
 		w.lastNutritionRewardDate = &dateCopy
+	case vo.ReasonEarnShare:
+		w.lastShareRewardDate = &dateCopy
 	}
 
 	entry := entity.NewCoinLedgerEntry(
