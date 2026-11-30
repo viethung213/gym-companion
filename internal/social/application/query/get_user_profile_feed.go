@@ -3,6 +3,7 @@ package query
 import (
 	"context"
 	"fmt"
+	"time"
 
 	"github.com/viethung213/gym-companion/internal/social/domain/entity"
 	"github.com/viethung213/gym-companion/internal/social/domain/repository"
@@ -71,6 +72,7 @@ func (h *GetUserProfileFeedHandler) Handle(ctx context.Context, q GetUserProfile
 			CreatedAt:       item.CreatedAt(),
 			UpdatedAt:       item.UpdatedAt(),
 			WorkoutData:     item.WorkoutData(),
+			Sponsored:       SponsoredOf(item, time.Now()),
 		})
 	}
 

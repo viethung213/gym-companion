@@ -32,6 +32,7 @@ type GRPCHandler struct {
 	listReactionsHandler      *query.ListReactionsHandler
 	searchUsersHandler        *query.SearchUsersHandler
 	searchPostsHandler        *query.SearchPostsHandler
+	sponsored                 SponsoredHandlers
 }
 
 var _ socialv1serviceconnect.SocialServiceHandler = (*GRPCHandler)(nil)
@@ -342,8 +343,11 @@ func (h *GRPCHandler) DeleteFeedItem(
 
 func mapFeedItemDTOToProto(item *query.FeedItemDTO) *socialv1message.FeedItem {
 	itemType := socialv1message.FeedItemType_FEED_ITEM_TYPE_POST
-	if item.ItemType == "WORKOUT_ACTIVITY" {
+	switch item.ItemType {
+	case "WORKOUT_ACTIVITY":
 		itemType = socialv1message.FeedItemType_FEED_ITEM_TYPE_WORKOUT_ACTIVITY
+	case "SPONSORED":
+		itemType = socialv1message.FeedItemType_FEED_ITEM_TYPE_SPONSORED
 	}
 
 	pbItem := &socialv1message.FeedItem{
@@ -360,6 +364,10 @@ func mapFeedItemDTOToProto(item *query.FeedItemDTO) *socialv1message.FeedItem {
 		UserReaction:    item.UserReaction,
 		CreatedAt:       timestamppb.New(item.CreatedAt),
 		UpdatedAt:       timestamppb.New(item.UpdatedAt),
+	}
+
+	if item.Sponsored != nil {
+		pbItem.Sponsored = sponsoredProto(item.Sponsored)
 	}
 
 	if item.ItemType == "WORKOUT_ACTIVITY" && !item.WorkoutData.IsZero() {

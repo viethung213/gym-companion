@@ -3,6 +3,7 @@ package query
 import (
 	"time"
 
+	"github.com/viethung213/gym-companion/internal/social/domain/aggregate"
 	"github.com/viethung213/gym-companion/internal/social/domain/vo"
 )
 
@@ -21,6 +22,22 @@ type FeedItemDTO struct {
 	CreatedAt       time.Time
 	UpdatedAt       time.Time
 	WorkoutData     vo.WorkoutMetrics
+	// Sponsored is set for a partner's ad (ItemType "SPONSORED").
+	Sponsored *SponsoredDTO
+}
+
+// SponsoredDTO is an ad's content and whether feeds still show it.
+type SponsoredDTO struct {
+	Content *vo.SponsoredContent
+	Running bool
+}
+
+// SponsoredOf returns the ad part of an item, nil for other items.
+func SponsoredOf(item *aggregate.FeedItem, now time.Time) *SponsoredDTO {
+	if item.ItemType() != vo.ItemTypeSponsored {
+		return nil
+	}
+	return &SponsoredDTO{Content: item.Sponsored(), Running: item.Sponsored().Running(now)}
 }
 
 type CommentItemDTO struct {

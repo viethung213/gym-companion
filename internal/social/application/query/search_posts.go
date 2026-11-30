@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"github.com/google/uuid"
@@ -155,6 +156,7 @@ func (h *SearchPostsHandler) Handle(ctx context.Context, q SearchPostsQuery) (*S
 			CreatedAt:       item.CreatedAt(),
 			UpdatedAt:       item.UpdatedAt(),
 			WorkoutData:     item.WorkoutData(),
+			Sponsored:       SponsoredOf(item, time.Now()),
 		})
 	}
 

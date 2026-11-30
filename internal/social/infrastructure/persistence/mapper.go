@@ -2,6 +2,7 @@ package persistence
 
 import (
 	"encoding/json"
+	"time"
 
 	"github.com/viethung213/gym-companion/internal/social/domain/aggregate"
 	"github.com/viethung213/gym-companion/internal/social/domain/entity"
@@ -30,6 +31,17 @@ func ToPersistenceFollow(f *aggregate.Follow) *FollowModel {
 	}
 }
 
+// sponsoredJSON is an ad's content in feed_items.data; endsAt is read by the feed query.
+type sponsoredJSON struct {
+	Title         string     `json:"title"`
+	CoverImageURL string     `json:"coverImageUrl"`
+	CTALabel      string     `json:"ctaLabel"`
+	CTAURL        string     `json:"ctaUrl"`
+	Description   string     `json:"description,omitempty"`
+	PromoCode     string     `json:"promoCode,omitempty"`
+	EndsAt        *time.Time `json:"endsAt,omitempty"`
+}
+
 func ToDomainFeedItem(m *FeedItemModel) (*aggregate.FeedItem, error) {
 	var urls []string
 	if len(m.MediaURLs) > 0 {
@@ -39,6 +51,17 @@ func ToDomainFeedItem(m *FeedItemModel) (*aggregate.FeedItem, error) {
 	it := vo.NewItemType(m.ItemType)
 
 	visibility := vo.NewVisibility(m.Visibility)
+
+	if it == vo.ItemTypeSponsored {
+		var sj sponsoredJSON
+		if len(m.Data) > 0 {
+			_ = json.Unmarshal(m.Data, &sj)
+		}
+		content := vo.RestoreSponsoredContent(sj.Title, sj.CoverImageURL, sj.CTALabel, sj.CTAURL,
+			sj.Description, sj.PromoCode, sj.EndsAt)
+		return aggregate.RestoreSponsoredItem(m.ID, m.UserID, content, m.ReactionCount, m.CommentCount,
+			m.CreatedAt, m.UpdatedAt)
+	}
 
 	if it == vo.ItemTypeWorkoutActivity {
 		var wj workoutDataJSON
@@ -86,7 +109,14 @@ func ToPersistenceFeedItem(item *aggregate.FeedItem) *FeedItemModel {
 	urlsBytes, _ := json.Marshal(item.MediaURLs())
 
 	var dataBytes []byte
-	if item.ItemType() == vo.ItemTypeWorkoutActivity && !item.WorkoutData().IsZero() {
+	switch {
+	case item.ItemType() == vo.ItemTypeSponsored && item.Sponsored() != nil:
+		c := item.Sponsored()
+		dataBytes, _ = json.Marshal(sponsoredJSON{
+			Title: c.Title(), CoverImageURL: c.CoverImageURL(), CTALabel: c.CTALabel(), CTAURL: c.CTAURL(),
+			Description: c.Description(), PromoCode: c.PromoCode(), EndsAt: c.EndsAt(),
+		})
+	case item.ItemType() == vo.ItemTypeWorkoutActivity && !item.WorkoutData().IsZero():
 		wj := workoutDataJSON{
 			SessionID:       item.WorkoutData().SessionID(),
 			WorkoutTitle:    item.WorkoutData().WorkoutTitle(),
@@ -96,7 +126,7 @@ func ToPersistenceFeedItem(item *aggregate.FeedItem) *FeedItemModel {
 			TotalSets:       item.WorkoutData().TotalSets(),
 		}
 		dataBytes, _ = json.Marshal(wj)
-	} else {
+	default:
 		dataBytes = []byte("{}")
 	}
 
