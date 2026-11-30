@@ -183,7 +183,7 @@ func TestIntegration_BadgeRepository(t *testing.T) {
 	_, repos := testutil.NewTestDB(t)
 	ctx := context.Background()
 
-	b, _, err := aggregate.UnlockBadge("b-1", "user-400", "STREAK_7", "Chiến Binh 7 Ngày", "STREAK", nil, time.Now().UTC())
+	b, _, err := aggregate.UnlockBadge("b-1", "user-400", "STREAK_7", "7-Day Warrior", "STREAK", nil, time.Now().UTC())
 	require.NoError(t, err)
 
 	err = repos.BadgeRepo.Save(ctx, b)
@@ -197,13 +197,13 @@ func TestIntegration_BadgeRepository(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, badges, 1)
 	assert.Equal(t, "STREAK_7", badges[0].BadgeCode())
-	assert.Equal(t, "Chiến Binh 7 Ngày", badges[0].BadgeName())
+	assert.Equal(t, "7-Day Warrior", badges[0].BadgeName())
 	assert.Equal(t, "STREAK", badges[0].Category())
 
 	// Test SaveBatch
-	b2, _, err := aggregate.UnlockBadge("b-2", "user-400", "PR_BREAKER", "Phá Vỡ Giới Hạn", "PR", nil, time.Now().UTC())
+	b2, _, err := aggregate.UnlockBadge("b-2", "user-400", "PR_BREAKER", "Limit Breaker", "PR", nil, time.Now().UTC())
 	require.NoError(t, err)
-	b3, _, err := aggregate.UnlockBadge("b-3", "user-400", "LEVEL_10", "Tân Binh Đột Phá", "LEVEL", nil, time.Now().UTC())
+	b3, _, err := aggregate.UnlockBadge("b-3", "user-400", "LEVEL_10", "Rising Rookie", "LEVEL", nil, time.Now().UTC())
 	require.NoError(t, err)
 
 	err = repos.BadgeRepo.SaveBatch(ctx, []*aggregate.UserBadge{b2, b3})
@@ -285,7 +285,7 @@ func TestIntegration_BadgeRepository_SaveBatchReturningInserted(t *testing.T) {
 	gormBadgeRepo, ok := repos.BadgeRepo.(*persistence.GormBadgeRepository)
 	require.True(t, ok)
 
-	b1, _, err := aggregate.UnlockBadge("b-ret-1", "user-ret-1", "FIRST_WORKOUT", "Khởi Đầu", "MILESTONE", nil, time.Now().UTC())
+	b1, _, err := aggregate.UnlockBadge("b-ret-1", "user-ret-1", "FIRST_WORKOUT", "First Workout", "WORKOUT", nil, time.Now().UTC())
 	require.NoError(t, err)
 
 	// 1st SaveBatchReturningInserted -> returns ["FIRST_WORKOUT"]
@@ -294,7 +294,7 @@ func TestIntegration_BadgeRepository_SaveBatchReturningInserted(t *testing.T) {
 	assert.Equal(t, []string{"FIRST_WORKOUT"}, inserted1)
 
 	// 2nd SaveBatchReturningInserted with duplicate badge -> returns empty slice
-	b1Dup, _, err := aggregate.UnlockBadge("b-ret-2", "user-ret-1", "FIRST_WORKOUT", "Khởi Đầu", "MILESTONE", nil, time.Now().UTC())
+	b1Dup, _, err := aggregate.UnlockBadge("b-ret-2", "user-ret-1", "FIRST_WORKOUT", "First Workout", "WORKOUT", nil, time.Now().UTC())
 	require.NoError(t, err)
 	inserted2, err := gormBadgeRepo.SaveBatchReturningInserted(ctx, []*aggregate.UserBadge{b1Dup})
 	require.NoError(t, err)
