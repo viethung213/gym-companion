@@ -55,7 +55,7 @@ func TestUserWallet_AwardAndDailyCap(t *testing.T) {
 	}
 
 	// Overflow protection
-	richWallet := aggregate.ReconstituteUserWallet("user-1", math.MaxInt64-5, nil, nil, nil, now)
+	richWallet := aggregate.ReconstituteUserWallet("user-1", math.MaxInt64-5, nil, nil, nil, nil, now)
 	if _, _, err := richWallet.Award("e-3", 10, vo.ReasonEarnBadge, nil, "BADGE:user-1:FIRST", "2026-10-23", now); !errors.Is(err, aggregate.ErrBalanceOverflow) {
 		t.Fatalf("expected ErrBalanceOverflow, got %v", err)
 	}
@@ -63,7 +63,7 @@ func TestUserWallet_AwardAndDailyCap(t *testing.T) {
 
 func TestUserWallet_SpendAndAdminAdjust(t *testing.T) {
 	now := time.Date(2026, 10, 23, 12, 0, 0, 0, time.UTC)
-	w := aggregate.ReconstituteUserWallet("user-1", 50, nil, nil, nil, now)
+	w := aggregate.ReconstituteUserWallet("user-1", 50, nil, nil, nil, nil, now)
 
 	// Insufficient funds rejected
 	if _, _, err := w.Spend("e-1", 60, vo.ReasonSpendRedeem, nil, "spend-1", nil, now); !errors.Is(err, aggregate.ErrInsufficientFunds) {
@@ -99,5 +99,39 @@ func TestUserWallet_SpendAndAdminAdjust(t *testing.T) {
 	}
 	if w.Balance() != 5 || adjEntry.BalanceAfter != 5 {
 		t.Fatalf("expected balance 5 after admin adjust, got %d", w.Balance())
+	}
+}
+
+func TestUserWallet_ShareRewardCappedDaily(t *testing.T) {
+	now := time.Date(2026, 11, 30, 10, 0, 0, 0, time.UTC)
+	w, _ := aggregate.NewUserWallet("user-1")
+
+	if _, _, err := w.Award("e-1", vo.ShareCoinReward, vo.ReasonEarnShare, nil, "SHARE:s-1", "2026-11-30", now); err != nil {
+		t.Fatalf("first share reward: %v", err)
+	}
+	if w.Balance() != vo.ShareCoinReward {
+		t.Fatalf("balance = %d, want %d", w.Balance(), vo.ShareCoinReward)
+	}
+	if _, _, err := w.Award("e-2", vo.ShareCoinReward, vo.ReasonEarnShare, nil, "SHARE:s-2", "2026-11-30", now); !errors.Is(err, aggregate.ErrDailyCapReached) {
+		t.Fatalf("second share same day: expected ErrDailyCapReached, got %v", err)
+	}
+	if got := w.LastShareRewardDate(); got == nil || *got != "2026-11-30" {
+		t.Fatalf("LastShareRewardDate = %v", got)
+	}
+	// The share cap is independent of the workout cap.
+	if _, _, err := w.Award("e-3", vo.WorkoutCoinReward, vo.ReasonEarnWorkout, nil, "WORKOUT:1", "2026-11-30", now); err != nil {
+		t.Fatalf("workout reward after share: %v", err)
+	}
+	if _, _, err := w.Award("e-4", vo.ShareCoinReward, vo.ReasonEarnShare, nil, "SHARE:s-3", "2026-12-01", now); err != nil {
+		t.Fatalf("share reward next day: %v", err)
+	}
+}
+
+func TestShareRewardIsSmallerThanWorkoutReward(t *testing.T) {
+	if vo.ShareCoinReward <= 0 || vo.ShareCoinReward >= vo.WorkoutCoinReward {
+		t.Fatalf("ShareCoinReward = %d, want 0 < x < %d", vo.ShareCoinReward, vo.WorkoutCoinReward)
+	}
+	if !vo.ReasonEarnShare.IsEarn() || !vo.ReasonEarnShare.HasDailyCap() {
+		t.Fatal("EARN_SHARE must be an earn reason with a daily cap")
 	}
 }

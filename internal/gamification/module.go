@@ -142,6 +142,7 @@ func Initialize(ctx context.Context, deps ModuleDeps) (handler *gamificationGRPC
 			coordinator,
 			prCoordinatorAdapter{coordinator: coordinator},
 			nutritionCoordinatorAdapter{coordinator: coordinator},
+			command.NewRewardWorkoutShareHandler(awardCoinsHandler),
 			syncUserSnapshotHandler,
 		)
 	}

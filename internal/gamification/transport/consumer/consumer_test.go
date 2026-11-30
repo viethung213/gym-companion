@@ -296,3 +296,53 @@ func TestPersonalRecordConsumer_ProcessMessage_ErrorLogged(t *testing.T) {
 	assert.Len(t, logRepo.savedLogs, 1)
 	assert.Equal(t, "FAILED", logRepo.savedLogs[0].Status)
 }
+
+type mockShareHandler struct {
+	cmd *command.RewardWorkoutShareCommand
+	err error
+}
+
+func (m *mockShareHandler) Handle(_ context.Context, cmd *command.RewardWorkoutShareCommand) error {
+	m.cmd = cmd
+	return m.err
+}
+
+func TestWorkoutShareConsumer_ProcessMessage_Success(t *testing.T) {
+	logRepo := newMockOutboxLogRepo()
+	handler := &mockShareHandler{}
+	c := consumer.NewWorkoutShareConsumer(nil, handler, logRepo)
+
+	pBytes, _ := json.Marshal(map[string]interface{}{
+		"sessionId": "s-9",
+		"userId":    "u-9",
+		"sharedAt":  "2026-11-30T08:00:00Z",
+	})
+	bytes, _ := json.Marshal(consumer.CloudEvent{
+		ID:   "evt-share-1",
+		Type: "contracts.core.workout_execution.v1.workoutSessionShared",
+		Data: pBytes,
+	})
+
+	err := c.ProcessMessage(context.Background(), &kafka.Message{Key: []byte("u-9"), Value: bytes})
+	assert.NoError(t, err)
+	if assert.NotNil(t, handler.cmd) {
+		assert.Equal(t, "u-9", handler.cmd.UserID)
+		assert.Equal(t, "s-9", handler.cmd.SessionID)
+		assert.True(t, handler.cmd.SharedAt.Equal(time.Date(2026, 11, 30, 8, 0, 0, 0, time.UTC)))
+	}
+	assert.True(t, logRepo.processedMap["evt-share-1"])
+}
+
+func TestWorkoutShareConsumer_IgnoresOtherWorkoutEvents(t *testing.T) {
+	logRepo := newMockOutboxLogRepo()
+	handler := &mockShareHandler{}
+	c := consumer.NewWorkoutShareConsumer(nil, handler, logRepo)
+
+	bytes, _ := json.Marshal(consumer.CloudEvent{
+		ID:   "evt-done-1",
+		Type: "contracts.core.workout_execution.v1.workoutSessionCompleted",
+		Data: []byte(`{"sessionId":"s-1","userId":"u-1"}`),
+	})
+	assert.NoError(t, c.ProcessMessage(context.Background(), &kafka.Message{Value: bytes}))
+	assert.Nil(t, handler.cmd)
+}

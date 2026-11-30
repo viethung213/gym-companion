@@ -189,6 +189,7 @@ Tất cả các sự kiện bên dưới được định nghĩa tách riêng m�
 | `contracts.generic.auth.v1.userRegistered` | `auth` | Khởi tạo tức thì bộ hồ sơ Gamification (`user_xp = 0, level = 1`, `user_streak = 0`, `user_wallet = 0`) và snapshot (`display_name`, `avatar_url`). |
 | `contracts.core.workout_execution.v1.event.WorkoutSessionCompleted` | `workout_execution` | Điều phối qua `ActivityIngestionCoordinator` để cập nhật Streak, cộng XP, mở khóa Badges và thưởng FitCoins. |
 | `contracts.core.workout_execution.v1.event.NewPersonalRecordAchieved` | `workout_execution` | Thưởng thêm PR Bonus (+25 XP), huy hiệu `PR_BREAKER` và FitCoins (+20 xu PR, +15 xu huy hiệu). |
+| `contracts.core.workout_execution.v1.event.WorkoutSessionShared` | `workout_execution` | Thưởng $+5$ FitCoins (`EARN_SHARE`) khi chia sẻ buổi tập lên Community, tối đa 1 lần / ngày. Consumer group riêng `gamification-workout-share-group`. |
 | `contracts.core.nutrition.v1.event.DailyNutritionGoalAchieved` | `nutrition` | Duy trì Streak dinh dưỡng, thưởng $+30$ XP và $+3$ FitCoins (kèm thưởng cột mốc Streak nếu có). |
 
 ---

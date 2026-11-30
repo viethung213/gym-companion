@@ -131,6 +131,7 @@ CREATE TABLE IF NOT EXISTS gamification.user_wallet (
     last_workout_reward_date DATE,
     last_pr_reward_date DATE,
     last_nutrition_reward_date DATE,
+    last_share_reward_date DATE,
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     CONSTRAINT chk_user_wallet_balance_non_negative CHECK (balance >= 0)
@@ -158,5 +159,5 @@ CREATE INDEX IF NOT EXISTS idx_coin_ledger_user_created
 
 CREATE UNIQUE INDEX IF NOT EXISTS uq_coin_ledger_daily_cap
     ON gamification.coin_ledger (user_id, reason, activity_date)
-    WHERE reason IN ('EARN_WORKOUT', 'EARN_PR', 'EARN_NUTRITION');
+    WHERE reason IN ('EARN_WORKOUT', 'EARN_PR', 'EARN_NUTRITION', 'EARN_SHARE');
 

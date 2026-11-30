@@ -90,8 +90,11 @@ func (r *GormUserWalletRepository) Save(ctx context.Context, wallet *aggregate.U
 	model := walletDomainToModel(wallet)
 	db := GetDB(ctx, r.db)
 	err := db.Clauses(clause.OnConflict{
-		Columns:   []clause.Column{{Name: "user_id"}},
-		DoUpdates: clause.AssignmentColumns([]string{"balance", "last_workout_reward_date", "last_pr_reward_date", "last_nutrition_reward_date", "updated_at"}),
+		Columns: []clause.Column{{Name: "user_id"}},
+		DoUpdates: clause.AssignmentColumns([]string{
+			"balance", "last_workout_reward_date", "last_pr_reward_date",
+			"last_nutrition_reward_date", "last_share_reward_date", "updated_at",
+		}),
 	}).Create(model).Error
 	if err != nil {
 		return fmt.Errorf("save user_wallet: %w", err)
@@ -281,6 +284,7 @@ func walletModelToDomain(m *UserWalletModel) *aggregate.UserWallet {
 		formatOptionalDate(m.LastWorkoutRewardDate),
 		formatOptionalDate(m.LastPRRewardDate),
 		formatOptionalDate(m.LastNutritionRewardDate),
+		formatOptionalDate(m.LastShareRewardDate),
 		m.UpdatedAt,
 	)
 }
@@ -296,6 +300,7 @@ func walletDomainToModel(w *aggregate.UserWallet) *UserWalletModel {
 		LastWorkoutRewardDate:   parseOptionalDate(w.LastWorkoutRewardDate()),
 		LastPRRewardDate:        parseOptionalDate(w.LastPRRewardDate()),
 		LastNutritionRewardDate: parseOptionalDate(w.LastNutritionRewardDate()),
+		LastShareRewardDate:     parseOptionalDate(w.LastShareRewardDate()),
 		CreatedAt:               createdAt,
 		UpdatedAt:               w.UpdatedAt(),
 	}

@@ -30,6 +30,7 @@ Tính năng **Tiền Tệ Ảo FitCoins & Sổ Cái Bất Biến (FitCoins & Imm
 | **1. Hoàn thành buổi tập (`EARN_WORKOUT`)** | **$+10$** | **Tối đa 1 lần / ngày** (`last_workout_reward_date`) | `WORKOUT:{user_id}:{activity_date}` |
 | **2. Phá kỷ lục cá nhân (`EARN_PR`)** | **$+20$** | **Tối đa 1 lần / ngày** (`last_pr_reward_date`) | `PR:{user_id}:{activity_date}` |
 | **3. Kỷ luật dinh dưỡng (`EARN_NUTRITION`)** | **$+3$** | **Tối đa 1 lần / ngày** (`last_nutrition_reward_date`) | `NUTRITION:{user_id}:{activity_date}` |
+| **3b. Chia sẻ buổi tập (`EARN_SHARE`)** | **$+5$** (thấp hơn thưởng tập để không ai tập qua loa chỉ để share) | **Tối đa 1 lần / ngày** (`last_share_reward_date`); mỗi buổi chỉ share được 1 lần | `SHARE:{session_id}` |
 | **4. Mở khóa huy hiệu (`EARN_BADGE`)** | **$+15$** | 1 lần duy nhất cho mỗi huy hiệu trọn đời | `BADGE:{user_id}:{badge_code}` |
 | **5. Cột mốc Streak (`EARN_STREAK_MILESTONE`)** | **$+30 / +75 / +150 / +250 / +500 / +1500$** (mốc 7/14/30/50/100/365 ngày) | Khi chuỗi ngày chạm cột mốc | `STREAK_MILESTONE:{user_id}:{days}:{activity_date}` |
 

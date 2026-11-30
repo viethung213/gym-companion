@@ -17,6 +17,7 @@ import (
 type ConsumerManager struct {
 	userRegisteredConsumer      *UserRegisteredConsumer
 	workoutEventConsumer        *WorkoutEventConsumer
+	workoutShareConsumer        *WorkoutShareConsumer
 	personalRecordConsumer      *PersonalRecordConsumer
 	nutritionEventConsumer      *NutritionEventConsumer
 	userIdentityUpdatedConsumer *UserIdentityUpdatedConsumer
@@ -30,6 +31,7 @@ func NewConsumerManager(
 	coordinator *appService.ActivityIngestionCoordinator,
 	prHandler PersonalRecordHandler,
 	nutritionHandler NutritionActivityHandler,
+	shareHandler WorkoutShareHandler,
 	syncUserSnapshotHandler *command.SyncUserSnapshotHandler,
 ) *ConsumerManager {
 	if registry == nil {
@@ -61,6 +63,16 @@ func NewConsumerManager(
 		).WithDLQWriter(dlqWriter)
 	} else if err != nil {
 		slog.Warn("Failed to obtain gamification workout reader", slog.Any("error", err))
+	}
+
+	if shareReader, err := registry.GetReader("gamification-workout-share-group", "workout_execution.events"); err == nil && shareReader != nil {
+		mgr.workoutShareConsumer = NewWorkoutShareConsumer(
+			shareReader,
+			shareHandler,
+			outboxLogRepo,
+		).WithDLQWriter(dlqWriter)
+	} else if err != nil {
+		slog.Warn("Failed to obtain gamification workout share reader", slog.Any("error", err))
 	}
 
 	if prReader, err := registry.GetReader("gamification-pr-group", "workout_execution.events"); err == nil && prReader != nil {
@@ -112,6 +124,13 @@ func (m *ConsumerManager) Start(ctx context.Context) {
 		go func() {
 			defer m.wg.Done()
 			m.workoutEventConsumer.Start(ctx)
+		}()
+	}
+	if m.workoutShareConsumer != nil {
+		m.wg.Add(1)
+		go func() {
+			defer m.wg.Done()
+			m.workoutShareConsumer.Start(ctx)
 		}()
 	}
 	if m.personalRecordConsumer != nil {

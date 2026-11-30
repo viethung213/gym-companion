@@ -139,6 +139,7 @@ type UserWalletModel struct {
 	LastWorkoutRewardDate   *time.Time `gorm:"column:last_workout_reward_date;type:date"`
 	LastPRRewardDate        *time.Time `gorm:"column:last_pr_reward_date;type:date"`
 	LastNutritionRewardDate *time.Time `gorm:"column:last_nutrition_reward_date;type:date"`
+	LastShareRewardDate     *time.Time `gorm:"column:last_share_reward_date;type:date"`
 	CreatedAt               time.Time  `gorm:"column:created_at"`
 	UpdatedAt               time.Time  `gorm:"column:updated_at"`
 }
