@@ -166,6 +166,13 @@ service SocialService {
     };
   }
 
+  // One post by id, as the viewer may see it (NotFound when hidden or missing)
+  rpc GetFeedItem (contracts.supporting.social.v1.message.GetFeedItemRequest) returns (contracts.supporting.social.v1.message.GetFeedItemResponse) {
+    option (google.api.http) = {
+      get: "/api/v1/social/feed-items/{feed_item_id}"
+    };
+  }
+
   // Tìm kiếm bài viết theo từ khóa nội dung và người dùng
   rpc SearchPosts (contracts.supporting.social.v1.message.SearchPostsRequest) returns (contracts.supporting.social.v1.message.SearchPostsResponse) {
     option (google.api.http) = {

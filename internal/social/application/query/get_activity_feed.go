@@ -160,6 +160,10 @@ func (h *GetActivityFeedHandler) Handle(ctx context.Context, q GetActivityFeedQu
 		if needed > 0 && h.trendingCache != nil {
 			trendingItems = h.fetchTrendingItems(ctx, q.CurrentUserID, existingMap, needed)
 		}
+		// Trending posts are on the page too: the fresh-public top-up must skip them.
+		for _, item := range trendingItems {
+			existingMap[item.ID()] = true
+		}
 
 		// Bổ sung bài PUBLIC mới nhất vào phần discovery khi refresh (cursor rỗng)
 		// nếu Trending chưa lấp đủ slot discovery, giúp bài mới đăng xuất hiện ngay trên For You.
