@@ -241,7 +241,12 @@ func (s *InviteService) Subscribe(
 	if _, err := s.ownedResult(ctx, code, inviterID); err != nil {
 		return nil, nil, err
 	}
-	return s.deps.Store.SubscribeInvite(ctx, code)
+	events, unsubscribe, subscriptionErr = s.deps.Store.SubscribeInvite(ctx, code)
+	if subscriptionErr == nil || ctx.Err() != nil {
+		return events, unsubscribe, subscriptionErr
+	}
+	slog.WarnContext(ctx, "Solo invite subscription unavailable; polling invite result", "error", subscriptionErr)
+	return nil, func() {}, nil
 }
 
 func (s *InviteService) ownedResult(ctx context.Context, code, owner string) (*entity.InviteResult, error) {

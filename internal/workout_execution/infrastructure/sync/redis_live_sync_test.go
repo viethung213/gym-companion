@@ -22,6 +22,36 @@ func setupTestRedis(t *testing.T) (*RedisLiveSyncHub, *miniredis.Miniredis) {
 	return hub, mr
 }
 
+func TestRedisLiveSyncHub_WaitsForBothConnectedBeforeStarting(t *testing.T) {
+	hub, _ := setupTestRedis(t)
+	ctx := context.Background()
+	const matchID = "match-check-in-reconnect"
+	for _, step := range []func() error{
+		func() error { return hub.RegisterParticipant(ctx, matchID, "alice", "plank_01") },
+		func() error { return hub.UnregisterParticipant(ctx, matchID, "alice") },
+		func() error { return hub.RegisterParticipant(ctx, matchID, "bob", "plank_01") },
+	} {
+		if err := step(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if ready, err := hub.IsMatchReady(ctx, matchID); ready || err != nil {
+		t.Fatalf("only Bob is connected: ready=%t, err=%v", ready, err)
+	}
+	if err := hub.RegisterParticipant(ctx, matchID, "alice", "plank_01"); err != nil {
+		t.Fatal(err)
+	}
+	if ready, err := hub.IsMatchReady(ctx, matchID); !ready || err != nil {
+		t.Fatalf("both connected: ready=%t, err=%v", ready, err)
+	}
+	if err := hub.UnregisterParticipant(ctx, matchID, "bob"); err != nil {
+		t.Fatal(err)
+	}
+	if ready, err := hub.IsMatchReady(ctx, matchID); !ready || err != nil {
+		t.Fatalf("started match after one disconnect: ready=%t, err=%v", ready, err)
+	}
+}
+
 func TestRedisLiveSyncHub_RoomAdmission(t *testing.T) {
 	hub, _ := setupTestRedis(t)
 	ctx := context.Background()
