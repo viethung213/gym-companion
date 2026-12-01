@@ -20,8 +20,10 @@ func TestWorkoutExecution_ConcurrentVersionedSet_E2E(t *testing.T) {
 	defer suite.StopServer()
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
-	ctx = metadata.NewOutgoingContext(ctx, metadata.Pairs("x-user-id", uuid.NewString()))
-	started, err := suite.Client.StartWorkoutSession(ctx, &workoutexecutionv1message.StartWorkoutSessionRequest{PlanId: uuid.NewString()})
+	userID, planID := uuid.NewString(), uuid.NewString()
+	suite.AddPlan(userID, planID)
+	ctx = metadata.NewOutgoingContext(ctx, metadata.Pairs("x-user-id", userID))
+	started, err := suite.Client.StartWorkoutSession(ctx, &workoutexecutionv1message.StartWorkoutSessionRequest{PlanId: planID})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -76,8 +78,10 @@ func TestWorkoutExecution_VersionedRepReplacement_E2E(t *testing.T) {
 	defer suite.StopServer()
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
-	ctx = metadata.NewOutgoingContext(ctx, metadata.Pairs("x-user-id", uuid.NewString()))
-	started, err := suite.Client.StartWorkoutSession(ctx, &workoutexecutionv1message.StartWorkoutSessionRequest{PlanId: uuid.NewString()})
+	userID, planID := uuid.NewString(), uuid.NewString()
+	suite.AddPlan(userID, planID)
+	ctx = metadata.NewOutgoingContext(ctx, metadata.Pairs("x-user-id", userID))
+	started, err := suite.Client.StartWorkoutSession(ctx, &workoutexecutionv1message.StartWorkoutSessionRequest{PlanId: planID})
 	if err != nil {
 		t.Fatal(err)
 	}

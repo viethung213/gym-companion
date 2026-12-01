@@ -9,7 +9,6 @@ import (
 	"github.com/viethung213/gym-companion/internal/workout_execution/application/port"
 	"github.com/viethung213/gym-companion/internal/workout_execution/domain/aggregate"
 	"github.com/viethung213/gym-companion/internal/workout_execution/domain/derror"
-	"github.com/viethung213/gym-companion/internal/workout_execution/domain/repository"
 )
 
 // StartWorkoutSessionCommand contains parameters to start an ad-hoc session.
@@ -26,7 +25,7 @@ type StartWorkoutSessionResult struct {
 
 // StartWorkoutSessionHandler handles initiating an ad-hoc workout session.
 type StartWorkoutSessionHandler struct {
-	sessionRepo   repository.WorkoutSessionRepository
+	sessionRepo   port.WorkoutStartRepository
 	planClient    port.DailyWorkoutPlanClient
 	eventRecorder port.EventRecorder
 	txManager     port.TxManager
@@ -34,7 +33,7 @@ type StartWorkoutSessionHandler struct {
 
 // NewStartWorkoutSessionHandler constructs the command handler.
 func NewStartWorkoutSessionHandler(
-	sessionRepo repository.WorkoutSessionRepository,
+	sessionRepo port.WorkoutStartRepository,
 	planClient port.DailyWorkoutPlanClient,
 	eventRecorder port.EventRecorder,
 	txManager port.TxManager,
@@ -56,14 +55,28 @@ func (h *StartWorkoutSessionHandler) Handle(
 		return nil, apperror.ErrInvalidInput
 	}
 
-	if h.planClient != nil {
-		exists, planErr := h.planClient.ValidatePlanExists(ctx, cmd.UserID, cmd.PlanID)
-		if planErr != nil {
-			return nil, fmt.Errorf("%w: %w", apperror.ErrDailyPlanNotFound, planErr)
+	active, err := h.sessionRepo.FindActiveSessionByUserID(ctx, cmd.UserID)
+	if err != nil {
+		return nil, fmt.Errorf("query active workout: %w", err)
+	}
+	if active != nil {
+		if active.PlanID() != cmd.PlanID {
+			return nil, derror.ErrActiveSessionAlreadyExists
 		}
-		if !exists {
-			return nil, apperror.ErrDailyPlanNotFound
-		}
+		return startedSessionResult(active), nil
+	}
+	if h.planClient == nil {
+		return nil, apperror.ErrDailyPlanUnavailable
+	}
+	if h.txManager == nil {
+		return nil, apperror.ErrTransactionFailed
+	}
+	exists, planErr := h.planClient.ValidatePlanExists(ctx, cmd.UserID, cmd.PlanID)
+	if planErr != nil {
+		return nil, fmt.Errorf("%w: %w", apperror.ErrDailyPlanUnavailable, planErr)
+	}
+	if !exists {
+		return nil, apperror.ErrDailyPlanNotFound
 	}
 
 	sessionID := uuid.NewString()
@@ -73,6 +86,9 @@ func (h *StartWorkoutSessionHandler) Handle(
 	}
 
 	saveFunc := func(txCtx context.Context) error {
+		if err := h.sessionRepo.LockUserStart(txCtx, cmd.UserID); err != nil {
+			return fmt.Errorf("lock workout start: %w", err)
+		}
 		activeSession, err := h.sessionRepo.FindActiveSessionByUserID(txCtx, cmd.UserID)
 		if err != nil {
 			return fmt.Errorf("failed to query active sessions: %w", err)
@@ -85,6 +101,19 @@ func (h *StartWorkoutSessionHandler) Handle(
 				return nil
 			}
 			return derror.ErrActiveSessionAlreadyExists
+		}
+		existing, err := h.sessionRepo.FindFirstSessionByPlan(txCtx, cmd.UserID, cmd.PlanID)
+		if err != nil {
+			return fmt.Errorf("query workout plan history: %w", err)
+		}
+		if existing != nil {
+			if existing.Status() != aggregate.StatusScheduled {
+				return apperror.ErrPlanAlreadyUsed
+			}
+			if err := existing.Start(); err != nil {
+				return err
+			}
+			session = existing
 		}
 
 		if err := h.sessionRepo.Save(txCtx, session); err != nil {
@@ -99,16 +128,13 @@ func (h *StartWorkoutSessionHandler) Handle(
 		return nil
 	}
 
-	if h.txManager != nil {
-		if err := h.txManager.WithTransaction(ctx, saveFunc); err != nil {
-			return nil, fmt.Errorf("failed to execute start session tx: %w", err)
-		}
-	} else {
-		if err := saveFunc(ctx); err != nil {
-			return nil, err
-		}
+	if err := h.txManager.WithTransaction(ctx, saveFunc); err != nil {
+		return nil, fmt.Errorf("start workout transaction: %w", err)
 	}
+	return startedSessionResult(session), nil
+}
 
+func startedSessionResult(session *aggregate.WorkoutSession) *StartWorkoutSessionResult {
 	var startedAtStr string
 	if session.StartedAt() != nil {
 		startedAtStr = session.StartedAt().Format("2006-01-02T15:04:05Z07:00")
@@ -117,5 +143,5 @@ func (h *StartWorkoutSessionHandler) Handle(
 	return &StartWorkoutSessionResult{
 		SessionID: session.ID(),
 		StartedAt: startedAtStr,
-	}, nil
+	}
 }

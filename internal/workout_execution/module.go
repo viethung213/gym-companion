@@ -23,6 +23,7 @@ import (
 	workoutEvent "github.com/viethung213/gym-companion/internal/workout_execution/infrastructure/event"
 	workoutKafka "github.com/viethung213/gym-companion/internal/workout_execution/infrastructure/kafka"
 	"github.com/viethung213/gym-companion/internal/workout_execution/infrastructure/persistence"
+	"github.com/viethung213/gym-companion/internal/workout_execution/infrastructure/planclient"
 	workoutRule "github.com/viethung213/gym-companion/internal/workout_execution/infrastructure/rule"
 	workoutStorage "github.com/viethung213/gym-companion/internal/workout_execution/infrastructure/storage"
 	workoutSync "github.com/viethung213/gym-companion/internal/workout_execution/infrastructure/sync"
@@ -36,13 +37,18 @@ import (
 
 // ModuleDeps contains external dependencies required to boot the Workout Execution module.
 type ModuleDeps struct {
-	DB            *sql.DB
-	KafkaRegistry *sharedKafka.Registry
-	RedisClient   *redis.Client
+	DB             *sql.DB
+	KafkaRegistry  *sharedKafka.Registry
+	RedisClient    *redis.Client
+	GatewayURL     string
+	InternalSecret string
 }
 
 // Initialize wires dependencies, registers gRPC services, and starts background workers.
 func Initialize(ctx context.Context, deps ModuleDeps) (*workoutGRPC.GRPCHandler, func(), error) {
+	if deps.GatewayURL == "" || deps.InternalSecret == "" {
+		return nil, nil, errors.New("workout execution requires gateway URL and internal secret")
+	}
 
 	gormLogger := logger.Default.LogMode(logger.Warn)
 
@@ -69,7 +75,8 @@ func Initialize(ctx context.Context, deps ModuleDeps) (*workoutGRPC.GRPCHandler,
 	storageProvider := workoutStorage.NewS3StorageProviderFromEnv()
 
 	// Initialize Command Handlers
-	startSessionHandler := command.NewStartWorkoutSessionHandler(sessionRepo, nil, eventRecorder, txManager)
+	planClient := planclient.NewConnectPlanClient(deps.GatewayURL, deps.InternalSecret, nil)
+	startSessionHandler := command.NewStartWorkoutSessionHandler(sessionRepo, planClient, eventRecorder, txManager)
 	startScheduledSessionHandler := command.NewStartScheduledWorkoutSessionHandler(sessionRepo, eventRecorder, txManager)
 	logSetHandler := command.NewLogWorkoutSetHandler(sessionRepo, eventRecorder, txManager)
 	completeSessionHandler := command.NewCompleteWorkoutSessionHandler(sessionRepo, loadGuard, nil, eventRecorder, txManager)

@@ -151,9 +151,11 @@ func run() error {
 
 	// Initialize Workout Execution Module
 	workoutServer, shutdownWorkout, err := workoutexecution.Initialize(ctx, workoutexecution.ModuleDeps{
-		DB:            workoutDB,
-		KafkaRegistry: kafkaRegistry,
-		RedisClient:   redisClient,
+		DB:             workoutDB,
+		KafkaRegistry:  kafkaRegistry,
+		RedisClient:    redisClient,
+		GatewayURL:     gatewayURL,
+		InternalSecret: internalSecret,
 	})
 	if err != nil {
 		return fmt.Errorf("initialize workout execution module: %w", err)

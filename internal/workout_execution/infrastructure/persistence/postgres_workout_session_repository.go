@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/viethung213/gym-companion/internal/workout_execution/application/port"
 	"github.com/viethung213/gym-companion/internal/workout_execution/domain/aggregate"
 	"github.com/viethung213/gym-companion/internal/workout_execution/domain/derror"
 	"github.com/viethung213/gym-companion/internal/workout_execution/domain/repository"
@@ -20,6 +21,7 @@ type PostgresWorkoutSessionRepository struct {
 }
 
 var _ repository.WorkoutSessionRepository = (*PostgresWorkoutSessionRepository)(nil)
+var _ port.WorkoutStartRepository = (*PostgresWorkoutSessionRepository)(nil)
 
 // NewPostgresWorkoutSessionRepository constructs repository.
 func NewPostgresWorkoutSessionRepository(db *gorm.DB) *PostgresWorkoutSessionRepository {
@@ -135,6 +137,33 @@ func (r *PostgresWorkoutSessionRepository) FindActiveSessionByUserID(ctx context
 			return nil, nil
 		}
 		return nil, fmt.Errorf("failed to find active session: %w", err)
+	}
+	return SessionToDomain(&model), nil
+}
+
+func (r *PostgresWorkoutSessionRepository) LockUserStart(ctx context.Context, userID string) error {
+	if GetTx(ctx) == nil {
+		return errors.New("workout start lock requires a transaction")
+	}
+	if err := GetDB(ctx, r.db).Exec(
+		"SELECT pg_advisory_xact_lock(hashtextextended(?, 0))", "workout-start:"+userID,
+	).Error; err != nil {
+		return fmt.Errorf("lock user workout start: %w", err)
+	}
+	return nil
+}
+
+func (r *PostgresWorkoutSessionRepository) FindFirstSessionByPlan(
+	ctx context.Context, userID, planID string,
+) (*aggregate.WorkoutSession, error) {
+	var model WorkoutSessionModel
+	err := GetDB(ctx, r.db).Where("user_id = ? AND plan_id = ?", userID, planID).
+		Order("created_at ASC, id ASC").First(&model).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("find first workout by plan: %w", err)
 	}
 	return SessionToDomain(&model), nil
 }
