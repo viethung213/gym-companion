@@ -23,6 +23,7 @@ func TestWorkoutExecution_FullLifecycle_E2E(t *testing.T) {
 
 	userID := uuid.NewString()
 	planID := uuid.NewString()
+	suite.AddPlan(userID, planID)
 	ctx := metadata.NewOutgoingContext(context.Background(), metadata.Pairs("x-user-id", userID))
 
 	// 2. Query Seeded Motion Specification
@@ -140,8 +141,10 @@ func TestWorkoutExecution_FullLifecycle_E2E(t *testing.T) {
 	// 11. Test Abort Flow on a New Session
 	userID2 := uuid.NewString()
 	ctx2 := metadata.NewOutgoingContext(context.Background(), metadata.Pairs("x-user-id", userID2))
+	planID2 := uuid.NewString()
+	suite.AddPlan(userID2, planID2)
 	start2, err := suite.Client.StartWorkoutSession(ctx2, &workoutexecutionv1message.StartWorkoutSessionRequest{
-		PlanId: planID,
+		PlanId: planID2,
 	})
 	if err != nil {
 		t.Fatalf("StartWorkoutSession 2 failed: %v", err)

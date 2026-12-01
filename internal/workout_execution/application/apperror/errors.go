@@ -6,6 +6,8 @@ import "errors"
 var (
 	ErrInvalidInput               = errors.New("invalid request parameters")
 	ErrDailyPlanNotFound          = errors.New("daily workout plan not found")
+	ErrDailyPlanUnavailable       = errors.New("workout plan validation unavailable")
+	ErrPlanAlreadyUsed            = errors.New("this workout plan already has a finished session")
 	ErrExerciseCatalogUnavailable = errors.New("exercise catalog service unavailable")
 	ErrUserProfileUnavailable     = errors.New("user profile service unavailable")
 	ErrEventPublishFailed         = errors.New("failed to publish outbox event")

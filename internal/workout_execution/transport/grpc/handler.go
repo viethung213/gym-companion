@@ -861,9 +861,14 @@ func toGRPCError(msg string, err error) error {
 	switch {
 	// 404 Not Found
 	case errors.Is(err, derror.ErrWorkoutSessionNotFound),
+		errors.Is(err, apperror.ErrDailyPlanNotFound),
 		errors.Is(err, derror.ErrMotionSpecNotFound),
 		errors.Is(err, derror.ErrPersonalRecordNotFound):
 		return status.Errorf(codes.NotFound, "%s: %v", msg, err)
+	case errors.Is(err, apperror.ErrDailyPlanUnavailable):
+		return status.Errorf(codes.Unavailable, "%s: %v", msg, err)
+	case errors.Is(err, apperror.ErrPlanAlreadyUsed):
+		return status.Errorf(codes.AlreadyExists, "%s: %v", msg, err)
 
 	// 400 Bad Request / Invalid Argument
 	case errors.Is(err, apperror.ErrInvalidInput),
