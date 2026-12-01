@@ -1,6 +1,6 @@
 # Native gRPC HTTPS edge
 
-Prepared for VPS `180.93.42.156`; not deployed by local validation. The edge exposes TLS on 443, forwards native gRPC over HTTP/2, and forwards existing Connect/gRPC-Web requests over HTTP/1.1 to the gateway. The gateway continues using HTTP/2 to services.
+Deployed to VPS `180.93.42.156` on 01/12/2026 as an isolated edge at `/opt/fitai-tls`. The edge exposes TLS on 443, forwards native gRPC over HTTP/2, and forwards existing Connect/gRPC-Web requests over HTTP/1.1 to the gateway. Public native/Connect reads, TLS verification and renewal checks passed; authenticated mobile flows and backend rollout remain separate gates. See [operations and observed limits](OPERATIONS.md).
 
 Before rollout, verify ownership/access to the VPS, free inbound ports 80/443, firewall rules, gateway container/network, backups and the exact gateway image digest. Do not expose the admin port through this edge.
 
@@ -31,7 +31,7 @@ sudo systemctl start fitai-tls-renew.service
 sudo systemctl list-timers fitai-tls-renew.timer
 ```
 
-Check `journalctl -u fitai-tls-renew.service` and connect failures/expiry to the VPS monitoring system. These commands have not been run against the VPS. Change the unit paths if the checkout is elsewhere.
+Check `journalctl -u fitai-tls-renew.service` and connect failures/expiry to the VPS monitoring system. The VPS installation uses `/opt/fitai-tls` in both unit paths; the timer is enabled and its first service run succeeded. External alert delivery remains unconfigured. Change the unit paths if the checkout is elsewhere.
 
 Local/CI syntax validation: `sh infra/gateway/tls/validate.sh`. This uses a disposable self-signed certificate, starts no public server and requests no ACME certificate. It requires Docker Compose, Python 3 and OpenSSL. The gateway image workflow runs it before Go tests and publishing.
 
