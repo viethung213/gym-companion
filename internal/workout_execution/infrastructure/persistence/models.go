@@ -50,6 +50,7 @@ type WorkoutSetLogModel struct {
 	RPE         float32       `gorm:"column:rpe"`
 	CameraAngle string        `gorm:"column:camera_angle"`
 	CreatedAt   time.Time     `gorm:"column:created_at"`
+	Version     int64         `gorm:"column:version"`
 	Reps        []RepLogModel `gorm:"foreignKey:SetLogID;constraint:OnDelete:CASCADE"`
 }
 
@@ -204,6 +205,7 @@ func SessionToPersistence(session *aggregate.WorkoutSession) *WorkoutSessionMode
 			RPE:         set.RPE,
 			CameraAngle: set.CameraAngle,
 			CreatedAt:   set.CreatedAt,
+			Version:     set.Version,
 			Reps:        make([]RepLogModel, 0, len(set.Reps)),
 		}
 
@@ -267,6 +269,7 @@ func SessionToDomain(m *WorkoutSessionModel) *aggregate.WorkoutSession {
 			CameraAngle: sm.CameraAngle,
 			Reps:        reps,
 			CreatedAt:   sm.CreatedAt,
+			Version:     sm.Version,
 		})
 	}
 

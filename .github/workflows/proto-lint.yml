@@ -24,6 +24,8 @@ jobs:
     steps:
       - name: Checkout Code
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - name: Setup Buf CLI
         uses: bufbuild/buf-setup-action@v1
@@ -32,10 +34,14 @@ jobs:
           # every job on the runner's IP and regularly runs out.
           github_token: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Update Buf Schema Dependencies
-        run: buf dep update proto
-
       - name: Lint Protobuf Files
         uses: bufbuild/buf-lint-action@v1
         with:
           input: 'proto'
+
+      - name: Check backward compatibility
+        env:
+          BASE_REF: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          test -n "$BASE_REF"
+          buf breaking proto --against ".git#ref=${BASE_REF},subdir=proto"
