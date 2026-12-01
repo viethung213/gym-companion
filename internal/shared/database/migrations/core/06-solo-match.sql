@@ -21,9 +21,6 @@ CREATE TABLE IF NOT EXISTS solo_match.outbox (
     locked_until TIMESTAMP WITH TIME ZONE
 );
 
-ALTER TABLE solo_match.outbox ADD COLUMN IF NOT EXISTS aggregate_type VARCHAR(255);
-ALTER TABLE solo_match.outbox ADD COLUMN IF NOT EXISTS aggregate_id VARCHAR(255);
-
 CREATE TABLE IF NOT EXISTS solo_match.outbox_log (
     id UUID PRIMARY KEY,
     event_id UUID NOT NULL UNIQUE,
@@ -47,13 +44,11 @@ CREATE TABLE IF NOT EXISTS solo_match.user_snapshots (
     synced_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT NOW()
 );
 
-ALTER TABLE solo_match.user_snapshots ADD COLUMN IF NOT EXISTS xp BIGINT NOT NULL DEFAULT 0;
-
--- 3. SOLO MATCHES (Match lifecycle & final outcome)
+-- 3. SOLO MATCHES (Match lifecycle & final outcome; exercise_name stored as EN/VI JSONB)
 CREATE TABLE IF NOT EXISTS solo_match.solo_matches (
     id UUID PRIMARY KEY,
     exercise_id VARCHAR(64) NOT NULL,
-    exercise_name VARCHAR(128) NOT NULL,
+    exercise_name JSONB NOT NULL,
     challenge_type VARCHAR(32) NOT NULL,
     status VARCHAR(32) NOT NULL,
     winner_id UUID NULL,

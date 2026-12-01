@@ -21,9 +21,6 @@ CREATE TABLE IF NOT EXISTS nutrition.outbox (
     locked_until TIMESTAMP WITH TIME ZONE
 );
 
-ALTER TABLE nutrition.outbox ADD COLUMN IF NOT EXISTS aggregate_type VARCHAR(255);
-ALTER TABLE nutrition.outbox ADD COLUMN IF NOT EXISTS aggregate_id VARCHAR(255);
-
 CREATE TABLE IF NOT EXISTS nutrition.outbox_log (
     id UUID PRIMARY KEY,
     event_id UUID NOT NULL UNIQUE,
@@ -38,10 +35,10 @@ CREATE TABLE IF NOT EXISTS nutrition.outbox_log (
 CREATE INDEX IF NOT EXISTS idx_nutrition_outbox_log_event_status ON nutrition.outbox_log (event_id, status);
 CREATE UNIQUE INDEX IF NOT EXISTS ux_nutrition_outbox_log_event_id ON nutrition.outbox_log (event_id);
 
--- 2. FOOD ITEMS (Catalog & Partner Products per 100g)
+-- 2. FOOD ITEMS (Catalog & Partner Products per 100g, EN/VI JSONB)
 CREATE TABLE IF NOT EXISTS nutrition.food_items (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-    name VARCHAR(255) NOT NULL,
+    name JSONB NOT NULL,
     category VARCHAR(100) NOT NULL,
     calories_per_100g NUMERIC(6, 2) NOT NULL,
     protein_per_100g NUMERIC(6, 2) NOT NULL,
@@ -61,12 +58,14 @@ CREATE TABLE IF NOT EXISTS nutrition.food_items (
 CREATE INDEX IF NOT EXISTS idx_food_items_category ON nutrition.food_items(category);
 CREATE INDEX IF NOT EXISTS idx_food_items_status ON nutrition.food_items(status);
 CREATE INDEX IF NOT EXISTS idx_food_items_cost_tier ON nutrition.food_items(cost_tier);
+CREATE INDEX IF NOT EXISTS idx_food_items_name_en ON nutrition.food_items ((LOWER(name->>'en')));
+CREATE INDEX IF NOT EXISTS idx_food_items_name_vi ON nutrition.food_items ((LOWER(name->>'vi')));
 
--- 3. RECIPES (Recipe Cache from AI)
+-- 3. RECIPES (Recipe Cache from AI with JSONB EN/VI Lazy Translate & Cache)
 CREATE TABLE IF NOT EXISTS nutrition.recipes (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     ingredient_hash VARCHAR(255) NOT NULL UNIQUE,
-    recipe_name VARCHAR(255) NOT NULL,
+    recipe_name JSONB NOT NULL,
     cooking_style VARCHAR(100) NOT NULL,
     ingredients_json JSONB NOT NULL,
     cooking_steps JSONB NOT NULL,
@@ -80,6 +79,7 @@ CREATE TABLE IF NOT EXISTS nutrition.nutrition_plans (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     user_id UUID NOT NULL,
     plan_date DATE NOT NULL,
+    locale VARCHAR(10) NOT NULL DEFAULT 'en',
     target_calories NUMERIC(6, 2) NOT NULL,
     target_protein NUMERIC(6, 2) NOT NULL,
     target_carbs NUMERIC(6, 2) NOT NULL,
@@ -87,7 +87,8 @@ CREATE TABLE IF NOT EXISTS nutrition.nutrition_plans (
     meals_json JSONB NOT NULL,
     created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
     updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
-    CONSTRAINT unique_user_plan_date UNIQUE(user_id, plan_date)
+    CONSTRAINT unique_user_plan_date UNIQUE(user_id, plan_date),
+    CONSTRAINT chk_nutrition_plans_locale CHECK (locale IN ('en', 'vi'))
 );
 
 CREATE INDEX IF NOT EXISTS idx_nutrition_plans_user_date ON nutrition.nutrition_plans(user_id, plan_date);
@@ -105,7 +106,7 @@ CREATE TABLE IF NOT EXISTS nutrition.meal_logs (
     history_id UUID NOT NULL REFERENCES nutrition.meal_histories(id) ON DELETE CASCADE,
     user_id UUID NOT NULL,
     meal_type VARCHAR(50) NOT NULL,
-    meal_name VARCHAR(255) NOT NULL,
+    meal_name JSONB NOT NULL,
     portion VARCHAR(100),
     calories NUMERIC(6, 2) NOT NULL,
     protein NUMERIC(6, 2) NOT NULL,
@@ -128,14 +129,14 @@ CREATE TABLE IF NOT EXISTS nutrition.user_meal_schedules (
 
 CREATE INDEX IF NOT EXISTS idx_user_meal_schedules_user ON nutrition.user_meal_schedules(user_id);
 
--- 8. WEEKLY NUTRITION INSIGHTS
+-- 8. WEEKLY NUTRITION INSIGHTS (summary stored as JSONB EN/VI for Lazy Translate & Cache)
 CREATE TABLE IF NOT EXISTS nutrition.weekly_insights (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     user_id UUID NOT NULL,
     start_date DATE NOT NULL,
     end_date DATE NOT NULL,
     overall_score INT NOT NULL,
-    summary TEXT NOT NULL,
+    summary JSONB NOT NULL,
     predicted_cooking_style TEXT NOT NULL,
     preferred_ingredients JSONB NOT NULL DEFAULT '[]'::jsonb,
     improvement_areas JSONB NOT NULL DEFAULT '[]'::jsonb,

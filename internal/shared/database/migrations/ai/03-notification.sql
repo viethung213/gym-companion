@@ -62,8 +62,10 @@ CREATE TABLE IF NOT EXISTS notification.user_settings (
     enable_sms BOOLEAN DEFAULT TRUE NOT NULL,
     quiet_hours_start VARCHAR(10) DEFAULT '' NOT NULL,
     quiet_hours_end VARCHAR(10) DEFAULT '' NOT NULL,
+    preferred_locale VARCHAR(10) DEFAULT 'en' NOT NULL,
     created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP NOT NULL,
-    updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP NOT NULL
+    updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    CONSTRAINT chk_notification_user_settings_locale CHECK (preferred_locale IN ('en', 'vi'))
 );
 
 -- 4. IN-APP NOTIFICATIONS
@@ -71,6 +73,7 @@ CREATE TABLE IF NOT EXISTS notification.in_app_notifications (
     id UUID PRIMARY KEY,
     event_id VARCHAR(255),
     user_id VARCHAR(255) NOT NULL,
+    template_key VARCHAR(100) DEFAULT '' NOT NULL,
     title VARCHAR(255) NOT NULL,
     body TEXT NOT NULL,
     data JSONB DEFAULT '{}'::jsonb NOT NULL,
@@ -82,12 +85,12 @@ CREATE TABLE IF NOT EXISTS notification.in_app_notifications (
 CREATE INDEX IF NOT EXISTS idx_notification_in_app_notifications_user_id 
     ON notification.in_app_notifications (user_id, created_at DESC);
 
--- 5. SYSTEM ANNOUNCEMENTS (Broadcast Notifications)
+-- 5. SYSTEM ANNOUNCEMENTS (Broadcast Notifications, EN/VI JSONB)
 CREATE TABLE IF NOT EXISTS notification.system_announcements (
     id UUID PRIMARY KEY,
     event_id VARCHAR(255) UNIQUE,
-    title VARCHAR(255) NOT NULL,
-    body TEXT NOT NULL,
+    title JSONB NOT NULL,
+    body JSONB NOT NULL,
     data JSONB DEFAULT '{}'::jsonb NOT NULL,
     created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP NOT NULL
 );

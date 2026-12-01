@@ -31,9 +31,6 @@ CREATE TABLE IF NOT EXISTS exercise.outbox (
     locked_until TIMESTAMP WITH TIME ZONE
 );
 
-ALTER TABLE exercise.outbox ADD COLUMN IF NOT EXISTS aggregate_type VARCHAR(255);
-ALTER TABLE exercise.outbox ADD COLUMN IF NOT EXISTS aggregate_id VARCHAR(255);
-
 CREATE TABLE IF NOT EXISTS exercise.outbox_log (
     id UUID PRIMARY KEY,
     event_id UUID NOT NULL UNIQUE,
@@ -54,7 +51,7 @@ CREATE UNIQUE INDEX IF NOT EXISTS ux_exercise_outbox_log_event_id ON exercise.ou
 CREATE TABLE IF NOT EXISTS exercise.exercises (
     id VARCHAR(255) PRIMARY KEY,
     slug TEXT NOT NULL,
-    name TEXT NOT NULL,
+    name JSONB NOT NULL,
     primary_muscle TEXT NOT NULL,
     secondary_muscles TEXT[] NOT NULL DEFAULT '{}',
     equipment TEXT NOT NULL,
@@ -62,7 +59,7 @@ CREATE TABLE IF NOT EXISTS exercise.exercises (
     level TEXT NOT NULL,
     force TEXT,
     mechanic TEXT,
-    instructions TEXT[] NOT NULL DEFAULT '{}',
+    instructions JSONB NOT NULL DEFAULT '{}'::jsonb,
     images TEXT[] NOT NULL DEFAULT '{}',
     video_url VARCHAR(1024),
     measurement_type VARCHAR(32) NOT NULL DEFAULT 'REPS',
@@ -124,19 +121,10 @@ CREATE TABLE IF NOT EXISTS exercise.exercises (
     )
 );
 
--- Lifecycle is DRAFT -> ACTIVE <-> ARCHIVED; databases created before PENDING_APPROVAL
--- was dropped get the narrower constraint too (no row can hold it: no RPC sets it).
-DO $$ BEGIN
-    IF EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'chk_exercises_status'
-               AND pg_get_constraintdef(oid) LIKE '%PENDING_APPROVAL%') THEN
-        ALTER TABLE exercise.exercises DROP CONSTRAINT chk_exercises_status;
-        ALTER TABLE exercise.exercises ADD CONSTRAINT chk_exercises_status CHECK (status IN ('DRAFT', 'ACTIVE', 'ARCHIVED'));
-    END IF;
-END $$;
-
 CREATE INDEX IF NOT EXISTS idx_exercises_status_primary_muscle ON exercise.exercises (status, primary_muscle);
 CREATE INDEX IF NOT EXISTS idx_exercises_secondary_muscles ON exercise.exercises USING gin (secondary_muscles);
-CREATE INDEX IF NOT EXISTS idx_exercises_name_trgm ON exercise.exercises USING gin (name gin_trgm_ops);
+CREATE INDEX IF NOT EXISTS idx_exercises_name_en_trgm ON exercise.exercises USING gin ((name->>'en') gin_trgm_ops);
+CREATE INDEX IF NOT EXISTS idx_exercises_name_vi_trgm ON exercise.exercises USING gin ((name->>'vi') gin_trgm_ops);
 CREATE INDEX IF NOT EXISTS idx_exercises_equipment_category ON exercise.exercises (equipment, category);
 CREATE INDEX IF NOT EXISTS idx_exercises_motion_slug ON exercise.exercises (motion_slug) WHERE motion_slug IS NOT NULL;
 CREATE INDEX IF NOT EXISTS idx_exercises_ai_supported_active ON exercise.exercises (id) WHERE status = 'ACTIVE' AND has_ai_supported = true;
