@@ -172,7 +172,7 @@ func TestGRPCHandler(t *testing.T) {
 	// 0. JoinQueue rejects when active match exists
 	pActive1, _ := entity.NewMatchParticipant("p_active_1", "m_active", "user_1")
 	pActive2, _ := entity.NewMatchParticipant("p_active_2", "m_active", "user_2")
-	activeMatch, _ := aggregate.NewSoloMatch("m_active", "ex_1", "Push Up", valueobject.ChallengeTypeReps, []*entity.MatchParticipant{pActive1, pActive2}, now)
+	activeMatch, _ := aggregate.NewSoloMatchWithSource("m_active", "ex_1", "Push Up", valueobject.ChallengeTypeReps, []*entity.MatchParticipant{pActive1, pActive2}, valueobject.MatchSourceQueue, now)
 	matchRepo.activeMatch = activeMatch
 
 	activeErr := handler.JoinQueue(&solomatchv1message.JoinQueueRequest{}, &mockStreamServer{ctx: ctx})
@@ -189,7 +189,7 @@ func TestGRPCHandler(t *testing.T) {
 
 	p1, _ := entity.NewMatchParticipant("p_1", "m_1", "user_1")
 	p2, _ := entity.NewMatchParticipant("p_2", "m_1", "user_2")
-	match, _ := aggregate.NewSoloMatch("m_1", "ex_1", "Push Up", valueobject.ChallengeTypeReps, []*entity.MatchParticipant{p1, p2}, now)
+	match, _ := aggregate.NewSoloMatchWithSource("m_1", "ex_1", "Push Up", valueobject.ChallengeTypeReps, []*entity.MatchParticipant{p1, p2}, valueobject.MatchSourceQueue, now)
 	_ = matchRepo.Save(ctx, match)
 
 	// Bắn sự kiện match found sau 100ms

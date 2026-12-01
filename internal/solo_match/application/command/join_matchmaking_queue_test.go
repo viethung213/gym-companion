@@ -132,7 +132,7 @@ func TestJoinMatchmakingQueueHandler(t *testing.T) {
 	t.Run("fails when user already has an active match", func(t *testing.T) {
 		p1, _ := entity.NewMatchParticipant("p_1", "m_1", "user_player_1")
 		p2, _ := entity.NewMatchParticipant("p_2", "m_1", "user_player_2")
-		activeMatch, _ := aggregate.NewSoloMatch("m_1", "ex_1", "Push Up", valueobject.ChallengeTypeReps, []*entity.MatchParticipant{p1, p2}, time.Now().UTC())
+		activeMatch, _ := aggregate.NewSoloMatchWithSource("m_1", "ex_1", "Push Up", valueobject.ChallengeTypeReps, []*entity.MatchParticipant{p1, p2}, valueobject.MatchSourceQueue, time.Now().UTC())
 
 		queuePort := &joinQueuePortMock{enqueued: make([]*aggregate.MatchmakingTicket, 0)}
 		matchRepo := &joinMatchRepoMock{activeMatch: activeMatch}

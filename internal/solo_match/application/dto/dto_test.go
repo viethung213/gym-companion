@@ -15,12 +15,13 @@ func TestToSoloMatchDTO(t *testing.T) {
 	p1, _ := entity.NewMatchParticipant("p1", "match_1", "user_1")
 	p2, _ := entity.NewMatchParticipant("p2", "match_1", "user_2")
 
-	match, err := aggregate.NewSoloMatch(
+	match, err := aggregate.NewSoloMatchWithSource(
 		"match_1",
 		"ex_pushup",
 		"Push Up Challenge",
 		valueobject.ChallengeTypeReps,
 		[]*entity.MatchParticipant{p1, p2},
+		valueobject.MatchSourceQueue,
 		now,
 	)
 	if err != nil {
@@ -58,12 +59,13 @@ func TestToSoloMatchDTO_WithBotPersona(t *testing.T) {
 	p1, _ := entity.NewMatchParticipant("p1", "match_2", "user_1")
 	p2, _ := entity.NewMatchParticipant("p2", "match_2", botID)
 
-	match, err := aggregate.NewSoloMatch(
+	match, err := aggregate.NewSoloMatchWithSource(
 		"match_2",
 		"ex_pushup",
 		"Push Up Challenge",
 		valueobject.ChallengeTypeReps,
 		[]*entity.MatchParticipant{p1, p2},
+		valueobject.MatchSourceQueue,
 		now,
 	)
 	if err != nil {

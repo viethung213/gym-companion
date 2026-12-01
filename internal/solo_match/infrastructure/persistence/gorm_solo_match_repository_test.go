@@ -86,9 +86,9 @@ func TestGORMSoloMatchRepository_SaveAndFindByID(t *testing.T) {
 		t.Fatalf("create p2: %v", err)
 	}
 
-	match, err := aggregate.NewSoloMatch(
+	match, err := aggregate.NewSoloMatchWithSource(
 		"m_1", "ex_1", "Push-ups", valueobject.ChallengeTypeReps,
-		[]*entity.MatchParticipant{p1, p2}, now,
+		[]*entity.MatchParticipant{p1, p2}, valueobject.MatchSourceQueue, now,
 	)
 	if err != nil {
 		t.Fatalf("create match: %v", err)
@@ -152,9 +152,9 @@ func TestGORMSoloMatchRepository_UpdateOnConflict(t *testing.T) {
 
 	p1, _ := entity.NewMatchParticipant("p_10", "m_10", "u_10")
 	p2, _ := entity.NewMatchParticipant("p_20", "m_10", "u_20")
-	match, err := aggregate.NewSoloMatch(
+	match, err := aggregate.NewSoloMatchWithSource(
 		"m_10", "ex_pullup", "Pull-ups", valueobject.ChallengeTypeReps,
-		[]*entity.MatchParticipant{p1, p2}, now,
+		[]*entity.MatchParticipant{p1, p2}, valueobject.MatchSourceQueue, now,
 	)
 	if err != nil {
 		t.Fatalf("create match: %v", err)
@@ -244,9 +244,9 @@ func TestGORMSoloMatchRepository_FindActiveByUserID(t *testing.T) {
 
 	p1, _ := entity.NewMatchParticipant("p_active_1", "m_active", "u_user_active")
 	p2, _ := entity.NewMatchParticipant("p_active_2", "m_active", "u_opponent")
-	matchActive, _ := aggregate.NewSoloMatch(
+	matchActive, _ := aggregate.NewSoloMatchWithSource(
 		"m_active", "ex_1", "Plank", valueobject.ChallengeTypeDuration,
-		[]*entity.MatchParticipant{p1, p2}, now,
+		[]*entity.MatchParticipant{p1, p2}, valueobject.MatchSourceQueue, now,
 	)
 	_ = matchActive.ActivateRoom(now)
 	_ = repo.Save(ctx, matchActive)
@@ -295,7 +295,7 @@ func TestGORMSoloMatchRepository_FindUnreadyExpiredMatches(t *testing.T) {
 
 	pUnready1, _ := entity.NewMatchParticipant("pu_1", "m_unready_exp", "u9")
 	pUnready2, _ := entity.NewMatchParticipant("pu_2", "m_unready_exp", "u10")
-	mUnready, _ := aggregate.NewSoloMatch("m_unready_exp", "ex_1", "Squats", valueobject.ChallengeTypeReps, []*entity.MatchParticipant{pUnready1, pUnready2}, now.Add(-2*time.Minute))
+	mUnready, _ := aggregate.NewSoloMatchWithSource("m_unready_exp", "ex_1", "Squats", valueobject.ChallengeTypeReps, []*entity.MatchParticipant{pUnready1, pUnready2}, valueobject.MatchSourceQueue, now.Add(-2*time.Minute))
 	// stays PENDING_READY, ready_deadline is now - 1m
 	_ = repo.Save(ctx, mUnready)
 
@@ -320,21 +320,21 @@ func TestGORMSoloMatchRepository_FindExpiredInProgressMatches(t *testing.T) {
 	// Match 1: IN_PROGRESS started 40 minutes ago (expired for 35m threshold)
 	p1A, _ := entity.NewMatchParticipant("p_inprog_1a", "m_inprog_exp", "u21")
 	p1B, _ := entity.NewMatchParticipant("p_inprog_1b", "m_inprog_exp", "u22")
-	mExpired, _ := aggregate.NewSoloMatch("m_inprog_exp", "ex_1", "Push-ups", valueobject.ChallengeTypeReps, []*entity.MatchParticipant{p1A, p1B}, now.Add(-50*time.Minute))
+	mExpired, _ := aggregate.NewSoloMatchWithSource("m_inprog_exp", "ex_1", "Push-ups", valueobject.ChallengeTypeReps, []*entity.MatchParticipant{p1A, p1B}, valueobject.MatchSourceQueue, now.Add(-50*time.Minute))
 	_ = mExpired.ActivateRoom(now.Add(-40 * time.Minute))
 	_ = repo.Save(ctx, mExpired)
 
 	// Match 2: IN_PROGRESS started 10 minutes ago (not expired)
 	p2A, _ := entity.NewMatchParticipant("p_inprog_2a", "m_inprog_fresh", "u23")
 	p2B, _ := entity.NewMatchParticipant("p_inprog_2b", "m_inprog_fresh", "u24")
-	mFresh, _ := aggregate.NewSoloMatch("m_inprog_fresh", "ex_1", "Push-ups", valueobject.ChallengeTypeReps, []*entity.MatchParticipant{p2A, p2B}, now.Add(-15*time.Minute))
+	mFresh, _ := aggregate.NewSoloMatchWithSource("m_inprog_fresh", "ex_1", "Push-ups", valueobject.ChallengeTypeReps, []*entity.MatchParticipant{p2A, p2B}, valueobject.MatchSourceQueue, now.Add(-15*time.Minute))
 	_ = mFresh.ActivateRoom(now.Add(-10 * time.Minute))
 	_ = repo.Save(ctx, mFresh)
 
 	// Match 3: PENDING_READY (should not match)
 	p3A, _ := entity.NewMatchParticipant("p_inprog_3a", "m_unready_other", "u25")
 	p3B, _ := entity.NewMatchParticipant("p_inprog_3b", "m_unready_other", "u26")
-	mPending, _ := aggregate.NewSoloMatch("m_unready_other", "ex_1", "Push-ups", valueobject.ChallengeTypeReps, []*entity.MatchParticipant{p3A, p3B}, now.Add(-50*time.Minute))
+	mPending, _ := aggregate.NewSoloMatchWithSource("m_unready_other", "ex_1", "Push-ups", valueobject.ChallengeTypeReps, []*entity.MatchParticipant{p3A, p3B}, valueobject.MatchSourceQueue, now.Add(-50*time.Minute))
 	_ = repo.Save(ctx, mPending)
 
 	startedBefore := now.Add(-35 * time.Minute)
@@ -360,9 +360,9 @@ func TestGORMSoloMatchRepository_ListByUserID(t *testing.T) {
 	for i := 1; i <= 3; i++ {
 		pA, _ := entity.NewMatchParticipant("p_l_a_"+string(rune('0'+i)), "m_list_"+string(rune('0'+i)), "u_list_1")
 		pB, _ := entity.NewMatchParticipant("p_l_b_"+string(rune('0'+i)), "m_list_"+string(rune('0'+i)), "u_other")
-		m, _ := aggregate.NewSoloMatch(
+		m, _ := aggregate.NewSoloMatchWithSource(
 			"m_list_"+string(rune('0'+i)), "ex_1", "Push-ups", valueobject.ChallengeTypeReps,
-			[]*entity.MatchParticipant{pA, pB}, now.Add(time.Duration(i)*time.Hour),
+			[]*entity.MatchParticipant{pA, pB}, valueobject.MatchSourceQueue, now.Add(time.Duration(i)*time.Hour),
 		)
 		_ = repo.Save(ctx, m)
 		_ = db.Exec("UPDATE solo_match.solo_matches SET created_at = ? WHERE id = ?", now.Add(time.Duration(i)*time.Minute), m.ID()).Error

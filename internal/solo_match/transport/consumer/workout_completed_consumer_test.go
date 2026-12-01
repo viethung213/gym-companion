@@ -79,12 +79,13 @@ func makeTestMatch(matchID, user1, user2 string) *aggregate.SoloMatch {
 	now := time.Now().UTC()
 	p1, _ := entity.NewMatchParticipant("p_1", matchID, user1)
 	p2, _ := entity.NewMatchParticipant("p_2", matchID, user2)
-	match, _ := aggregate.NewSoloMatch(
+	match, _ := aggregate.NewSoloMatchWithSource(
 		matchID,
 		"ex_squat",
 		"Squat",
 		valueobject.ChallengeTypeReps,
 		[]*entity.MatchParticipant{p1, p2},
+		valueobject.MatchSourceQueue,
 		now,
 	)
 	_ = match.ActivateRoom(now)

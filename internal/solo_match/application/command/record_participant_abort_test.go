@@ -89,12 +89,13 @@ func TestRecordParticipantAbortHandler(t *testing.T) {
 
 		p1, _ := entity.NewMatchParticipant("p_1", "m_abort_1", "user_1")
 		p2, _ := entity.NewMatchParticipant("p_2", "m_abort_1", "user_2")
-		match, _ := aggregate.NewSoloMatch(
+		match, _ := aggregate.NewSoloMatchWithSource(
 			"m_abort_1",
 			"ex_pushup",
 			"Push-Up",
 			valueobject.ChallengeTypeReps,
 			[]*entity.MatchParticipant{p1, p2},
+			valueobject.MatchSourceQueue,
 			now,
 		)
 		_ = match.ActivateRoom(now)
@@ -130,12 +131,13 @@ func TestRecordParticipantAbortHandler(t *testing.T) {
 		eventPub := &abortEventPubMock{}
 		p1, _ := entity.NewMatchParticipant("p_1", "m_abort_bot", "user_1")
 		pBot, _ := entity.NewMatchParticipant("p_bot", "m_abort_bot", "u_bot")
-		match, _ := aggregate.NewSoloMatch(
+		match, _ := aggregate.NewSoloMatchWithSource(
 			"m_abort_bot",
 			"ex_pushup",
 			"Push-Up",
 			valueobject.ChallengeTypeReps,
 			[]*entity.MatchParticipant{p1, pBot},
+			valueobject.MatchSourceQueue,
 			now,
 		)
 		_ = match.ActivateRoom(now)
