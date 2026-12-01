@@ -5,10 +5,12 @@ import (
 	"crypto/tls"
 	"io"
 	"log/slog"
+	"mime"
 	"net"
 	"net/http"
 	"net/http/httputil"
 	"net/url"
+	"strings"
 	"time"
 
 	"github.com/viethung213/gym-companion/internal/gateway/gwerror"
@@ -64,11 +66,12 @@ func (pe *Engine) CreateProxy(target *url.URL, hooks ...Hooks) http.Handler {
 		hook = hooks[0]
 	}
 
-	if hook.OnResponse != nil {
-		p.ModifyResponse = func(resp *http.Response) error {
+	p.ModifyResponse = func(resp *http.Response) error {
+		normalizeTrailersOnly(resp)
+		if hook.OnResponse != nil {
 			hook.OnResponse(resp.StatusCode)
-			return nil
 		}
+		return nil
 	}
 
 	p.ErrorHandler = func(w http.ResponseWriter, r *http.Request, err error) {
@@ -94,4 +97,30 @@ func (pe *Engine) CreateProxy(target *url.URL, hooks ...Hooks) http.Handler {
 		}
 		p.ServeHTTP(w, r)
 	})
+}
+
+func normalizeTrailersOnly(response *http.Response) {
+	if response.Header.Get("Grpc-Status") == "" {
+		return
+	}
+	mediaType, _, err := mime.ParseMediaType(response.Header.Get("Content-Type"))
+	if err != nil || (mediaType != "application/grpc" && !strings.HasPrefix(mediaType, "application/grpc+")) {
+		return
+	}
+	if response.Trailer == nil {
+		response.Trailer = make(http.Header)
+	}
+	// Forwarding trailers-only as non-terminal headers otherwise loses gRPC status.
+	for name, values := range response.Header {
+		switch strings.ToLower(name) {
+		case "content-type", "date", "server", "grpc-encoding", "grpc-accept-encoding":
+			continue
+		case "content-length":
+			response.Header.Del(name)
+		default:
+			response.Trailer[name] = append(response.Trailer[name], values...)
+			response.Header.Del(name)
+		}
+	}
+	response.ContentLength = -1
 }
