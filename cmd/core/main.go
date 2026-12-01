@@ -234,6 +234,7 @@ func run() error {
 		middleware.NewConnectRecoveryInterceptor(),
 		middleware.NewConnectLoggingInterceptor(),
 		middleware.NewConnectErrorMappingInterceptor(),
+		middleware.NewConnectLocaleInterceptor(),
 		middleware.NewConnectInternalAuthInterceptor(internalSecret),
 	)
 
@@ -287,9 +288,10 @@ func run() error {
 		AllowedOrigins: []string{"*"},
 		AllowedMethods: []string{"GET", "POST", "PUT", "DELETE", "OPTIONS"},
 		AllowedHeaders: []string{
-			"Accept", "Content-Type", "Content-Length", "Accept-Encoding",
+			"Accept", "Accept-Language", "Content-Type", "Content-Length", "Accept-Encoding",
 			"Authorization", "Connect-Protocol-Version", "Connect-Timeout-Ms",
 			"Connect-Accept-Encoding", "Connect-Content-Encoding", "X-User-Id", "X-GRPC-Web",
+			"X-Locale",
 		},
 		ExposedHeaders:   []string{"Content-Type", "Content-Length", "Connect-Content-Encoding", "Grpc-Status", "Grpc-Message", "Grpc-Status-Details-Bin"},
 		AllowCredentials: true,

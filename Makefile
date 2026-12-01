@@ -84,7 +84,7 @@ run-ai:
 	@-docker network create fitai-network 2>/dev/null
 	@-cp -n .env.ai.example .env.ai 2>/dev/null
 	@echo "Starting AI & Notification Service Container in background..."
-	docker run -d --name fitai-ai --network fitai-network --network-alias ai -e GATEWAY_URL=http://fitai-gateway:8000 --env-file .env.ai -p 8082:8082 -p 9092:9092 fitai-ai:latest
+	docker run -d --name fitai-ai --network fitai-network --network-alias ai --env-file .env.ai -p 8082:8082 -p 9092:9092 fitai-ai:latest
 
 # Dừng riêng AI & Notification Service Container
 stop-ai:

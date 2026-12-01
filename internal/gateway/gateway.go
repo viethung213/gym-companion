@@ -532,9 +532,10 @@ func (gw *Gateway) Handler() http.Handler {
 		AllowedOrigins: []string{"*"},
 		AllowedMethods: []string{"GET", "POST", "PUT", "DELETE", "OPTIONS"},
 		AllowedHeaders: []string{
-			"Accept", "Content-Type", "Content-Length", "Accept-Encoding",
+			"Accept", "Accept-Language", "Content-Type", "Content-Length", "Accept-Encoding",
 			"Authorization", "Connect-Protocol-Version", "Connect-Timeout-Ms",
 			"Connect-Accept-Encoding", "Connect-Content-Encoding", "X-User-Id", "X-GRPC-Web",
+			"X-Locale",
 			middleware.HeaderRequestID,
 		},
 		ExposedHeaders: []string{

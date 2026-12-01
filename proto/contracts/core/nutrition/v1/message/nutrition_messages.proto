@@ -114,6 +114,7 @@ message CreateFoodItemRequest {
   bool is_nutifood_product = 10;
   float price_per_100g = 11;
   string cost_tier = 12; // "BUDGET", "STANDARD", "PREMIUM"
+  string name_vi = 13;
 }
 
 message CreateFoodItemResponse {
