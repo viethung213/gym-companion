@@ -70,6 +70,7 @@ type WorkoutSetLog struct {
 	CameraAngle string
 	Reps        []vo.RepLog
 	CreatedAt   time.Time
+	Version     int64
 }
 
 // DeepCopy returns a deep copy of WorkoutSetLog, cloning pointer and slice fields.
@@ -344,6 +345,18 @@ func (s *WorkoutSession) CheckTimeoutAndAutoAbort(now time.Time) bool {
 
 // LogSet adds a completed set to the session.
 func (s *WorkoutSession) LogSet(setLog WorkoutSetLog) error {
+	return s.logSet(setLog, nil)
+}
+
+// LogSetAtVersion replaces an observed version, or creates a missing set at zero.
+func (s *WorkoutSession) LogSetAtVersion(setLog WorkoutSetLog, expectedVersion int64) error {
+	if expectedVersion < 0 {
+		return derror.ErrInvalidInput
+	}
+	return s.logSet(setLog, &expectedVersion)
+}
+
+func (s *WorkoutSession) logSet(setLog WorkoutSetLog, expectedVersion *int64) error {
 	if s.status != StatusInProgress {
 		return derror.ErrSessionNotInProgress
 	}
@@ -363,18 +376,36 @@ func (s *WorkoutSession) LogSet(setLog WorkoutSetLog) error {
 
 	for i, existingSet := range s.sets {
 		if existingSet.SetNumber == setLog.SetNumber && existingSet.ExerciseID == setLog.ExerciseID {
+			if expectedVersion != nil && *expectedVersion != existingSet.Version {
+				return derror.ErrSetVersionConflict
+			}
 			if setLog.ID == "" {
 				setLog.ID = existingSet.ID
 			}
+			setLog.Version = existingSet.Version + 1
 			s.sets[i] = setLog.DeepCopy()
 			s.updatedAt = time.Now().UTC()
 			return nil
 		}
 	}
 
+	if expectedVersion != nil && *expectedVersion != 0 {
+		return derror.ErrSetVersionConflict
+	}
+	setLog.Version = 1
 	s.sets = append(s.sets, setLog.DeepCopy())
 	s.updatedAt = time.Now().UTC()
 	return nil
+}
+
+// SetVersion is zero for a set that has not been recorded.
+func (s *WorkoutSession) SetVersion(exerciseID string, setNumber int) int64 {
+	for _, set := range s.sets {
+		if set.ExerciseID == exerciseID && set.SetNumber == setNumber {
+			return set.Version
+		}
+	}
+	return 0
 }
 
 // AddErrors appends posture errors to the session.

@@ -1,0 +1,11 @@
+[Unit]
+Description=Renew FITAI gateway TLS certificate and reload Nginx
+Requires=docker.service
+After=docker.service network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+WorkingDirectory=/opt/gym-companion/infra/gateway/tls
+ExecStart=/bin/sh /opt/gym-companion/infra/gateway/tls/renew.sh
+TimeoutStartSec=15min

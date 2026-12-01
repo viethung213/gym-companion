@@ -2,7 +2,11 @@ package gwerror
 
 import (
 	"encoding/json"
+	"mime"
 	"net/http"
+	"net/url"
+	"strconv"
+	"strings"
 )
 
 // Response defines the standardized JSON error structure returned by the API Gateway.
@@ -27,8 +31,20 @@ const (
 	CodeBadRequest         = "BAD_REQUEST"
 )
 
-// Write writes a standardized JSON error response with the current request's X-Request-ID.
+// Write returns a protocol-specific gateway error with the current request ID.
 func Write(w http.ResponseWriter, r *http.Request, statusCode int, code, message string) {
+	if r != nil && isGRPC(r.Header.Get("Content-Type")) {
+		w.Header().Set("Content-Type", "application/grpc")
+		w.Header().Add("Trailer", "Grpc-Status")
+		w.Header().Add("Trailer", "Grpc-Message")
+		if requestID := r.Header.Get("X-Request-ID"); requestID != "" {
+			w.Header().Set("X-Request-ID", requestID)
+		}
+		w.WriteHeader(http.StatusOK)
+		w.Header().Set("Grpc-Status", strconv.Itoa(grpcStatus(code)))
+		w.Header().Set("Grpc-Message", url.PathEscape(message))
+		return
+	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(statusCode)
 
@@ -42,6 +58,37 @@ func Write(w http.ResponseWriter, r *http.Request, statusCode int, code, message
 		Message:   message,
 		RequestID: reqID,
 	})
+}
+
+func isGRPC(contentType string) bool {
+	mediaType, _, err := mime.ParseMediaType(contentType)
+	if err != nil {
+		return false
+	}
+	return mediaType == "application/grpc" || strings.HasPrefix(mediaType, "application/grpc+")
+}
+
+func grpcStatus(code string) int {
+	switch code {
+	case CodeBadRequest:
+		return 3
+	case CodeNotFound:
+		return 5
+	case CodeForbidden:
+		return 7
+	case CodeRateLimited:
+		return 8
+	case CodeTLSRequired:
+		return 9
+	case CodeMethodNotAllowed:
+		return 12
+	case CodeServiceUnavailable, CodeCircuitOpen, CodeBadGateway:
+		return 14
+	case CodeUnauthenticated:
+		return 16
+	default:
+		return 13
+	}
 }
 
 // NotFound writes a 404 NOT_FOUND error response.

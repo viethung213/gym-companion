@@ -68,11 +68,23 @@ func (r *PostgresWorkoutSessionRepository) Save(ctx context.Context, session *ag
 	}
 
 	for _, set := range model.Sets {
-		if err := db.Omit("Reps").Clauses(clause.OnConflict{UpdateAll: true}).Create(&set).Error; err != nil {
-			return fmt.Errorf("failed to save set log: %w", err)
+		result := db.Omit("Reps").Clauses(clause.OnConflict{
+			UpdateAll: true,
+			Where: clause.Where{Exprs: []clause.Expression{
+				clause.Expr{SQL: "workout_set_logs.version < EXCLUDED.version"},
+			}},
+		}).Create(&set)
+		if result.Error != nil {
+			return fmt.Errorf("save set log: %w", result.Error)
+		}
+		if result.RowsAffected == 0 {
+			continue
+		}
+		if err := db.Where("set_log_id = ?", set.ID).Delete(&RepLogModel{}).Error; err != nil {
+			return fmt.Errorf("replace set rep logs: %w", err)
 		}
 		if len(set.Reps) > 0 {
-			if err := db.Clauses(clause.OnConflict{DoNothing: true}).Create(&set.Reps).Error; err != nil {
+			if err := db.Create(&set.Reps).Error; err != nil {
 				return fmt.Errorf("failed to save rep logs: %w", err)
 			}
 		}

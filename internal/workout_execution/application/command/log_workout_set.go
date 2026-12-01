@@ -16,22 +16,24 @@ import (
 
 // LogWorkoutSetCommand contains parameters to log a completed set.
 type LogWorkoutSetCommand struct {
-	SessionID   string
-	UserID      string
-	SetNumber   int
-	ExerciseID  string
-	TargetReps  int
-	ActualReps  int
-	Weight      float32
-	FormScore   *float32
-	RPE         float32
-	CameraAngle string
-	Reps        []vo.RepLog
+	SessionID       string
+	UserID          string
+	SetNumber       int
+	ExerciseID      string
+	TargetReps      int
+	ActualReps      int
+	Weight          float32
+	FormScore       *float32
+	RPE             float32
+	CameraAngle     string
+	Reps            []vo.RepLog
+	ExpectedVersion *int64
 }
 
 // LogWorkoutSetResult returns result of set logging.
 type LogWorkoutSetResult struct {
 	SetLogID string
+	Version  int64
 }
 
 // LogWorkoutSetHandler handles set logging.
@@ -77,6 +79,7 @@ func (h *LogWorkoutSetHandler) Handle(ctx context.Context, cmd LogWorkoutSetComm
 	}
 
 	var isTimeout bool
+	var setVersion int64
 	saveFunc := func(txCtx context.Context) error {
 		session, err := h.sessionRepo.FindByIDForUpdate(txCtx, cmd.SessionID)
 		if err != nil {
@@ -89,13 +92,20 @@ func (h *LogWorkoutSetHandler) Handle(ctx context.Context, cmd LogWorkoutSetComm
 			return derror.ErrForbidden
 		}
 
-		if err := session.LogSet(setLog); err != nil {
-			if errors.Is(err, derror.ErrAnomalousSessionTimeout) {
+		var logErr error
+		if cmd.ExpectedVersion == nil {
+			logErr = session.LogSet(setLog)
+		} else {
+			logErr = session.LogSetAtVersion(setLog, *cmd.ExpectedVersion)
+		}
+		if logErr != nil {
+			if errors.Is(logErr, derror.ErrAnomalousSessionTimeout) {
 				isTimeout = true
 			} else {
-				return err
+				return logErr
 			}
 		}
+		setVersion = session.SetVersion(cmd.ExerciseID, cmd.SetNumber)
 
 		if err := h.sessionRepo.Save(txCtx, session); err != nil {
 			return fmt.Errorf("failed to save set log: %w", err)
@@ -128,6 +138,7 @@ func (h *LogWorkoutSetHandler) Handle(ctx context.Context, cmd LogWorkoutSetComm
 			}
 			return &LogWorkoutSetResult{
 				SetLogID: setLogID,
+				Version:  setVersion,
 			}, nil
 		}
 
