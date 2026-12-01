@@ -48,13 +48,3 @@ func TestNewSoloMatchWithSource_CheckInWindowBySource(t *testing.T) {
 		t.Fatal("expected error for invalid source")
 	}
 }
-
-func TestNewSoloMatch_DefaultsToQueue(t *testing.T) {
-	m, err := aggregate.NewSoloMatch("m1", "ex", "Squat", valueobject.ChallengeTypeReps, twoParticipants(t), time.Now())
-	if err != nil {
-		t.Fatal(err)
-	}
-	if m.Source() != valueobject.MatchSourceQueue {
-		t.Fatalf("source = %s", m.Source())
-	}
-}

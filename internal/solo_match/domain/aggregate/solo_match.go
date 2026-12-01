@@ -28,17 +28,6 @@ type SoloMatch struct {
 	domainEvents  []event.DomainEvent
 }
 
-func NewSoloMatch(
-	id string,
-	exerciseID string,
-	exerciseName string,
-	challengeType valueobject.ChallengeType,
-	participants []*entity.MatchParticipant,
-	now time.Time,
-) (*SoloMatch, error) {
-	return NewSoloMatchWithSource(id, exerciseID, exerciseName, challengeType, participants, valueobject.MatchSourceQueue, now)
-}
-
 // NewSoloMatchWithSource creates a match whose check-in window depends on how it was formed.
 func NewSoloMatchWithSource(
 	id string,
@@ -75,24 +64,6 @@ func NewSoloMatchWithSource(
 		readyDeadline: deadline,
 		source:        source,
 	}, nil
-}
-
-// Reconstitute khôi phục aggregate từ database
-func Reconstitute(
-	id string,
-	exerciseID string,
-	exerciseName string,
-	challengeType valueobject.ChallengeType,
-	status valueobject.MatchStatus,
-	participants []*entity.MatchParticipant,
-	winnerID *string,
-	isDraw bool,
-	startedAt *time.Time,
-	readyDeadline time.Time,
-	endedAt *time.Time,
-) *SoloMatch {
-	return ReconstituteWithSource(id, exerciseID, exerciseName, challengeType, status, participants,
-		winnerID, isDraw, startedAt, readyDeadline, endedAt, valueobject.MatchSourceQueue)
 }
 
 // ReconstituteWithSource restores a match from storage, including how it was formed.

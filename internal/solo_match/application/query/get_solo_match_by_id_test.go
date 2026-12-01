@@ -84,12 +84,13 @@ func TestGetSoloMatchByIDHandler(t *testing.T) {
 	t.Run("successfully retrieves match by ID", func(t *testing.T) {
 		p1, _ := entity.NewMatchParticipant("p_1", "m_100", "user_1")
 		p2, _ := entity.NewMatchParticipant("p_2", "m_100", "user_2")
-		match, _ := aggregate.NewSoloMatch(
+		match, _ := aggregate.NewSoloMatchWithSource(
 			"m_100",
 			"ex_pushup",
 			"Push-Up",
 			valueobject.ChallengeTypeReps,
 			[]*entity.MatchParticipant{p1, p2},
+			valueobject.MatchSourceQueue,
 			now,
 		)
 

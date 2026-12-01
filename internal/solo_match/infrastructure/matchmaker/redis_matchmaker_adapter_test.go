@@ -486,12 +486,13 @@ func TestRedisMatchmakerAdapter_FindByIDSuccessNotifiesClient(t *testing.T) {
 	now := time.Now().UTC()
 	p1, _ := entity.NewMatchParticipant("p_1", "m_ok_1", "u_1")
 	p2, _ := entity.NewMatchParticipant("p_2", "m_ok_1", "u_2")
-	expectedMatch, err := aggregate.NewSoloMatch(
+	expectedMatch, err := aggregate.NewSoloMatchWithSource(
 		"m_ok_1",
 		"ex_1",
 		"Push-Up",
 		valueobject.ChallengeTypeReps,
 		[]*entity.MatchParticipant{p1, p2},
+		valueobject.MatchSourceQueue,
 		now,
 	)
 	if err != nil {

@@ -23,12 +23,13 @@ func TestSoloMatch_Lifecycle(t *testing.T) {
 		t.Fatalf("NewMatchParticipant p2 err: %v", err)
 	}
 
-	match, err := aggregate.NewSoloMatch(
+	match, err := aggregate.NewSoloMatchWithSource(
 		"match_1",
 		"ex_pushup",
 		"Push Up",
 		valueobject.ChallengeTypeReps,
 		[]*entity.MatchParticipant{p1, p2},
+		valueobject.MatchSourceQueue,
 		now,
 	)
 	if err != nil {
@@ -78,12 +79,13 @@ func TestSoloMatch_ForfeitParticipant(t *testing.T) {
 	p1, _ := entity.NewMatchParticipant("part_1", "match_2", "user_1")
 	p2, _ := entity.NewMatchParticipant("part_2", "match_2", "user_2")
 
-	match, err := aggregate.NewSoloMatch(
+	match, err := aggregate.NewSoloMatchWithSource(
 		"match_2",
 		"ex_pushup",
 		"Push Up",
 		valueobject.ChallengeTypeReps,
 		[]*entity.MatchParticipant{p1, p2},
+		valueobject.MatchSourceQueue,
 		now,
 	)
 	if err != nil {
@@ -111,12 +113,13 @@ func TestSoloMatch_ForfeitParticipant(t *testing.T) {
 	p3, _ := entity.NewMatchParticipant("part_3", "match_2b", "user_3")
 	p4, _ := entity.NewMatchParticipant("part_4", "match_2b", "user_4")
 	_ = p4.RecordResult(25, now) // p4 đã hoàn thành
-	match2b, _ := aggregate.NewSoloMatch(
+	match2b, _ := aggregate.NewSoloMatchWithSource(
 		"match_2b",
 		"ex_pushup",
 		"Push Up",
 		valueobject.ChallengeTypeReps,
 		[]*entity.MatchParticipant{p3, p4},
+		valueobject.MatchSourceQueue,
 		now,
 	)
 	_ = match2b.ActivateRoom(now)
@@ -132,19 +135,19 @@ func TestSoloMatch_EdgeCasesAndGetters(t *testing.T) {
 	p2, _ := entity.NewMatchParticipant("p_2", "m_1", "u_2")
 
 	// 1. Invalid ID
-	_, err := aggregate.NewSoloMatch("", "ex_1", "Push Up", valueobject.ChallengeTypeReps, []*entity.MatchParticipant{p1, p2}, now)
+	_, err := aggregate.NewSoloMatchWithSource("", "ex_1", "Push Up", valueobject.ChallengeTypeReps, []*entity.MatchParticipant{p1, p2}, valueobject.MatchSourceQueue, now)
 	if err == nil {
 		t.Errorf("NewSoloMatch empty ID want error, got nil")
 	}
 
 	// 2. Invalid count
-	_, err = aggregate.NewSoloMatch("m_1", "ex_1", "Push Up", valueobject.ChallengeTypeReps, []*entity.MatchParticipant{p1}, now)
+	_, err = aggregate.NewSoloMatchWithSource("m_1", "ex_1", "Push Up", valueobject.ChallengeTypeReps, []*entity.MatchParticipant{p1}, valueobject.MatchSourceQueue, now)
 	if err == nil {
 		t.Errorf("NewSoloMatch 1 participant want error, got nil")
 	}
 
 	// 3. Valid creation & Getters
-	match, err := aggregate.NewSoloMatch("m_1", "ex_1", "Push Up", valueobject.ChallengeTypeReps, []*entity.MatchParticipant{p1, p2}, now)
+	match, err := aggregate.NewSoloMatchWithSource("m_1", "ex_1", "Push Up", valueobject.ChallengeTypeReps, []*entity.MatchParticipant{p1, p2}, valueobject.MatchSourceQueue, now)
 	if err != nil {
 		t.Fatalf("NewSoloMatch err: %v", err)
 	}
@@ -186,10 +189,10 @@ func TestSoloMatch_EdgeCasesAndGetters(t *testing.T) {
 	// 7. Reconstitute
 	winner := "u_1"
 	ended := now.Add(5 * time.Minute)
-	reconstituted := aggregate.Reconstitute(
+	reconstituted := aggregate.ReconstituteWithSource(
 		"m_rec", "ex_1", "Push Up", valueobject.ChallengeTypeReps,
 		valueobject.MatchStatusCompleted, []*entity.MatchParticipant{p1, p2},
-		&winner, false, &now, now.Add(time.Minute), &ended,
+		&winner, false, &now, now.Add(time.Minute), &ended, valueobject.MatchSourceQueue,
 	)
 	if reconstituted.ID() != "m_rec" || *reconstituted.WinnerID() != "u_1" || reconstituted.EndedAt() == nil {
 		t.Errorf("Reconstitute mismatch: %+v", reconstituted)
@@ -243,9 +246,9 @@ func TestSoloMatch_CancelOnNoShow(t *testing.T) {
 	now := time.Now().UTC()
 	p1, _ := entity.NewMatchParticipant("p1", "m_ns", "u1")
 	p2, _ := entity.NewMatchParticipant("p2", "m_ns", "u2")
-	match, err := aggregate.NewSoloMatch(
+	match, err := aggregate.NewSoloMatchWithSource(
 		"m_ns", "ex_1", "Push Up", valueobject.ChallengeTypeReps,
-		[]*entity.MatchParticipant{p1, p2}, now,
+		[]*entity.MatchParticipant{p1, p2}, valueobject.MatchSourceQueue, now,
 	)
 	if err != nil {
 		t.Fatalf("NewSoloMatch err: %v", err)
@@ -277,9 +280,9 @@ func TestSoloMatch_TimeoutInProgress(t *testing.T) {
 	t.Run("p1 completed and p2 timed out awards win to p1", func(t *testing.T) {
 		p1, _ := entity.NewMatchParticipant("p1", "m_tip1", "u1")
 		p2, _ := entity.NewMatchParticipant("p2", "m_tip1", "u2")
-		match, err := aggregate.NewSoloMatch(
+		match, err := aggregate.NewSoloMatchWithSource(
 			"m_tip1", "ex_1", "Push Up", valueobject.ChallengeTypeReps,
-			[]*entity.MatchParticipant{p1, p2}, now,
+			[]*entity.MatchParticipant{p1, p2}, valueobject.MatchSourceQueue, now,
 		)
 		if err != nil {
 			t.Fatalf("NewSoloMatch err: %v", err)
@@ -303,9 +306,9 @@ func TestSoloMatch_TimeoutInProgress(t *testing.T) {
 	t.Run("p2 completed and p1 timed out awards win to p2", func(t *testing.T) {
 		p1, _ := entity.NewMatchParticipant("p1", "m_tip2", "u1")
 		p2, _ := entity.NewMatchParticipant("p2", "m_tip2", "u2")
-		match, _ := aggregate.NewSoloMatch(
+		match, _ := aggregate.NewSoloMatchWithSource(
 			"m_tip2", "ex_1", "Push Up", valueobject.ChallengeTypeReps,
-			[]*entity.MatchParticipant{p1, p2}, now,
+			[]*entity.MatchParticipant{p1, p2}, valueobject.MatchSourceQueue, now,
 		)
 		_ = match.ActivateRoom(now)
 
@@ -326,9 +329,9 @@ func TestSoloMatch_TimeoutInProgress(t *testing.T) {
 	t.Run("neither completed cancels match", func(t *testing.T) {
 		p1, _ := entity.NewMatchParticipant("p1", "m_tip3", "u1")
 		p2, _ := entity.NewMatchParticipant("p2", "m_tip3", "u2")
-		match, _ := aggregate.NewSoloMatch(
+		match, _ := aggregate.NewSoloMatchWithSource(
 			"m_tip3", "ex_1", "Push Up", valueobject.ChallengeTypeReps,
-			[]*entity.MatchParticipant{p1, p2}, now,
+			[]*entity.MatchParticipant{p1, p2}, valueobject.MatchSourceQueue, now,
 		)
 		_ = match.ActivateRoom(now)
 
@@ -343,9 +346,9 @@ func TestSoloMatch_TimeoutInProgress(t *testing.T) {
 	t.Run("error if match not in progress", func(t *testing.T) {
 		p1, _ := entity.NewMatchParticipant("p1", "m_tip4", "u1")
 		p2, _ := entity.NewMatchParticipant("p2", "m_tip4", "u2")
-		match, _ := aggregate.NewSoloMatch(
+		match, _ := aggregate.NewSoloMatchWithSource(
 			"m_tip4", "ex_1", "Push Up", valueobject.ChallengeTypeReps,
-			[]*entity.MatchParticipant{p1, p2}, now,
+			[]*entity.MatchParticipant{p1, p2}, valueobject.MatchSourceQueue, now,
 		)
 		// Still in PENDING_READY
 		if err := match.TimeoutInProgress(now.Add(36 * time.Minute)); err == nil {

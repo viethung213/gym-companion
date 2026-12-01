@@ -52,9 +52,9 @@ func TestModels_Mapping(t *testing.T) {
 	part2, _ := entity.NewMatchParticipant("p_2", "m_1", "u_2")
 	_ = part2.RecordResult(20, now)
 
-	match, err := aggregate.NewSoloMatch(
+	match, err := aggregate.NewSoloMatchWithSource(
 		"m_1", "ex_1", "Push Up", valueobject.ChallengeTypeReps,
-		[]*entity.MatchParticipant{part, part2}, now,
+		[]*entity.MatchParticipant{part, part2}, valueobject.MatchSourceQueue, now,
 	)
 	if err != nil {
 		t.Fatalf("NewSoloMatch err: %v", err)
