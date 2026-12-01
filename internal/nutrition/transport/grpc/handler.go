@@ -255,7 +255,7 @@ func (h *GRPCHandler) ApproveFoodItem(ctx context.Context, req *nutritionv1msg.A
 
 func (h *GRPCHandler) GetNutritionHistory(
 	ctx context.Context,
-	_ *nutritionv1msg.GetNutritionHistoryRequest,
+	req *nutritionv1msg.GetNutritionHistoryRequest,
 ) (*nutritionv1msg.GetNutritionHistoryResponse, error) {
 	actor, err := middleware.RequireAuthenticated(ctx)
 	if err != nil {
@@ -263,8 +263,23 @@ func (h *GRPCHandler) GetNutritionHistory(
 	}
 	userID := actor.UserID
 
-	start := time.Now().AddDate(0, 0, -7)
-	end := time.Now()
+	end := time.Now().UTC()
+	if req.GetEndDate() != "" {
+		end, err = time.Parse(time.DateOnly, req.GetEndDate())
+		if err != nil {
+			return nil, status.Error(codes.InvalidArgument, "end_date must be YYYY-MM-DD")
+		}
+	}
+	start := end.AddDate(0, 0, -7)
+	if req.GetStartDate() != "" {
+		start, err = time.Parse(time.DateOnly, req.GetStartDate())
+		if err != nil {
+			return nil, status.Error(codes.InvalidArgument, "start_date must be YYYY-MM-DD")
+		}
+	}
+	if start.Format(time.DateOnly) > end.Format(time.DateOnly) {
+		return nil, status.Error(codes.InvalidArgument, "start_date must not follow end_date")
+	}
 
 	history, err := h.getNutritionHistoryHdlr.Handle(ctx, query.GetNutritionHistoryQuery{
 		UserID:    userID,
@@ -288,7 +303,7 @@ func (h *GRPCHandler) GetNutritionHistory(
 				Protein:   float32(l.Protein()),
 				Carbs:     float32(l.Carbs()),
 				Fat:       float32(l.Fat()),
-				LoggedAt:  l.LoggedAt().Format("2006-01-02 15:04:05"),
+				LoggedAt:  l.LoggedAt().UTC().Format(time.RFC3339Nano),
 			})
 		}
 	}

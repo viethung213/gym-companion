@@ -101,13 +101,17 @@ func (m *mockPlanRepoForTransport) SaveUserMealSchedules(_ context.Context, _ st
 
 type mockHistoryRepoForTransport struct {
 	history *aggregate.MealHistory
+	from    time.Time
+	to      time.Time
 }
 
 func (m *mockHistoryRepoForTransport) FindByUserID(_ context.Context, _ string) (*aggregate.MealHistory, error) {
 	return m.history, nil
 }
 
-func (m *mockHistoryRepoForTransport) FindByUserIDAndDateRange(_ context.Context, _ string, _, _ time.Time) (*aggregate.MealHistory, error) {
+func (m *mockHistoryRepoForTransport) FindByUserIDAndDateRange(_ context.Context, _ string, from, to time.Time) (*aggregate.MealHistory, error) {
+	m.from = from
+	m.to = to
 	return m.history, nil
 }
 
@@ -336,7 +340,7 @@ func TestGRPCHandler_GetNutritionHistory(t *testing.T) {
 	}
 
 	// Happy path: with logged meals
-	now := time.Now()
+	now := time.Date(2026, time.November, 30, 0, 15, 0, 123000000, time.FixedZone("UTC+7", 7*60*60))
 	history := aggregate.NewMealHistory("h-1", "hist-user-1")
 	history.AddMealLog(aggregate.NewMealLog("ml-1", "h-1", "hist-user-1", "Lunch", "Cơm gà", "1 dĩa", 500, 30, 60, 10, now))
 	historyRepo.history = history
@@ -350,6 +354,45 @@ func TestGRPCHandler_GetNutritionHistory(t *testing.T) {
 	}
 	if got := resp.GetMeals()[0].GetMealName(); got != "Cơm gà" {
 		t.Fatalf("got meal name %q, want %q", got, "Cơm gà")
+	}
+	if got := resp.GetMeals()[0].GetLoggedAt(); got != "2026-11-29T17:15:00.123Z" {
+		t.Fatalf("got logged_at %q, want UTC RFC3339 instant", got)
+	}
+
+	tests := []struct {
+		name string
+		give *nutritionv1msg.GetNutritionHistoryRequest
+		want codes.Code
+	}{
+		{"explicit range", &nutritionv1msg.GetNutritionHistoryRequest{StartDate: "2026-10-01", EndDate: "2026-10-31"}, codes.OK},
+		{"end only", &nutritionv1msg.GetNutritionHistoryRequest{EndDate: "2026-10-31"}, codes.OK},
+		{"invalid start", &nutritionv1msg.GetNutritionHistoryRequest{StartDate: "2026-02-30"}, codes.InvalidArgument},
+		{"invalid end", &nutritionv1msg.GetNutritionHistoryRequest{EndDate: "31-10-2026"}, codes.InvalidArgument},
+		{"reversed range", &nutritionv1msg.GetNutritionHistoryRequest{StartDate: "2026-11-01", EndDate: "2026-10-31"}, codes.InvalidArgument},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			_, err := handler.GetNutritionHistory(userCtx, tt.give)
+			if got := status.Code(err); got != tt.want {
+				t.Fatalf("got status %v, want %v", got, tt.want)
+			}
+			if tt.want != codes.OK {
+				return
+			}
+			wantStart := tt.give.GetStartDate()
+			if wantStart == "" {
+				wantStart = "2026-10-24"
+			}
+			if got := historyRepo.from.Format(time.DateOnly); got != wantStart {
+				t.Fatalf("got start %q, want %q", got, wantStart)
+			}
+			if got := historyRepo.to.Format(time.DateOnly); got != tt.give.GetEndDate() {
+				t.Fatalf("got end %q, want %q", got, tt.give.GetEndDate())
+			}
+			if historyRepo.from.Location() != time.UTC || historyRepo.to.Location() != time.UTC {
+				t.Fatal("expected UTC date bounds")
+			}
+		})
 	}
 }
 
