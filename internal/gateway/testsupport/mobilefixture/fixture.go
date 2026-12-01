@@ -30,6 +30,7 @@ import (
 	authservice "github.com/viethung213/gym-companion/internal/gen/go/contracts/generic/auth/v1/service"
 	exercisemessage "github.com/viethung213/gym-companion/internal/gen/go/contracts/supporting/exercise/v1/message"
 	exerciseservice "github.com/viethung213/gym-companion/internal/gen/go/contracts/supporting/exercise/v1/service"
+	profileservice "github.com/viethung213/gym-companion/internal/gen/go/contracts/supporting/profile/v1/service"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/metadata"
@@ -59,13 +60,16 @@ type handler struct {
 	authservice.UnimplementedAuthServiceServer
 	workoutservice.UnimplementedWorkoutExecutionServiceServer
 	exerciseservice.UnimplementedExerciseServiceServer
-	secret []byte
+	profileservice.UnimplementedProfileServiceServer
+	profile profileFixture
+	secret  []byte
 }
 
 var (
 	_ authservice.AuthServiceServer                = (*handler)(nil)
 	_ workoutservice.WorkoutExecutionServiceServer = (*handler)(nil)
 	_ exerciseservice.ExerciseServiceServer        = (*handler)(nil)
+	_ profileservice.ProfileServiceServer          = (*handler)(nil)
 )
 
 func Start(parent, address string) (*Server, error) {
@@ -100,6 +104,7 @@ func Start(parent, address string) (*Server, error) {
 	authservice.RegisterAuthServiceServer(rpc, implementation)
 	workoutservice.RegisterWorkoutExecutionServiceServer(rpc, implementation)
 	exerciseservice.RegisterExerciseServiceServer(rpc, implementation)
+	profileservice.RegisterProfileServiceServer(rpc, implementation)
 	target := &url.URL{Scheme: "http", Host: upstreamListener.Addr().String()}
 	edge := httptest.NewUnstartedServer(proxy.NewEngine().CreateProxy(target))
 	if address != "" {
