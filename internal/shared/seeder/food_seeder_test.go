@@ -79,6 +79,12 @@ func TestSeedFoodItems_Success(t *testing.T) {
 	hasNutifood := false
 
 	for _, item := range mock.createCalls {
+		if item.GetName() == "" {
+			t.Errorf("food item missing English name (name_vi=%q)", item.GetNameVi())
+		}
+		if item.GetNameVi() == "" {
+			t.Errorf("food item %q missing Vietnamese name_vi", item.GetName())
+		}
 		if item.Category == "PROTEIN" {
 			hasProtein = true
 		}

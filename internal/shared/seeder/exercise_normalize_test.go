@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	exercisemsg "github.com/viethung213/gym-companion/internal/gen/go/contracts/supporting/exercise/v1/message"
+	"github.com/viethung213/gym-companion/internal/shared/i18n"
 )
 
 func ptr(s string) *string { return &s }
@@ -12,14 +13,14 @@ func TestNewCreateExerciseRequest(t *testing.T) {
 	base := func() upstreamExercise {
 		return upstreamExercise{
 			ID:               "Barbell_Squat",
-			Name:             " Barbell Squat ",
+			Name:             i18n.LocalizedText{EN: " Barbell Squat ", VI: " Gánh đùi với thanh tạ đòn "},
 			Force:            ptr("push"),
 			Level:            "beginner",
 			Mechanic:         ptr("compound"),
 			Equipment:        ptr("barbell"),
 			PrimaryMuscles:   []string{"quadriceps"},
 			SecondaryMuscles: []string{"calves", "glutes"},
-			Instructions:     []string{"Squat."},
+			Instructions:     i18n.LocalizedList{EN: []string{"Squat."}, VI: []string{"Ngồi xổm."}},
 			Category:         "strength",
 			Images:           []string{"Barbell_Squat/0.jpg", "Barbell_Squat/1.jpg"},
 		}

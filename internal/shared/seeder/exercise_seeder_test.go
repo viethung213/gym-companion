@@ -103,6 +103,15 @@ func TestSeedExercises_ImportsWholeCatalog(t *testing.T) {
 
 	drafts := 0
 	for _, req := range mock.calls {
+		if req.GetName() == "" {
+			t.Errorf("%s: missing English name", req.GetSlug())
+		}
+		if req.GetNameVi() == "" {
+			t.Errorf("%s: missing Vietnamese name_vi", req.GetSlug())
+		}
+		if len(req.GetInstructions()) > 0 && len(req.GetInstructionsVi()) == 0 {
+			t.Errorf("%s: missing Vietnamese instructions_vi", req.GetSlug())
+		}
 		switch req.GetStatus() {
 		case exercisemsg.ExerciseStatus_EXERCISE_STATUS_DRAFT:
 			drafts++

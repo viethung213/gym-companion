@@ -12,6 +12,7 @@ import (
 	"time"
 
 	nutritionv1msg "github.com/viethung213/gym-companion/internal/gen/go/contracts/core/nutrition/v1/message"
+	"github.com/viethung213/gym-companion/internal/shared/i18n"
 	"github.com/viethung213/gym-companion/internal/shared/middleware"
 )
 
@@ -20,19 +21,19 @@ var foodItemsSeedJSON []byte
 
 // foodItemSeedRecord defines the JSON schema for a seed food item.
 type foodItemSeedRecord struct {
-	Name              string   `json:"name"`
-	Category          string   `json:"category"`
-	CaloriesPer100g   float32  `json:"calories_per_100g"`
-	ProteinPer100g    float32  `json:"protein_per_100g"`
-	CarbsPer100g      float32  `json:"carbs_per_100g"`
-	FatPer100g        float32  `json:"fat_per_100g"`
-	AllergenTags      []string `json:"allergen_tags"`
-	ProteinSource     string   `json:"protein_source"`
-	CarbSource        string   `json:"carb_source"`
-	IsNutiFoodProduct bool     `json:"is_nutifood_product"`
-	PricePer100g      float32  `json:"price_per_100g"`
-	CostTier          string   `json:"cost_tier"`
-	Status            string   `json:"status"`
+	Name              i18n.LocalizedText `json:"name"`
+	Category          string             `json:"category"`
+	CaloriesPer100g   float32            `json:"calories_per_100g"`
+	ProteinPer100g    float32            `json:"protein_per_100g"`
+	CarbsPer100g      float32            `json:"carbs_per_100g"`
+	FatPer100g        float32            `json:"fat_per_100g"`
+	AllergenTags      []string           `json:"allergen_tags"`
+	ProteinSource     string             `json:"protein_source"`
+	CarbSource        string             `json:"carb_source"`
+	IsNutiFoodProduct bool               `json:"is_nutifood_product"`
+	PricePer100g      float32            `json:"price_per_100g"`
+	CostTier          string             `json:"cost_tier"`
+	Status            string             `json:"status"`
 }
 
 // FoodRegistrar defines the interface required to create and approve food items.
@@ -67,19 +68,25 @@ func SeedFoodItems(ctx context.Context, db *sql.DB, foodService FoodRegistrar) e
 		var currentCount int
 		err := db.QueryRowContext(ctx, `SELECT COUNT(*) FROM nutrition.food_items`).Scan(&currentCount)
 		if err == nil && currentCount >= totalRecords {
+			backfillFoodItemTranslations(ctx, db, records)
 			slog.InfoContext(ctx, "Food catalog already fully seeded, skipping food seeder",
 				slog.Int("current_count", currentCount),
 			)
 			return nil
 		}
 
-		rows, err := db.QueryContext(ctx, `SELECT LOWER(name) FROM nutrition.food_items`)
+		rows, err := db.QueryContext(ctx, `SELECT LOWER(COALESCE(name->>'en', '')), LOWER(COALESCE(name->>'vi', '')) FROM nutrition.food_items`)
 		if err == nil {
 			defer rows.Close()
 			for rows.Next() {
-				var name string
-				if scanErr := rows.Scan(&name); scanErr == nil {
-					existingNames[name] = true
+				var nameEN, nameVI string
+				if scanErr := rows.Scan(&nameEN, &nameVI); scanErr == nil {
+					if nameEN != "" {
+						existingNames[nameEN] = true
+					}
+					if nameVI != "" {
+						existingNames[nameVI] = true
+					}
 				}
 			}
 		}
@@ -102,13 +109,15 @@ func SeedFoodItems(ctx context.Context, db *sql.DB, foodService FoodRegistrar) e
 		default:
 		}
 
-		trimmedName := strings.TrimSpace(record.Name)
-		if existingNames[strings.ToLower(trimmedName)] {
+		trimmedName := strings.TrimSpace(record.Name.EN)
+		trimmedNameVI := strings.TrimSpace(record.Name.VI)
+		if existingNames[strings.ToLower(trimmedName)] || (trimmedNameVI != "" && existingNames[strings.ToLower(trimmedNameVI)]) {
 			continue
 		}
 
 		req := &nutritionv1msg.CreateFoodItemRequest{
 			Name:              trimmedName,
+			NameVi:            trimmedNameVI,
 			Category:          record.Category,
 			CaloriesPer_100G:  record.CaloriesPer100g,
 			ProteinPer_100G:   record.ProteinPer100g,
@@ -125,7 +134,7 @@ func SeedFoodItems(ctx context.Context, db *sql.DB, foodService FoodRegistrar) e
 		createResp, err := foodService.CreateFoodItem(adminCtx, req)
 		if err != nil {
 			slog.WarnContext(adminCtx, "Failed to create food item",
-				slog.String("name", record.Name),
+				slog.String("name", trimmedName),
 				slog.String("error", err.Error()),
 			)
 			continue
@@ -137,7 +146,7 @@ func SeedFoodItems(ctx context.Context, db *sql.DB, foodService FoodRegistrar) e
 			})
 			if err != nil {
 				slog.WarnContext(adminCtx, "Failed to approve food item",
-					slog.String("name", record.Name),
+					slog.String("name", trimmedName),
 					slog.String("food_item_id", createResp.GetFoodItemId()),
 					slog.String("error", err.Error()),
 				)
@@ -165,4 +174,23 @@ func SeedFoodItems(ctx context.Context, db *sql.DB, foodService FoodRegistrar) e
 		slog.Int("total_catalog", len(existingNames)),
 	)
 	return nil
+}
+
+// backfillFoodItemTranslations ensures previously seeded food_items rows have both EN and VI in JSONB.
+func backfillFoodItemTranslations(ctx context.Context, db *sql.DB, records []foodItemSeedRecord) {
+	for i := range records {
+		nameEN := strings.TrimSpace(records[i].Name.EN)
+		nameVI := strings.TrimSpace(records[i].Name.VI)
+		if nameEN == "" || nameVI == "" {
+			continue
+		}
+		_, _ = db.ExecContext(
+			ctx,
+			`UPDATE nutrition.food_items
+			 SET name = jsonb_build_object('en', $1::text, 'vi', $2::text), updated_at = NOW()
+			 WHERE (LOWER(name->>'en') = LOWER($1) OR LOWER(name->>'en') = LOWER($2) OR LOWER(name->>'vi') = LOWER($2))
+			   AND (COALESCE(name->>'en', '') <> $1 OR COALESCE(name->>'vi', '') <> $2)`,
+			nameEN, nameVI,
+		)
+	}
 }
