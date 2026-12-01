@@ -12,6 +12,7 @@ import (
 	domainevent "github.com/viethung213/gym-companion/internal/coaching/domain/event"
 	"github.com/viethung213/gym-companion/internal/coaching/domain/generation"
 	"github.com/viethung213/gym-companion/internal/coaching/domain/roadmap"
+	"github.com/viethung213/gym-companion/internal/shared/i18n"
 )
 
 // profileChangeReason marks a profile change that waits on a roadmap generated meanwhile.
@@ -154,7 +155,9 @@ func (h *RunRoadmapGenerationHandler) Handle(ctx context.Context, job generation
 		return
 	}
 
-	draftCtx, cancel := context.WithTimeout(ctx, initiateTimeout)
+	userLocale := i18n.ResolveForUser(ctx, profile.PreferredLocale)
+	store = i18n.WithLocale(store, userLocale)
+	draftCtx, cancel := context.WithTimeout(i18n.WithLocale(ctx, userLocale), initiateTimeout)
 	defer cancel()
 	draft, err := h.drafts.Draft(draftCtx, job.UserID)
 	switch {

@@ -12,7 +12,8 @@ type UserBiologicalMetrics struct {
 	WorkoutSlots int      // weekly training slots the athlete chose
 	// MissingFields lists what the profile still lacks to be complete; a menu
 	// is built only for a complete profile.
-	MissingFields []string
+	MissingFields   []string
+	PreferredLocale string // "en" or "vi"
 }
 
 // ProfileClient là port để lấy dữ liệu sinh trắc học của người dùng từ Profile module.

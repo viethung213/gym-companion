@@ -8,6 +8,7 @@ import (
 
 	"github.com/viethung213/gym-companion/internal/notification/application/command"
 	"github.com/viethung213/gym-companion/internal/notification/application/port"
+	"github.com/viethung213/gym-companion/internal/notification/domain/repository"
 	sharedKafka "github.com/viethung213/gym-companion/internal/shared/kafka"
 )
 
@@ -26,13 +27,19 @@ func NewConsumerManager(
 	registry *sharedKafka.Registry,
 	sendNotificationHandler *command.SendNotificationHandler,
 	outboxLogRepo port.OutboxLogRepository,
+	settingRepos ...repository.SettingRepository,
 ) *ConsumerManager {
 	if registry == nil {
 		return nil
 	}
 
+	var settingRepo repository.SettingRepository
+	if len(settingRepos) > 0 {
+		settingRepo = settingRepos[0]
+	}
+
 	mgr := &ConsumerManager{
-		consumers: make([]*NotificationEventConsumer, 0, 7),
+		consumers: make([]*NotificationEventConsumer, 0, 8),
 	}
 
 	dlqWriter, dlqErr := registry.GetDLQWriter()
@@ -42,7 +49,7 @@ func NewConsumerManager(
 
 	createConsumer := func(reader sharedKafka.MessageReader) *NotificationEventConsumer {
 		selfHandler := NewSelfEventHandler(sendNotificationHandler, outboxLogRepo)
-		externalHandler := NewExternalEventHandler(sendNotificationHandler, outboxLogRepo)
+		externalHandler := NewExternalEventHandler(sendNotificationHandler, outboxLogRepo).WithSettingRepo(settingRepo)
 		c := NewNotificationEventConsumer(reader, selfHandler, externalHandler).WithDLQWriter(dlqWriter)
 		if mgr.primaryConsumer == nil {
 			mgr.primaryConsumer = c
@@ -96,6 +103,7 @@ func NewConsumerManager(
 		{topic: "coaching.events", groupID: "notification-group-core-coaching"},
 		{topic: "nutrition.events", groupID: "notification-group-core-nutrition"},
 		{topic: "workout_execution.events", groupID: "notification-group-core-workout"},
+		{topic: "profile.events", groupID: "notification-group-core-profile"},
 	}
 
 	for _, target := range coreTargets {

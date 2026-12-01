@@ -13,6 +13,7 @@ import (
 
 	"github.com/viethung213/gym-companion/internal/nutrition/domain/service"
 	"github.com/viethung213/gym-companion/internal/nutrition/domain/vo"
+	"github.com/viethung213/gym-companion/internal/shared/i18n"
 )
 
 type simLegacyLockoutItem struct {
@@ -29,19 +30,19 @@ func (l simLegacyLockoutItem) IsActive(now time.Time) bool {
 }
 
 type seedFoodItem struct {
-	Name              string   `json:"name"`
-	Category          string   `json:"category"`
-	CaloriesPer100g   float64  `json:"calories_per_100g"`
-	ProteinPer100g    float64  `json:"protein_per_100g"`
-	CarbsPer100g      float64  `json:"carbs_per_100g"`
-	FatPer100g        float64  `json:"fat_per_100g"`
-	AllergenTags      []string `json:"allergen_tags"`
-	ProteinSource     string   `json:"protein_source"`
-	CarbSource        string   `json:"carb_source"`
-	IsNutiFoodProduct bool     `json:"is_nutifood_product"`
-	PricePer100g      float64  `json:"price_per_100g"`
-	CostTier          string   `json:"cost_tier"`
-	Status            string   `json:"status"`
+	Name              i18n.LocalizedText `json:"name"`
+	Category          string             `json:"category"`
+	CaloriesPer100g   float64            `json:"calories_per_100g"`
+	ProteinPer100g    float64            `json:"protein_per_100g"`
+	CarbsPer100g      float64            `json:"carbs_per_100g"`
+	FatPer100g        float64            `json:"fat_per_100g"`
+	AllergenTags      []string           `json:"allergen_tags"`
+	ProteinSource     string             `json:"protein_source"`
+	CarbSource        string             `json:"carb_source"`
+	IsNutiFoodProduct bool               `json:"is_nutifood_product"`
+	PricePer100g      float64            `json:"price_per_100g"`
+	CostTier          string             `json:"cost_tier"`
+	Status            string             `json:"status"`
 }
 
 func loadFullSeedCatalog() ([]vo.FoodNutrient, error) {
@@ -75,7 +76,7 @@ func loadFullSeedCatalog() ([]vo.FoodNutrient, error) {
 		}
 		item := vo.NewFoodNutrient(
 			fmt.Sprintf("food_%03d", i+1),
-			r.Name,
+			r.Name.Resolve(i18n.LocaleEN),
 			r.Category,
 			r.CaloriesPer100g,
 			r.ProteinPer100g,

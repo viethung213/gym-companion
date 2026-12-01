@@ -65,6 +65,7 @@ type CoachInput struct {
 	CurrentTime string `json:"current_time"` // RFC 3339, in the athlete's zone
 	// Timezone is the athlete's IANA zone: scheduled_date and slot_time are wall clock in it.
 	Timezone       string              `json:"timezone,omitempty"`
+	OutputLanguage string              `json:"output_language,omitempty"`
 	Profile        UserProfile         `json:"profile"`
 	RecentSessions []string            `json:"recent_sessions"`
 	MusclePRs      map[string][]string `json:"muscle_prs,omitempty"`

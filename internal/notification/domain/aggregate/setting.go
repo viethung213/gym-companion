@@ -2,6 +2,7 @@ package aggregate
 
 import (
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/viethung213/gym-companion/internal/notification/domain/derror"
@@ -16,6 +17,7 @@ type Setting struct {
 	enableSMS       bool
 	quietHoursStart string
 	quietHoursEnd   string
+	preferredLocale string
 	createdAt       time.Time
 	updatedAt       time.Time
 }
@@ -33,6 +35,7 @@ func NewDefaultSetting(userID string) (*Setting, error) {
 		enableSMS:       true,
 		quietHoursStart: "",
 		quietHoursEnd:   "",
+		preferredLocale: "en",
 		createdAt:       now,
 		updatedAt:       now,
 	}, nil
@@ -64,6 +67,24 @@ func (s *Setting) QuietHoursStart() string { return s.quietHoursStart }
 func (s *Setting) QuietHoursEnd() string   { return s.quietHoursEnd }
 func (s *Setting) CreatedAt() time.Time    { return s.createdAt }
 func (s *Setting) UpdatedAt() time.Time    { return s.updatedAt }
+
+// PreferredLocale returns the user's preferred notification language ("en" or "vi").
+func (s *Setting) PreferredLocale() string {
+	if s.preferredLocale == "vi" {
+		return "vi"
+	}
+	return "en"
+}
+
+// SetPreferredLocale updates the user's preferred notification language when a supported locale is given.
+func (s *Setting) SetPreferredLocale(locale string) {
+	switch strings.ToLower(strings.TrimSpace(locale)) {
+	case "vi", "vi-vn":
+		s.preferredLocale = "vi"
+	case "en", "en-us", "en-gb":
+		s.preferredLocale = "en"
+	}
+}
 
 // IsInQuietHours checks if the given timestamp falls within the user's quiet hours window.
 func (s *Setting) IsInQuietHours(now time.Time) bool {

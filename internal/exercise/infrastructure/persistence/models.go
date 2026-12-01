@@ -10,7 +10,7 @@ import (
 type exerciseRecord struct {
 	ID                 string         `gorm:"column:id;primaryKey"`
 	Slug               string         `gorm:"column:slug"`
-	Name               string         `gorm:"column:name"`
+	Name               []byte         `gorm:"column:name;type:jsonb"`
 	PrimaryMuscle      string         `gorm:"column:primary_muscle"`
 	SecondaryMuscles   pq.StringArray `gorm:"column:secondary_muscles;type:text[]"`
 	Equipment          string         `gorm:"column:equipment"`
@@ -18,7 +18,7 @@ type exerciseRecord struct {
 	Level              string         `gorm:"column:level"`
 	Force              *string        `gorm:"column:force"`
 	Mechanic           *string        `gorm:"column:mechanic"`
-	Instructions       pq.StringArray `gorm:"column:instructions;type:text[]"`
+	Instructions       []byte         `gorm:"column:instructions;type:jsonb"`
 	Images             pq.StringArray `gorm:"column:images;type:text[]"`
 	VideoURL           *string        `gorm:"column:video_url"`
 	MeasurementType    string         `gorm:"column:measurement_type"`

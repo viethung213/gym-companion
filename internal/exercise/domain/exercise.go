@@ -70,6 +70,7 @@ type Info struct {
 	ID                 string
 	Slug               string
 	Name               string
+	NameVI             string
 	PrimaryMuscle      MuscleGroup
 	SecondaryMuscles   []MuscleGroup
 	Equipment          Equipment
@@ -78,6 +79,7 @@ type Info struct {
 	Force              Force
 	Mechanic           Mechanic
 	Instructions       []string
+	InstructionsVI     []string
 	Images             []string
 	VideoURL           string
 	MeasurementType    MeasurementType
@@ -151,9 +153,26 @@ func (e *Exercise) Info() Info {
 	info := e.info
 	info.SecondaryMuscles = copySlice(e.info.SecondaryMuscles)
 	info.Instructions = copySlice(e.info.Instructions)
+	info.InstructionsVI = copySlice(e.info.InstructionsVI)
 	info.Images = copySlice(e.info.Images)
 
 	return info
+}
+
+// ResolveName returns the exercise name for locale ("vi" or "en"), falling back to Name (EN).
+func (i *Info) ResolveName(locale string) string {
+	if strings.HasPrefix(strings.ToLower(strings.TrimSpace(locale)), "vi") && i.NameVI != "" {
+		return i.NameVI
+	}
+	return i.Name
+}
+
+// ResolveInstructions returns instructions for locale ("vi" or "en"), falling back to Instructions (EN).
+func (i *Info) ResolveInstructions(locale string) []string {
+	if strings.HasPrefix(strings.ToLower(strings.TrimSpace(locale)), "vi") && len(i.InstructionsVI) > 0 {
+		return copySlice(i.InstructionsVI)
+	}
+	return copySlice(i.Instructions)
 }
 
 // UpdateInfo replaces the editable fields. Slug, source, status and the AI
@@ -167,6 +186,7 @@ func (e *Exercise) UpdateInfo(info Info, now time.Time) error {
 
 	current := e.info
 	current.Name = info.Name
+	current.NameVI = info.NameVI
 	current.PrimaryMuscle = info.PrimaryMuscle
 	current.SecondaryMuscles = copySlice(info.SecondaryMuscles)
 	current.Equipment = info.Equipment
@@ -175,6 +195,7 @@ func (e *Exercise) UpdateInfo(info Info, now time.Time) error {
 	current.Force = info.Force
 	current.Mechanic = info.Mechanic
 	current.Instructions = copySlice(info.Instructions)
+	current.InstructionsVI = copySlice(info.InstructionsVI)
 	current.Images = copySlice(info.Images)
 	current.VideoURL = info.VideoURL
 	current.DefaultRestSeconds = info.DefaultRestSeconds
@@ -317,10 +338,12 @@ func normalizeInfo(info Info) Info {
 	info.ID = strings.TrimSpace(info.ID)
 	info.Slug = strings.TrimSpace(info.Slug)
 	info.Name = strings.TrimSpace(info.Name)
+	info.NameVI = strings.TrimSpace(info.NameVI)
 	info.VideoURL = strings.TrimSpace(info.VideoURL)
 	info.MotionSlug = strings.TrimSpace(info.MotionSlug)
 	info.SecondaryMuscles = normalizeSecondary(info.PrimaryMuscle, info.SecondaryMuscles)
 	info.Instructions = trimNonEmpty(info.Instructions)
+	info.InstructionsVI = trimNonEmpty(info.InstructionsVI)
 	info.Images = trimNonEmpty(info.Images)
 	if info.DefaultRestSeconds == 0 {
 		info.DefaultRestSeconds = defaultRestSeconds

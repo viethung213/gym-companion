@@ -11,22 +11,28 @@ import (
 
 	"github.com/viethung213/gym-companion/internal/notification/application/command"
 	"github.com/viethung213/gym-companion/internal/notification/application/port"
+	"github.com/viethung213/gym-companion/internal/notification/domain/aggregate"
+	"github.com/viethung213/gym-companion/internal/notification/domain/repository"
+	"github.com/viethung213/gym-companion/internal/shared/i18n"
 )
 
+const profileUpdatedEventType = "contracts.supporting.profile.v1.event.ProfileUpdated"
+
 type externalEventData struct {
-	UserID      string  `json:"userId"`
-	Title       string  `json:"title"`
-	Message     string  `json:"message"`
-	Body        string  `json:"body"`
-	MealName    string  `json:"mealName"`
-	MealType    string  `json:"mealType"`
-	WorkoutName string  `json:"workoutName"`
-	ExerciseID  string  `json:"exerciseId"`
-	OneRepMax   float32 `json:"oneRepMax"`
-	Weight      float32 `json:"weight"`
-	Reps        int32   `json:"reps"`
-	CheckInID   string  `json:"checkInId"`
-	Kind        string  `json:"kind"`
+	UserID          string  `json:"userId"`
+	PreferredLocale string  `json:"preferredLocale"`
+	Title           string  `json:"title"`
+	Message         string  `json:"message"`
+	Body            string  `json:"body"`
+	MealName        string  `json:"mealName"`
+	MealType        string  `json:"mealType"`
+	WorkoutName     string  `json:"workoutName"`
+	ExerciseID      string  `json:"exerciseId"`
+	OneRepMax       float32 `json:"oneRepMax"`
+	Weight          float32 `json:"weight"`
+	Reps            int32   `json:"reps"`
+	CheckInID       string  `json:"checkInId"`
+	Kind            string  `json:"kind"`
 	// GenerationID identifies a roadmap generation, so the app shows one toast
 	// per outcome whether the push or its own polling sees it first.
 	GenerationID string `json:"generationId"`
@@ -69,7 +75,14 @@ func (r ExternalEventRule) Format(data *externalEventData) (title, body string, 
 type ExternalEventHandler struct {
 	sendNotificationHandler *command.SendNotificationHandler
 	outboxLogRepo           port.OutboxLogRepository
+	settingRepo             repository.SettingRepository
 	rules                   map[string]ExternalEventRule
+}
+
+// WithSettingRepo attaches the SettingRepository so ProfileUpdated events sync preferred_locale.
+func (h *ExternalEventHandler) WithSettingRepo(repo repository.SettingRepository) *ExternalEventHandler {
+	h.settingRepo = repo
+	return h
 }
 
 func NewExternalEventHandler(
@@ -238,6 +251,9 @@ func (h *ExternalEventHandler) RegisterRule(eventType string, rule ExternalEvent
 }
 
 func (h *ExternalEventHandler) CanHandle(eventType string) bool {
+	if eventType == profileUpdatedEventType {
+		return h.settingRepo != nil
+	}
 	_, ok := h.rules[eventType]
 	return ok
 }
@@ -247,6 +263,9 @@ func (h *ExternalEventHandler) Handle(
 	env *cloudEventEnvelope,
 	msgValue []byte,
 ) error {
+	if env.Type == profileUpdatedEventType {
+		return h.handleProfileUpdated(ctx, env, msgValue)
+	}
 	rule, ok := h.rules[env.Type]
 	if !ok {
 		return nil
@@ -371,4 +390,53 @@ func (h *ExternalEventHandler) Handle(
 	})
 
 	return sendErr
+}
+
+func (h *ExternalEventHandler) handleProfileUpdated(
+	ctx context.Context,
+	env *cloudEventEnvelope,
+	msgValue []byte,
+) error {
+	if h.settingRepo == nil || env.ID == "" || h.outboxLogRepo == nil {
+		return nil
+	}
+	var payload externalEventData
+	if err := json.Unmarshal(env.Data, &payload); err != nil {
+		return fmt.Errorf("unmarshal ProfileUpdated payload: %w", err)
+	}
+	if payload.UserID == "" || payload.PreferredLocale == "" {
+		return nil
+	}
+
+	logRec, logErr := h.outboxLogRepo.LogProcessed(ctx, env.ID, env.Type, payload.UserID, msgValue)
+	if logErr == nil && logRec == nil {
+		return nil
+	}
+
+	setting, err := h.settingRepo.GetByUserID(ctx, payload.UserID)
+	if err != nil {
+		return fmt.Errorf("load notification setting for locale sync: %w", err)
+	}
+	if setting == nil {
+		setting, err = aggregate.NewDefaultSetting(payload.UserID)
+		if err != nil {
+			return fmt.Errorf("create default notification setting: %w", err)
+		}
+	}
+	normalized := i18n.Normalize(payload.PreferredLocale).String()
+	if setting.PreferredLocale() != normalized {
+		setting.SetPreferredLocale(normalized)
+		if err := h.settingRepo.Save(ctx, setting); err != nil {
+			return fmt.Errorf("save synced preferred_locale: %w", err)
+		}
+	}
+
+	_ = h.outboxLogRepo.SaveLog(ctx, &port.OutboxLogRecord{
+		EventID:      env.ID,
+		EventType:    env.Type,
+		Payload:      msgValue,
+		PartitionKey: payload.UserID,
+		Status:       "SUCCESS",
+	})
+	return nil
 }

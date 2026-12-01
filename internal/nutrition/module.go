@@ -24,6 +24,7 @@ import (
 	nutritionConsumer "github.com/viethung213/gym-companion/internal/nutrition/transport/consumer"
 	nutritionGRPC "github.com/viethung213/gym-companion/internal/nutrition/transport/grpc"
 	"github.com/viethung213/gym-companion/internal/shared/database"
+	"github.com/viethung213/gym-companion/internal/shared/i18n"
 	sharedKafka "github.com/viethung213/gym-companion/internal/shared/kafka"
 	"gorm.io/gorm"
 )
@@ -34,6 +35,7 @@ type ModuleDeps struct {
 	RedisClient    *redis.Client
 	GatewayURL     string
 	InternalSecret string
+	Translator     i18n.TextTranslator
 }
 
 type Module struct {
@@ -55,14 +57,15 @@ func NewModule(
 	kafkaRegistry *sharedKafka.Registry,
 	profileCli repository.ProfileClient,
 	cronCoordinator repository.CronTaskCoordinator,
+	translators ...i18n.TextTranslator,
 ) *Module {
 	txManager := persistence.NewSQLTransactionManager(db)
 
 	foodRepo := persistence.NewPostgresFoodItemRepository(db)
-	recipeCacheRepo := persistence.NewPostgresRecipeCacheRepository(db)
-	planRepo := persistence.NewPostgresNutritionPlanRepository(db)
-	historyRepo := persistence.NewPostgresMealHistoryRepository(db)
-	weeklyInsightRepo := persistence.NewPostgresWeeklyInsightRepository(db)
+	recipeCacheRepo := persistence.NewPostgresRecipeCacheRepository(db, translators...)
+	planRepo := persistence.NewPostgresNutritionPlanRepository(db, translators...)
+	historyRepo := persistence.NewPostgresMealHistoryRepository(db, translators...)
+	weeklyInsightRepo := persistence.NewPostgresWeeklyInsightRepository(db, translators...)
 	outboxRepo := persistence.NewPostgresOutboxRepository(db)
 	outboxLogRepo := persistence.NewPostgresOutboxLogRepository(db)
 
@@ -169,7 +172,12 @@ func Initialize(ctx context.Context, deps ModuleDeps) (*nutritionGRPC.GRPCHandle
 		cronCoordinator = nutritionRedis.NewCronTaskCoordinator(deps.RedisClient)
 	}
 
-	mod := NewModule(ctx, gormDB, deps.KafkaRegistry, profileCli, cronCoordinator)
+	translator := deps.Translator
+	if translator == nil {
+		translator = i18n.NewTranslatorFromEnv("GOOGLE_API_KEY_NUTRITION")
+	}
+
+	mod := NewModule(ctx, gormDB, deps.KafkaRegistry, profileCli, cronCoordinator, translator)
 
 	workerCtx, cancel := context.WithCancel(ctx)
 	mod.StartWorkers(workerCtx)

@@ -78,6 +78,7 @@ func (c *ConnectUserProfileReader) GetProfile(ctx context.Context, userID string
 		Age:             int(data.GetAge()),
 		ExperienceLevel: strings.TrimSpace(data.GetExperienceLevel()),
 		MissingFields:   data.GetMissingFields(),
+		PreferredLocale: data.GetPreferredLocale(),
 	}
 
 	if profile.UserID == "" {

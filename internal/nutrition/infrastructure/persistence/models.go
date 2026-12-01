@@ -6,7 +6,7 @@ import (
 
 type GormFoodItem struct {
 	ID                string    `gorm:"column:id;primaryKey"`
-	Name              string    `gorm:"column:name"`
+	Name              []byte    `gorm:"column:name;type:jsonb"`
 	Category          string    `gorm:"column:category"`
 	CaloriesPer100g   float64   `gorm:"column:calories_per_100g"`
 	ProteinPer100g    float64   `gorm:"column:protein_per_100g"`
@@ -30,7 +30,7 @@ func (g *GormFoodItem) TableName() string {
 type GormRecipe struct {
 	ID               string    `gorm:"column:id;primaryKey"`
 	IngredientHash   string    `gorm:"column:ingredient_hash;uniqueIndex"`
-	RecipeName       string    `gorm:"column:recipe_name"`
+	RecipeName       []byte    `gorm:"column:recipe_name;type:jsonb"`
 	CookingStyle     string    `gorm:"column:cooking_style"`
 	IngredientsJSON  []byte    `gorm:"column:ingredients_json;type:jsonb"`
 	CookingStepsJSON []byte    `gorm:"column:cooking_steps;type:jsonb"`
@@ -45,6 +45,7 @@ type GormNutritionPlan struct {
 	ID             string    `gorm:"column:id;primaryKey"`
 	UserID         string    `gorm:"column:user_id;uniqueIndex:unique_user_plan_date"`
 	PlanDate       time.Time `gorm:"column:plan_date;type:date;uniqueIndex:unique_user_plan_date"`
+	Locale         string    `gorm:"column:locale;default:'en'"`
 	TargetCalories float64   `gorm:"column:target_calories"`
 	TargetProtein  float64   `gorm:"column:target_protein"`
 	TargetCarbs    float64   `gorm:"column:target_carbs"`
@@ -74,7 +75,7 @@ type GormMealLog struct {
 	HistoryID string    `gorm:"column:history_id"`
 	UserID    string    `gorm:"column:user_id"`
 	MealType  string    `gorm:"column:meal_type"`
-	MealName  string    `gorm:"column:meal_name"`
+	MealName  []byte    `gorm:"column:meal_name;type:jsonb"`
 	Portion   string    `gorm:"column:portion"`
 	Calories  float64   `gorm:"column:calories"`
 	Protein   float64   `gorm:"column:protein"`
@@ -139,7 +140,7 @@ type GormWeeklyInsight struct {
 	StartDate             time.Time `gorm:"column:start_date;type:date;uniqueIndex:unique_user_week"`
 	EndDate               time.Time `gorm:"column:end_date;type:date"`
 	OverallScore          int       `gorm:"column:overall_score"`
-	Summary               string    `gorm:"column:summary"`
+	Summary               []byte    `gorm:"column:summary;type:jsonb"`
 	PredictedCookingStyle string    `gorm:"column:predicted_cooking_style"`
 	PreferredIngredients  []byte    `gorm:"column:preferred_ingredients;type:jsonb"`
 	ImprovementAreas      []byte    `gorm:"column:improvement_areas;type:jsonb"`

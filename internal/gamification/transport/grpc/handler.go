@@ -12,6 +12,7 @@ import (
 	"github.com/viethung213/gym-companion/internal/gamification/domain/vo"
 	gamificationv1message "github.com/viethung213/gym-companion/internal/gen/go/contracts/supporting/gamification/v1/message"
 	"github.com/viethung213/gym-companion/internal/gen/go/contracts/supporting/gamification/v1/service/gamificationv1serviceconnect"
+	"github.com/viethung213/gym-companion/internal/shared/i18n"
 	"github.com/viethung213/gym-companion/internal/shared/middleware"
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
@@ -324,6 +325,7 @@ func (h *Handler) GetMyBadges(
 		unlockedMap[b.BadgeCode()] = b.UnlockedAt()
 	}
 
+	locale := i18n.FromContext(ctx).String()
 	catalog := vo.MasterBadgeCatalog()
 	badges := make([]*gamificationv1message.BadgeItem, 0, len(catalog))
 	for _, def := range catalog {
@@ -335,8 +337,8 @@ func (h *Handler) GetMyBadges(
 
 		badges = append(badges, &gamificationv1message.BadgeItem{
 			BadgeCode:   def.Code,
-			Name:        def.Name,
-			Description: def.Description,
+			Name:        def.ResolveName(locale),
+			Description: def.ResolveDescription(locale),
 			Category:    def.Category,
 			IconUrl:     def.IconURL,
 			IsUnlocked:  isUnlocked,

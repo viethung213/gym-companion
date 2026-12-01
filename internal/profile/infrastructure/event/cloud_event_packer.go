@@ -62,15 +62,16 @@ func PackCloudEvent(ev any) (*OutboxRecordData, error) {
 		}
 
 		payloadProto := &profilev1event.ProfileUpdated{
-			UserId:         e.UserID(),
-			WeightKg:       float32(bio.WeightKg()),
-			HeightCm:       float32(bio.HeightCm()),
-			DateOfBirth:    dobStr,
-			Gender:         bio.Gender(),
-			Goals:          e.Goals(),
-			CompletionRate: float32(e.CompletionRate()),
-			UpdatedAt:      timestamppb.New(e.UpdatedAt()),
-			ChangedFields:  e.ChangedFields(),
+			UserId:          e.UserID(),
+			WeightKg:        float32(bio.WeightKg()),
+			HeightCm:        float32(bio.HeightCm()),
+			DateOfBirth:     dobStr,
+			Gender:          bio.Gender(),
+			Goals:           e.Goals(),
+			CompletionRate:  float32(e.CompletionRate()),
+			UpdatedAt:       timestamppb.New(e.UpdatedAt()),
+			ChangedFields:   e.ChangedFields(),
+			PreferredLocale: e.PreferredLocale(),
 		}
 
 		payloadBytes, err = protojson.Marshal(payloadProto)

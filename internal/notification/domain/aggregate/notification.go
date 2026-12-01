@@ -8,14 +8,15 @@ import (
 
 // InAppNotification represents an in-app notification history record.
 type InAppNotification struct {
-	id        string
-	eventID   string
-	userID    string
-	title     string
-	body      string
-	data      map[string]string
-	isRead    bool
-	createdAt time.Time
+	id          string
+	eventID     string
+	userID      string
+	templateKey string
+	title       string
+	body        string
+	data        map[string]string
+	isRead      bool
+	createdAt   time.Time
 }
 
 func NewInAppNotification(id, userID, title, body string, data map[string]string) (*InAppNotification, error) {
@@ -47,6 +48,13 @@ func (n *InAppNotification) WithEventID(eventID string) *InAppNotification {
 	return n
 }
 
+// WithTemplateKey attaches a stable i18n template key so the notification can be
+// dynamically rendered in the reader's current locale.
+func (n *InAppNotification) WithTemplateKey(templateKey string) *InAppNotification {
+	n.templateKey = templateKey
+	return n
+}
+
 func ReconstituteInAppNotification(
 	id, eventID, userID, title, body string,
 	data map[string]string,
@@ -73,6 +81,7 @@ func ReconstituteInAppNotification(
 func (n *InAppNotification) ID() string           { return n.id }
 func (n *InAppNotification) EventID() string      { return n.eventID }
 func (n *InAppNotification) UserID() string       { return n.userID }
+func (n *InAppNotification) TemplateKey() string  { return n.templateKey }
 func (n *InAppNotification) Title() string        { return n.title }
 func (n *InAppNotification) Body() string         { return n.body }
 func (n *InAppNotification) IsRead() bool         { return n.isRead }

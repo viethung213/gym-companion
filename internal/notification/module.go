@@ -119,6 +119,7 @@ func Initialize(ctx context.Context, deps ModuleDeps) (*notificationGRPC.GRPCHan
 			deps.KafkaRegistry,
 			sendNotificationHandler,
 			outboxLogRepo,
+			settingRepo,
 		)
 		if consumerMgr != nil {
 			consumerMgr.Start(ctxWorkers)

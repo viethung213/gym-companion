@@ -41,6 +41,7 @@ type SaveHealthProfileCommand struct {
 	TargetBodyFatPercent  float64
 	Injuries              []InjuryInput
 	Timezone              vo.Timezone // zero keeps the stored zone
+	PreferredLocale       string      // empty keeps the stored locale
 	FinishOnboarding      bool        // marks onboarding finished (once)
 }
 
@@ -123,6 +124,7 @@ func (h *SaveHealthProfileHandler) Handle(ctx context.Context, cmd SaveHealthPro
 	}
 
 	profile.SetTimezone(cmd.Timezone)
+	profile.SetPreferredLocale(cmd.PreferredLocale)
 
 	var eventsToPublish []any
 	err = h.txManager.WithTransaction(ctx, func(txCtx context.Context) error {

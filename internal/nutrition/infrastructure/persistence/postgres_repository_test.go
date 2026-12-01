@@ -173,7 +173,7 @@ func createTestTables(db *sql.DB) error {
 			ingredients_json TEXT, cooking_steps TEXT, created_at DATETIME
 		)`,
 		`CREATE TABLE IF NOT EXISTS nutrition_plans (
-			id TEXT PRIMARY KEY, user_id TEXT, plan_date DATETIME,
+			id TEXT PRIMARY KEY, user_id TEXT, plan_date DATETIME, locale TEXT DEFAULT 'en',
 			target_calories REAL, target_protein REAL, target_carbs REAL, target_fat REAL,
 			meals_json TEXT, created_at DATETIME, updated_at DATETIME,
 			UNIQUE(user_id, plan_date)

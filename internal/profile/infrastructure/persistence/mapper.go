@@ -61,6 +61,7 @@ func ToPersistenceModels(domain *aggregate.UserProfile) (*UserProfileModel, []*B
 		CompletionRate:        domain.CompletionRate(),
 		AICoachActivated:      domain.AICoachActivated(),
 		Timezone:              domain.Timezone().String(),
+		PreferredLocale:       domain.PreferredLocale(),
 		OnboardingFinishedAt:  finished,
 		CreatedAt:             domain.CreatedAt(),
 		UpdatedAt:             domain.UpdatedAt(),
@@ -178,6 +179,7 @@ func ToDomainAggregate(
 		return nil, fmt.Errorf("timezone: %w", err)
 	}
 	domainProfile.SetTimezone(tz)
+	domainProfile.SetPreferredLocale(userModel.PreferredLocale)
 	if userModel.OnboardingFinishedAt != nil {
 		domainProfile.RestoreOnboardingFinishedAt(*userModel.OnboardingFinishedAt)
 	}

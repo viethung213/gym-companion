@@ -10,6 +10,7 @@ import (
 	"github.com/viethung213/gym-companion/internal/gamification/domain/aggregate"
 	"github.com/viethung213/gym-companion/internal/gamification/domain/repository"
 	"github.com/viethung213/gym-companion/internal/gamification/domain/vo"
+	"github.com/viethung213/gym-companion/internal/shared/i18n"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 )
@@ -38,6 +39,7 @@ func (r *GormBadgeRepository) FindByUserID(ctx context.Context, userID string) (
 		return nil, fmt.Errorf("find badges by user id: %w", err)
 	}
 
+	locale := i18n.FromContext(ctx).String()
 	badges := make([]*aggregate.UserBadge, 0, len(models))
 	for _, m := range models {
 		var meta map[string]string
@@ -49,7 +51,7 @@ func (r *GormBadgeRepository) FindByUserID(ctx context.Context, userID string) (
 			m.ID,
 			m.UserID,
 			m.BadgeCode,
-			def.Name,
+			def.ResolveName(locale),
 			def.Category,
 			m.UnlockedAt,
 			meta,

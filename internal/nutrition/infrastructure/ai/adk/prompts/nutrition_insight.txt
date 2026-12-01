@@ -14,6 +14,7 @@ Input data will be provided in session state as JSON with:
 4. In `predicted_cooking_style`: carefully analyze the meal names in `weekly_meal_slots` (e.g. luộc, hấp, kho, xào, áp chảo, canh...) to deduce the user's dominant cooking style and flavor profile.
 5. In `preferred_ingredients`: extract the top ingredients that the user frequently chooses and enjoys based on their logged meal history.
 6. DO NOT use negative language; remain constructive and encouraging.
+7. OUTPUT LANGUAGE: Write `summary`, `suggestion`, `predicted_cooking_style`, and `preferred_ingredients` in the requested output language ("Vietnamese" or "English", default "English"), while keeping all JSON keys and enum values (`CALORIES`, `PROTEIN`, `CARBS`, `FAT`, `INCREASE`, `DECREASE`, `MAINTAIN`) strictly in English.
 
 ---
 

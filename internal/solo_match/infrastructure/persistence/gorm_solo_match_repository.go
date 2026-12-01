@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/viethung213/gym-companion/internal/shared/i18n"
 	"github.com/viethung213/gym-companion/internal/solo_match/domain/aggregate"
 	"github.com/viethung213/gym-companion/internal/solo_match/domain/repository"
 	valueobject "github.com/viethung213/gym-companion/internal/solo_match/domain/value_object"
@@ -66,7 +67,7 @@ func (r *GORMSoloMatchRepository) FindByID(ctx context.Context, id string) (*agg
 		return nil, fmt.Errorf("find solo match by id %s: %w", id, err)
 	}
 
-	return model.ToDomain()
+	return model.ToDomain(i18n.FromContext(ctx))
 }
 
 func (r *GORMSoloMatchRepository) FindByIDForUpdate(ctx context.Context, id string) (*aggregate.SoloMatch, error) {
@@ -85,7 +86,7 @@ func (r *GORMSoloMatchRepository) FindByIDForUpdate(ctx context.Context, id stri
 		return nil, fmt.Errorf("find solo match by id for update %s: %w", id, err)
 	}
 
-	return model.ToDomain()
+	return model.ToDomain(i18n.FromContext(ctx))
 }
 
 func (r *GORMSoloMatchRepository) FindActiveByUserID(ctx context.Context, userID string) (*aggregate.SoloMatch, error) {
@@ -109,7 +110,7 @@ func (r *GORMSoloMatchRepository) FindActiveByUserID(ctx context.Context, userID
 		return nil, fmt.Errorf("find active solo match for user %s: %w", userID, err)
 	}
 
-	return model.ToDomain()
+	return model.ToDomain(i18n.FromContext(ctx))
 }
 
 func (r *GORMSoloMatchRepository) FindUnreadyExpiredMatches(ctx context.Context, now time.Time, limit int) ([]*aggregate.SoloMatch, error) {

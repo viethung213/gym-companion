@@ -14,6 +14,7 @@ import (
 	"github.com/viethung213/gym-companion/internal/coaching/application/port"
 	"github.com/viethung213/gym-companion/internal/coaching/domain/generation"
 	"github.com/viethung213/gym-companion/internal/coaching/domain/roadmap"
+	"github.com/viethung213/gym-companion/internal/shared/i18n"
 	sharedKafka "github.com/viethung213/gym-companion/internal/shared/kafka"
 )
 
@@ -34,17 +35,20 @@ const (
 
 // ProfileEventPayload mirrors the data field of Profile CloudEvents.
 type ProfileEventPayload struct {
-	UserID        string   `json:"userId"`
-	ChangedFields []string `json:"changedFields"`
+	UserID          string   `json:"userId"`
+	ChangedFields   []string `json:"changedFields"`
+	PreferredLocale string   `json:"preferredLocale"`
 }
 
 // UnmarshalJSON supports both camelCase and snake_case for flexibility.
 func (p *ProfileEventPayload) UnmarshalJSON(data []byte) error {
 	var raw struct {
-		UserIDCamel        string   `json:"userId"`
-		UserIDSnake        string   `json:"user_id"`
-		ChangedFieldsCamel []string `json:"changedFields"`
-		ChangedFieldsSnake []string `json:"changed_fields"`
+		UserIDCamel          string   `json:"userId"`
+		UserIDSnake          string   `json:"user_id"`
+		ChangedFieldsCamel   []string `json:"changedFields"`
+		ChangedFieldsSnake   []string `json:"changed_fields"`
+		PreferredLocaleCamel string   `json:"preferredLocale"`
+		PreferredLocaleSnake string   `json:"preferred_locale"`
 	}
 	if err := json.Unmarshal(data, &raw); err != nil {
 		return err
@@ -58,6 +62,12 @@ func (p *ProfileEventPayload) UnmarshalJSON(data []byte) error {
 		p.UserID = raw.UserIDCamel
 	} else {
 		p.UserID = raw.UserIDSnake
+	}
+
+	if raw.PreferredLocaleCamel != "" {
+		p.PreferredLocale = raw.PreferredLocaleCamel
+	} else {
+		p.PreferredLocale = raw.PreferredLocaleSnake
 	}
 
 	return nil
@@ -201,6 +211,9 @@ func (c *ProfileCompletedConsumer) regenerateOn(ctx context.Context, env *cloudE
 	}
 	if p.UserID == "" {
 		return nil
+	}
+	if p.PreferredLocale != "" {
+		ctx = i18n.WithLocale(ctx, i18n.Normalize(p.PreferredLocale))
 	}
 	if err := c.apply.Handle(ctx, command.ApplyProfileChangeCommand{
 		UserID: p.UserID, Reason: reason, ChangedAt: env.occurredAt(), ChangedFields: p.ChangedFields,

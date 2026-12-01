@@ -93,6 +93,7 @@ type NutritionPromptContext struct {
 	AvailableIngredients     []FoodNutrientDTO `json:"available_ingredients"`
 	PreferredIngredients     []string          `json:"preferred_ingredients,omitempty"`
 	WeeklyCookingStyle       string            `json:"weekly_cooking_style,omitempty"`
+	OutputLanguage           string            `json:"output_language,omitempty"`
 }
 
 type SupplementaryIngredientSpec struct {

@@ -10,6 +10,7 @@ import (
 	"github.com/viethung213/gym-companion/internal/coaching/application/port"
 	"github.com/viethung213/gym-companion/internal/coaching/domain/guardrail"
 	"github.com/viethung213/gym-companion/internal/coaching/domain/roadmap"
+	"github.com/viethung213/gym-companion/internal/shared/i18n"
 )
 
 // A roadmap is one 4-week block. Its successor is drafted during the final
@@ -77,6 +78,11 @@ func (h *PlanNextBlockHandler) Handle(ctx context.Context, roadmapID string) (*r
 
 	startDate := roadmap.CalendarDate(current.Info().EndDate, time.UTC)
 	plannedAt := h.clock.Now() // before the profile is read; see StampPlannedAt
+	if !i18n.HasLocale(ctx) && h.profiles != nil {
+		if profile, pErr := h.profiles.GetProfile(ctx, current.UserID()); pErr == nil {
+			ctx = i18n.WithLocale(ctx, i18n.ResolveForUser(ctx, profile.PreferredLocale))
+		}
+	}
 	draft, err := h.planner.PlanRoadmapFrom(ctx, current.UserID(), startDate)
 	if err != nil {
 		return nil, fmt.Errorf("plan next block: %w", err)

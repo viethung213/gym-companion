@@ -17,6 +17,7 @@ type UpdateNotificationSettingsCommand struct {
 	EnableSMS       bool
 	QuietHoursStart string
 	QuietHoursEnd   string
+	PreferredLocale string
 }
 
 type UpdateNotificationSettingsHandler struct {
@@ -44,6 +45,7 @@ func (h *UpdateNotificationSettingsHandler) Handle(ctx context.Context, cmd Upda
 	if err := setting.Update(cmd.EnablePush, cmd.EnableEmail, cmd.EnableSMS, cmd.QuietHoursStart, cmd.QuietHoursEnd); err != nil {
 		return fmt.Errorf("update notification setting: %w", err)
 	}
+	setting.SetPreferredLocale(cmd.PreferredLocale)
 
 	if err := h.settingRepo.Save(ctx, setting); err != nil {
 		return fmt.Errorf("save notification setting: %w", err)

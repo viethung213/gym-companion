@@ -10,6 +10,8 @@ import (
 	"github.com/viethung213/gym-companion/internal/notification/application/command"
 	"github.com/viethung213/gym-companion/internal/notification/application/query"
 	"github.com/viethung213/gym-companion/internal/notification/domain/derror"
+	"github.com/viethung213/gym-companion/internal/notification/domain/vo"
+	"github.com/viethung213/gym-companion/internal/shared/i18n"
 	"github.com/viethung213/gym-companion/internal/shared/middleware"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -112,6 +114,7 @@ func (h *GRPCHandler) GetNotificationSettings(
 		EnableSms:       setting.EnableSMS(),
 		QuietHoursStart: setting.QuietHoursStart(),
 		QuietHoursEnd:   setting.QuietHoursEnd(),
+		PreferredLocale: setting.PreferredLocale(),
 	}, nil
 }
 
@@ -131,6 +134,7 @@ func (h *GRPCHandler) UpdateNotificationSettings(
 		EnableSMS:       req.GetEnableSms(),
 		QuietHoursStart: req.GetQuietHoursStart(),
 		QuietHoursEnd:   req.GetQuietHoursEnd(),
+		PreferredLocale: req.GetPreferredLocale(),
 	})
 	if err != nil {
 		return nil, toGRPCError(err)
@@ -160,15 +164,29 @@ func (h *GRPCHandler) ListNotifications(
 		return nil, toGRPCError(err)
 	}
 
+	locale := i18n.FromContext(ctx).String()
 	pbItems := make([]*notificationv1message.NotificationItem, 0, len(result.Items))
 	for _, item := range result.Items {
+		title, body := item.Title(), item.Body()
+		tplKey := item.TemplateKey()
+		data := item.Data()
+		if tplKey == "" {
+			tplKey = data["templateKey"]
+		}
+		if tplKey != "" {
+			if renderedTitle, renderedBody, ok := vo.RenderTemplate(tplKey, locale, data); ok {
+				title = renderedTitle
+				body = renderedBody
+			}
+		}
 		pbItems = append(pbItems, &notificationv1message.NotificationItem{
 			NotificationId: item.ID(),
-			Title:          item.Title(),
-			Body:           item.Body(),
-			Data:           item.Data(),
+			Title:          title,
+			Body:           body,
+			Data:           data,
 			IsRead:         item.IsRead(),
 			CreatedAt:      item.CreatedAt().Format("2006-01-02T15:04:05Z07:00"),
+			TemplateKey:    tplKey,
 		})
 	}
 

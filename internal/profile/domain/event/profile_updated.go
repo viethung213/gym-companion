@@ -13,6 +13,7 @@ type ProfileUpdatedEvent struct {
 	completionRate    float64
 	updatedAt         time.Time
 	changedFields     []string
+	preferredLocale   string
 }
 
 func NewProfileUpdatedEvent(
@@ -44,3 +45,12 @@ func (e *ProfileUpdatedEvent) UpdatedAt() time.Time                    { return 
 
 // ChangedFields lists the codes of the fields the update changed (see profile_updated.proto).
 func (e *ProfileUpdatedEvent) ChangedFields() []string { return e.changedFields }
+
+// PreferredLocale returns the athlete's preferred language at the time of update.
+func (e *ProfileUpdatedEvent) PreferredLocale() string { return e.preferredLocale }
+
+// WithPreferredLocale sets preferredLocale on the event and returns it.
+func (e *ProfileUpdatedEvent) WithPreferredLocale(locale string) *ProfileUpdatedEvent {
+	e.preferredLocale = locale
+	return e
+}

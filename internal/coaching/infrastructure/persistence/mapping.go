@@ -8,6 +8,7 @@ import (
 	"fmt"
 
 	"github.com/viethung213/gym-companion/internal/coaching/domain/roadmap"
+	"github.com/viethung213/gym-companion/internal/shared/i18n"
 )
 
 // ---------- Roadmap ----------
@@ -162,14 +163,19 @@ func fromDayPlanRecord(rec *dayPlanRecord, sessions []*roadmap.SessionPlan) (*ro
 }
 
 // ---------- SessionPlan ----------
-func toSessionPlanRecord(s *roadmap.SessionPlan) (sessionPlanRecord, error) {
+func toSessionPlanRecord(s *roadmap.SessionPlan, locales ...i18n.Locale) (sessionPlanRecord, error) {
 	if s == nil {
 		return sessionPlanRecord{}, errors.New("nil SessionPlan")
 	}
 
 	info := s.Info()
 
-	prescBytes, err := json.Marshal(info.Prescription)
+	locale := i18n.DefaultLocale
+	if len(locales) > 0 {
+		locale = locales[0]
+	}
+
+	prescBytes, err := marshalLocalizedPrescription(info.Prescription, locale)
 
 	if err != nil {
 		return sessionPlanRecord{}, fmt.Errorf("marshal prescription: %w", err)
@@ -179,6 +185,11 @@ func toSessionPlanRecord(s *roadmap.SessionPlan) (sessionPlanRecord, error) {
 
 	if err != nil {
 		return sessionPlanRecord{}, fmt.Errorf("marshal muscle groups: %w", err)
+	}
+
+	reasoningBytes, err := i18n.SingleLocaleText(locale, info.Reasoning).MarshalJSONB()
+	if err != nil {
+		return sessionPlanRecord{}, fmt.Errorf("marshal reasoning: %w", err)
 	}
 
 	rec := sessionPlanRecord{
@@ -208,7 +219,7 @@ func toSessionPlanRecord(s *roadmap.SessionPlan) (sessionPlanRecord, error) {
 
 		Prescription: prescBytes,
 
-		Reasoning: info.Reasoning,
+		Reasoning: reasoningBytes,
 
 		GeneratedAt: info.GeneratedAt,
 	}
@@ -234,17 +245,19 @@ func toSessionPlanRecord(s *roadmap.SessionPlan) (sessionPlanRecord, error) {
 	return rec, nil
 }
 
-func fromSessionPlanRecord(rec *sessionPlanRecord) (*roadmap.SessionPlan, error) {
+func fromSessionPlanRecord(rec *sessionPlanRecord, locales ...i18n.Locale) (*roadmap.SessionPlan, error) {
 	if rec == nil {
 		return nil, errors.New("nil sessionPlanRecord")
 	}
 
-	var presc roadmap.WorkoutPrescription
+	locale := i18n.DefaultLocale
+	if len(locales) > 0 {
+		locale = locales[0]
+	}
 
-	if len(rec.Prescription) > 0 {
-		if err := json.Unmarshal(rec.Prescription, &presc); err != nil {
-			return nil, fmt.Errorf("unmarshal prescription: %w", err)
-		}
+	presc, err := unmarshalLocalizedPrescription(rec.Prescription, locale)
+	if err != nil {
+		return nil, err
 	}
 
 	var muscles []string
@@ -281,7 +294,7 @@ func fromSessionPlanRecord(rec *sessionPlanRecord) (*roadmap.SessionPlan, error)
 
 		Prescription: presc,
 
-		Reasoning: rec.Reasoning,
+		Reasoning: i18n.ParseLocalizedText(rec.Reasoning).Resolve(locale),
 
 		GeneratedAt: rec.GeneratedAt,
 	}

@@ -78,12 +78,13 @@ func (c *ConnectProfileClient) GetBiologicalMetrics(
 	}
 
 	return &repository.UserBiologicalMetrics{
-		WeightKg:      float64(res.GetWeightKg()),
-		HeightCm:      float64(res.GetHeightCm()),
-		Age:           int(res.GetAge()),
-		Gender:        res.GetGender(),
-		Goals:         res.GetGoals(),
-		WorkoutSlots:  len(res.GetPreferredWorkoutTimes()),
-		MissingFields: res.GetMissingFields(),
+		WeightKg:        float64(res.GetWeightKg()),
+		HeightCm:        float64(res.GetHeightCm()),
+		Age:             int(res.GetAge()),
+		Gender:          res.GetGender(),
+		Goals:           res.GetGoals(),
+		WorkoutSlots:    len(res.GetPreferredWorkoutTimes()),
+		MissingFields:   res.GetMissingFields(),
+		PreferredLocale: res.GetPreferredLocale(),
 	}, nil
 }

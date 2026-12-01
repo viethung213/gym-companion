@@ -126,6 +126,7 @@ func (h *GRPCHandler) SaveHealthProfile(
 		TargetBodyFatPercent:  float64(req.GetTargetBodyFatPercent()),
 		Injuries:              injuries,
 		Timezone:              tz,
+		PreferredLocale:       req.GetPreferredLocale(),
 		FinishOnboarding:      req.GetFinishOnboarding(),
 	}
 
@@ -200,6 +201,7 @@ func (h *GRPCHandler) GetProfile(ctx context.Context, req *profilev1message.GetP
 		FullName:              profile.FullName(),
 		AvatarUrl:             profile.AvatarURL(),
 		Timezone:              profile.Timezone().String(),
+		PreferredLocale:       profile.PreferredLocale(),
 		MissingFields:         profile.MissingFields(),
 		OnboardingFinishedAt:  formatOptionalTime(profile.OnboardingFinishedAt()),
 	}, nil
@@ -245,6 +247,7 @@ func (h *GRPCHandler) UpdateProfile(ctx context.Context, req *profilev1message.U
 		TargetWeightKg:        float64(req.GetTargetWeightKg()),
 		TargetBodyFatPercent:  float64(req.GetTargetBodyFatPercent()),
 		Timezone:              tz,
+		PreferredLocale:       req.GetPreferredLocale(),
 	}
 
 	err = h.updateProfileHandler.Handle(ctx, cmd)

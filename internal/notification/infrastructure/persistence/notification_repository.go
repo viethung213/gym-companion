@@ -10,6 +10,7 @@ import (
 
 	"github.com/viethung213/gym-companion/internal/notification/domain/aggregate"
 	"github.com/viethung213/gym-companion/internal/notification/domain/repository"
+	"github.com/viethung213/gym-companion/internal/shared/i18n"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 )
@@ -77,11 +78,20 @@ func (r *NotificationRepository) SaveSystemAnnouncement(ctx context.Context, ann
 		dataBytes = []byte("{}")
 	}
 
+	titleJSON, err := i18n.ParseLocalizedText([]byte(announcement.Title())).MarshalJSONB()
+	if err != nil {
+		return fmt.Errorf("marshal announcement title jsonb: %w", err)
+	}
+	bodyJSON, err := i18n.ParseLocalizedText([]byte(announcement.Body())).MarshalJSONB()
+	if err != nil {
+		return fmt.Errorf("marshal announcement body jsonb: %w", err)
+	}
+
 	model := &SystemAnnouncementModel{
 		ID:        announcement.ID(),
 		EventID:   announcement.EventID(),
-		Title:     announcement.Title(),
-		Body:      announcement.Body(),
+		Title:     titleJSON,
+		Body:      bodyJSON,
 		Data:      dataBytes,
 		CreatedAt: announcement.CreatedAt(),
 	}
@@ -158,8 +168,8 @@ func (r *NotificationRepository) ListByUserID(ctx context.Context, userID string
 	readMap := make(map[string]bool)
 	if len(announcements) > 0 {
 		announcementIDs := make([]string, 0, len(announcements))
-		for _, a := range announcements {
-			announcementIDs = append(announcementIDs, a.ID)
+		for i := range announcements {
+			announcementIDs = append(announcementIDs, announcements[i].ID)
 		}
 		var reads []SystemAnnouncementReadModel
 		_ = db.Where("user_id = ? AND announcement_id IN ?", userID, announcementIDs).Find(&reads)
@@ -176,6 +186,7 @@ func (r *NotificationRepository) ListByUserID(ctx context.Context, userID string
 		}
 	}
 
+	locale := i18n.FromContext(ctx)
 	for i := range announcements {
 		dataMap := make(map[string]string)
 		if len(announcements[i].Data) > 0 {
@@ -185,8 +196,8 @@ func (r *NotificationRepository) ListByUserID(ctx context.Context, userID string
 			announcements[i].ID,
 			announcements[i].EventID,
 			userID,
-			announcements[i].Title,
-			announcements[i].Body,
+			announcements[i].ResolveTitle(locale),
+			announcements[i].ResolveBody(locale),
 			dataMap,
 			readMap[announcements[i].ID],
 			announcements[i].CreatedAt,
@@ -237,9 +248,9 @@ func (r *NotificationRepository) MarkAllAsRead(ctx context.Context, userID strin
 	if err := GetDB(ctx, r.db).Select("id").Find(&announcements).Error; err == nil && len(announcements) > 0 {
 		reads := make([]*SystemAnnouncementReadModel, 0, len(announcements))
 		now := time.Now().UTC()
-		for _, a := range announcements {
+		for i := range announcements {
 			reads = append(reads, &SystemAnnouncementReadModel{
-				AnnouncementID: a.ID,
+				AnnouncementID: announcements[i].ID,
 				UserID:         userID,
 				ReadAt:         now,
 			})

@@ -23,6 +23,7 @@ type UserProfileModel struct {
 	CompletionRate        float64    `gorm:"column:completion_rate"`
 	AICoachActivated      bool       `gorm:"column:ai_coach_activated"`
 	Timezone              string     `gorm:"column:timezone"`
+	PreferredLocale       string     `gorm:"column:preferred_locale"`
 	OnboardingFinishedAt  *time.Time `gorm:"column:onboarding_finished_at"`
 	CreatedAt             time.Time  `gorm:"column:created_at"`
 	UpdatedAt             time.Time  `gorm:"column:updated_at"`

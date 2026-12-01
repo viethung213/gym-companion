@@ -62,6 +62,7 @@ func (r *SettingRepository) Save(ctx context.Context, setting *aggregate.Setting
 			"enable_sms",
 			"quiet_hours_start",
 			"quiet_hours_end",
+			"preferred_locale",
 			"updated_at",
 		}),
 	}).Create(m).Error

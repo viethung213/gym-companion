@@ -15,6 +15,7 @@ import (
 	"github.com/viethung213/gym-companion/internal/nutrition/application/port"
 	"github.com/viethung213/gym-companion/internal/nutrition/domain/aggregate"
 	"github.com/viethung213/gym-companion/internal/nutrition/domain/repository"
+	"github.com/viethung213/gym-companion/internal/shared/i18n"
 	sharedKafka "github.com/viethung213/gym-companion/internal/shared/kafka"
 	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
@@ -144,6 +145,9 @@ func (c *ProfileEventConsumer) ProcessMessage(ctx context.Context, msg kafka.Mes
 			processErr = fmt.Errorf("unmarshal ProfileUpdated payload: %w", err)
 			c.saveLog(ctx, msg.Value, env, "", "FAILED", processErr)
 			return processErr
+		}
+		if loc := data.GetPreferredLocale(); loc != "" {
+			ctx = i18n.WithLocale(ctx, i18n.Normalize(loc))
 		}
 		return c.ensureTodayPlan(ctx, msg.Value, env, data.GetUserId())
 

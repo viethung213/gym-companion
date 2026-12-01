@@ -189,11 +189,19 @@ func TestMeasurementTypeMappers(t *testing.T) {
 		info := &domain.Info{
 			ID:              "ex-1",
 			Name:            "Plank",
+			NameVI:          "Tập Plank",
 			MeasurementType: domain.MeasurementTypeDuration,
 		}
-		protoEx := (&ExerciseServer{}).toProtoExercise(info)
-		if got, want := protoEx.GetMeasurementType(), exercisemsg.ExerciseMeasurementType_EXERCISE_MEASUREMENT_TYPE_DURATION; got != want {
+		protoEN := (&ExerciseServer{}).toProtoExercise(info, "en")
+		if got, want := protoEN.GetMeasurementType(), exercisemsg.ExerciseMeasurementType_EXERCISE_MEASUREMENT_TYPE_DURATION; got != want {
 			t.Errorf("got %v, want %v", got, want)
+		}
+		if got, want := protoEN.GetName(), "Plank"; got != want {
+			t.Errorf("en name: got %q, want %q", got, want)
+		}
+		protoVI := (&ExerciseServer{}).toProtoExercise(info, "vi")
+		if got, want := protoVI.GetName(), "Tập Plank"; got != want {
+			t.Errorf("vi name: got %q, want %q", got, want)
 		}
 	})
 }

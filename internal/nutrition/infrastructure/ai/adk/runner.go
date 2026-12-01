@@ -79,6 +79,9 @@ func (a *NutritionAgent) runWorkflow(
 	if pCtx.WeeklyCookingStyle != "" {
 		inputMap["weekly_cooking_style"] = pCtx.WeeklyCookingStyle
 	}
+	if pCtx.OutputLanguage != "" {
+		inputMap["output_language"] = pCtx.OutputLanguage
+	}
 	if len(fb) > 0 && fb[0] != nil {
 		if len(fb[0].Issues) > 0 {
 			inputMap["prior_attempt_issues"] = fb[0].Issues
