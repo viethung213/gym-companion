@@ -16,6 +16,8 @@ import (
 	authservice "github.com/viethung213/gym-companion/internal/gen/go/contracts/generic/auth/v1/service"
 	exercisemessage "github.com/viethung213/gym-companion/internal/gen/go/contracts/supporting/exercise/v1/message"
 	exerciseservice "github.com/viethung213/gym-companion/internal/gen/go/contracts/supporting/exercise/v1/service"
+	profilemessage "github.com/viethung213/gym-companion/internal/gen/go/contracts/supporting/profile/v1/message"
+	profileservice "github.com/viethung213/gym-companion/internal/gen/go/contracts/supporting/profile/v1/service"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/credentials"
@@ -63,6 +65,15 @@ func TestFixtureNativeRPCsOverTLSProxy(t *testing.T) {
 		t.Fatalf("got error %v, want bearer rejection", err)
 	}
 	ctx = metadata.NewOutgoingContext(ctx, metadata.Pairs("authorization", "Bearer "+tokens.GetAccessToken()))
+	profiles := profileservice.NewProfileServiceClient(connection)
+	_, err = profiles.SaveHealthProfile(ctx, &profilemessage.SaveHealthProfileRequest{WeightKg: 75, FinishOnboarding: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	profile, err := profiles.GetProfile(ctx, &profilemessage.GetProfileRequest{})
+	if err != nil || profile.GetWeightKg() != 75 || profile.GetOnboardingFinishedAt() == "" {
+		t.Fatalf("got profile %v, error %v; want saved fixture profile", profile, err)
+	}
 	exercises, err := exerciseservice.NewExerciseServiceClient(connection).SearchExercises(ctx, &exercisemessage.SearchExercisesRequest{})
 	if err != nil || len(exercises.GetExercises()) != 1 || exercises.GetExercises()[0].GetName() != "Squat · tập chậm" {
 		t.Fatalf("got exercises %+v, error %v; want UTF-8 fixture exercise", exercises, err)
