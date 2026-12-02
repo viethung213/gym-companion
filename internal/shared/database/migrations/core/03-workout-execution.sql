@@ -23,9 +23,6 @@ CREATE TABLE IF NOT EXISTS workout_execution.outbox (
     locked_until TIMESTAMP WITH TIME ZONE
 );
 
-ALTER TABLE workout_execution.outbox ADD COLUMN IF NOT EXISTS aggregate_type VARCHAR(255);
-ALTER TABLE workout_execution.outbox ADD COLUMN IF NOT EXISTS aggregate_id VARCHAR(255);
-
 CREATE TABLE IF NOT EXISTS workout_execution.outbox_log (
     id UUID PRIMARY KEY,
     event_id UUID NOT NULL UNIQUE,
@@ -131,10 +128,10 @@ CREATE TABLE IF NOT EXISTS workout_execution.personal_records (
 CREATE INDEX IF NOT EXISTS idx_personal_records_user_id ON workout_execution.personal_records(user_id);
 CREATE INDEX IF NOT EXISTS idx_personal_records_user_exercise ON workout_execution.personal_records(user_id, exercise_id);
 
--- 7. MOTION SPECIFICATIONS
+-- 7. MOTION SPECIFICATIONS (exercise_name stored as EN/VI JSONB)
 CREATE TABLE IF NOT EXISTS workout_execution.motion_specifications (
     exercise_id VARCHAR(255) PRIMARY KEY,
-    exercise_name VARCHAR(255) DEFAULT '',
+    exercise_name JSONB NOT NULL DEFAULT '{}'::jsonb,
     onnx_pose_url VARCHAR(1024),
     onnx_reid_url VARCHAR(1024),
     local_rules_url VARCHAR(1024),
@@ -145,5 +142,6 @@ CREATE TABLE IF NOT EXISTS workout_execution.motion_specifications (
     updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
 );
 
-CREATE INDEX IF NOT EXISTS idx_motion_specifications_name_trgm ON workout_execution.motion_specifications USING gin (exercise_name gin_trgm_ops);
+CREATE INDEX IF NOT EXISTS idx_motion_specifications_name_en_trgm ON workout_execution.motion_specifications USING gin ((exercise_name->>'en') gin_trgm_ops);
+CREATE INDEX IF NOT EXISTS idx_motion_specifications_name_vi_trgm ON workout_execution.motion_specifications USING gin ((exercise_name->>'vi') gin_trgm_ops);
 

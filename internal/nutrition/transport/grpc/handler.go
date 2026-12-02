@@ -221,6 +221,7 @@ func (h *GRPCHandler) CreateFoodItem(ctx context.Context, req *nutritionv1msg.Cr
 		IsNutiFoodProduct: req.GetIsNutifoodProduct(),
 		PricePer100g:      float64(req.GetPricePer_100G()),
 		CostTier:          req.GetCostTier(),
+		NameVI:            req.GetNameVi(),
 	})
 	if err != nil {
 		return nil, status.Errorf(codes.Internal, "failed to create food item: %v", err)

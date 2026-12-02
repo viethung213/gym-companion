@@ -14,6 +14,7 @@ import (
 	exercisemsg "github.com/viethung213/gym-companion/internal/gen/go/contracts/supporting/exercise/v1/message"
 	exercisesvc "github.com/viethung213/gym-companion/internal/gen/go/contracts/supporting/exercise/v1/service"
 	"github.com/viethung213/gym-companion/internal/gen/go/contracts/supporting/exercise/v1/service/exercisev1serviceconnect"
+	"github.com/viethung213/gym-companion/internal/shared/i18n"
 	"github.com/viethung213/gym-companion/internal/shared/middleware"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -81,9 +82,10 @@ func (s *ExerciseServer) SearchExercises(
 		Exercises:  make([]*exercisemsg.ExerciseInfo, 0, len(result.Exercises)),
 		TotalCount: result.TotalCount,
 	}
+	locale := i18n.FromContext(ctx).String()
 	for _, exercise := range result.Exercises {
 		info := exercise.Info()
-		response.Exercises = append(response.Exercises, s.toProtoExercise(&info))
+		response.Exercises = append(response.Exercises, s.toProtoExercise(&info, locale))
 	}
 
 	return response, nil
@@ -103,7 +105,7 @@ func (s *ExerciseServer) GetExercise(
 
 	info := exercise.Info()
 	return &exercisemsg.GetExerciseResponse{
-		Exercise: s.toProtoExercise(&info),
+		Exercise: s.toProtoExercise(&info, i18n.FromContext(ctx).String()),
 	}, nil
 }
 
@@ -118,7 +120,7 @@ func (s *ExerciseServer) GetRandomExercise(
 
 	info := exercise.Info()
 	return &exercisemsg.GetRandomExerciseResponse{
-		Exercise: s.toProtoExercise(&info),
+		Exercise: s.toProtoExercise(&info, i18n.FromContext(ctx).String()),
 	}, nil
 }
 
@@ -143,7 +145,7 @@ func (s *ExerciseServer) CreateExercise(
 
 	saved := exercise.Info()
 	return &exercisemsg.CreateExerciseResponse{
-		Exercise: s.toProtoExercise(&saved),
+		Exercise: s.toProtoExercise(&saved, i18n.FromContext(ctx).String()),
 	}, nil
 }
 
@@ -169,7 +171,7 @@ func (s *ExerciseServer) UpdateExercise(
 
 	saved := exercise.Info()
 	return &exercisemsg.UpdateExerciseResponse{
-		Exercise: s.toProtoExercise(&saved),
+		Exercise: s.toProtoExercise(&saved, i18n.FromContext(ctx).String()),
 	}, nil
 }
 
@@ -187,7 +189,7 @@ func (s *ExerciseServer) ApproveExercise(
 
 	info := exercise.Info()
 	return &exercisemsg.ApproveExerciseResponse{
-		Exercise: s.toProtoExercise(&info),
+		Exercise: s.toProtoExercise(&info, i18n.FromContext(ctx).String()),
 	}, nil
 }
 
@@ -226,13 +228,14 @@ func (s *ExerciseServer) RestoreExercise(
 
 	info := exercise.Info()
 	return &exercisemsg.RestoreExerciseResponse{
-		Exercise: s.toProtoExercise(&info),
+		Exercise: s.toProtoExercise(&info, i18n.FromContext(ctx).String()),
 	}, nil
 }
 
 // exerciseRequest is the editable field set shared by create and update.
 type exerciseRequest interface {
 	GetName() string
+	GetNameVi() string
 	GetPrimaryMuscle() exercisemsg.MuscleGroup
 	GetSecondaryMuscles() []exercisemsg.MuscleGroup
 	GetEquipment() exercisemsg.Equipment
@@ -241,6 +244,7 @@ type exerciseRequest interface {
 	GetForce() exercisemsg.ExerciseForce
 	GetMechanic() exercisemsg.ExerciseMechanic
 	GetInstructions() []string
+	GetInstructionsVi() []string
 	GetImages() []string
 	GetVideoUrl() string
 	GetDefaultRestSeconds() int32
@@ -282,6 +286,7 @@ func infoFromRequest(req exerciseRequest) (domain.Info, error) {
 
 	return domain.Info{
 		Name:               req.GetName(),
+		NameVI:             req.GetNameVi(),
 		PrimaryMuscle:      primary,
 		SecondaryMuscles:   secondary,
 		Equipment:          equipment,
@@ -290,6 +295,7 @@ func infoFromRequest(req exerciseRequest) (domain.Info, error) {
 		Force:              force,
 		Mechanic:           mechanic,
 		Instructions:       req.GetInstructions(),
+		InstructionsVI:     req.GetInstructionsVi(),
 		Images:             req.GetImages(),
 		VideoURL:           req.GetVideoUrl(),
 		DefaultRestSeconds: req.GetDefaultRestSeconds(),
@@ -357,7 +363,7 @@ func toSearchFilters(req *exercisemsg.SearchExercisesRequest) (*port.SearchFilte
 	return filters, nil
 }
 
-func (s *ExerciseServer) toProtoExercise(info *domain.Info) *exercisemsg.ExerciseInfo {
+func (s *ExerciseServer) toProtoExercise(info *domain.Info, locale string) *exercisemsg.ExerciseInfo {
 	images := make([]string, len(info.Images))
 	for i, image := range info.Images {
 		images[i] = resolveMediaURL(s.mediaBaseURL, image)
@@ -366,7 +372,8 @@ func (s *ExerciseServer) toProtoExercise(info *domain.Info) *exercisemsg.Exercis
 	return &exercisemsg.ExerciseInfo{
 		Id:                 info.ID,
 		Slug:               info.Slug,
-		Name:               info.Name,
+		Name:               info.ResolveName(locale),
+		NameVi:             info.NameVI,
 		PrimaryMuscle:      protomap.MuscleGroupToProto(info.PrimaryMuscle),
 		SecondaryMuscles:   protomap.MuscleGroupsToProto(info.SecondaryMuscles),
 		Equipment:          protomap.EquipmentToProto(info.Equipment),
@@ -374,7 +381,8 @@ func (s *ExerciseServer) toProtoExercise(info *domain.Info) *exercisemsg.Exercis
 		Level:              protomap.LevelToProto(info.Level),
 		Force:              protomap.ForceToProto(info.Force),
 		Mechanic:           protomap.MechanicToProto(info.Mechanic),
-		Instructions:       info.Instructions,
+		Instructions:       info.ResolveInstructions(locale),
+		InstructionsVi:     info.InstructionsVI,
 		Images:             images,
 		VideoUrl:           info.VideoURL,
 		DefaultRestSeconds: info.DefaultRestSeconds,

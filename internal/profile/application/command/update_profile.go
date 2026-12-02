@@ -27,6 +27,7 @@ type UpdateProfileCommand struct {
 	TargetWeightKg        float64
 	TargetBodyFatPercent  float64
 	Timezone              vo.Timezone // zero keeps the stored zone
+	PreferredLocale       string      // empty keeps the stored locale
 }
 
 type UpdateProfileHandler struct {
@@ -64,6 +65,7 @@ func (h *UpdateProfileHandler) Handle(ctx context.Context, cmd UpdateProfileComm
 	}
 
 	profile.SetTimezone(cmd.Timezone)
+	profile.SetPreferredLocale(cmd.PreferredLocale)
 	if err := profile.UpdateProfile(
 		bio,
 		cmd.ExperienceLevel,

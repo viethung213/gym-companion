@@ -23,6 +23,7 @@ message GetNotificationSettingsResponse {
   bool enable_sms = 4;
   string quiet_hours_start = 5; // Định dạng HH:MM
   string quiet_hours_end = 6;   // Định dạng HH:MM
+  string preferred_locale = 7;  // "en" or "vi"
 }
 
 message UpdateNotificationSettingsRequest {
@@ -31,6 +32,7 @@ message UpdateNotificationSettingsRequest {
   bool enable_sms = 3;
   string quiet_hours_start = 4;
   string quiet_hours_end = 5;
+  string preferred_locale = 6; // "en" or "vi"; empty keeps current locale
 }
 
 message UpdateNotificationSettingsResponse {
@@ -45,6 +47,7 @@ message NotificationItem {
   map<string, string> data = 4;
   bool is_read = 5;
   string created_at = 6;
+  string template_key = 7;
 }
 
 message ListNotificationsRequest {

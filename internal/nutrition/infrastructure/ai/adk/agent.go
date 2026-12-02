@@ -13,6 +13,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/viethung213/gym-companion/internal/nutrition/domain/aggregate"
 	"github.com/viethung213/gym-companion/internal/nutrition/domain/repository"
+	"github.com/viethung213/gym-companion/internal/shared/i18n"
 	"google.golang.org/adk/v2/agent"
 	"google.golang.org/adk/v2/agent/llmagent"
 	"google.golang.org/adk/v2/model"
@@ -145,9 +146,14 @@ func (a *NutritionAgent) GenerateNutritionInsight(
 		return nil, fmt.Errorf("generate nutrition insight marshal context: %w", err)
 	}
 
-	userMsg := "Phân tích dữ liệu dinh dưỡng sau và chỉ trả về duy nhất 1 JSON hợp lệ " +
-		"(bắt đầu bằng { và kết thúc ngay sau }, không kèm giải thích hay ghi chú nào bên ngoài JSON):\n" +
-		string(historyJSON)
+	outputLang := i18n.FromContext(ctx).DisplayName()
+	userMsg := fmt.Sprintf(
+		"Analyze the following nutrition data and return ONLY 1 valid JSON object "+
+			"(starting with { and ending with }, with no text outside JSON). "+
+			"Write summary, suggestion, predicted_cooking_style, and preferred_ingredients in %s:\n%s",
+		outputLang,
+		string(historyJSON),
+	)
 
 	rawJSON, err := runSingleTurnLLM(ctx, a.insightAgent, userMsg)
 	if err != nil {
@@ -239,6 +245,7 @@ func (a *NutritionAgent) SelectCreativeMealOptionsWithDetails(
 		AvailableIngredients:     availableDTOs,
 		PreferredIngredients:     promptCtx.PreferredIngredients,
 		WeeklyCookingStyle:       promptCtx.WeeklyCookingStyle,
+		OutputLanguage:           i18n.FromContext(ctx).DisplayName(),
 	}
 
 	var wfAgent agent.Agent

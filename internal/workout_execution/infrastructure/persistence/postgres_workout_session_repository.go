@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/viethung213/gym-companion/internal/shared/i18n"
 	"github.com/viethung213/gym-companion/internal/workout_execution/domain/aggregate"
 	"github.com/viethung213/gym-companion/internal/workout_execution/domain/derror"
 	"github.com/viethung213/gym-companion/internal/workout_execution/domain/repository"
@@ -337,10 +338,11 @@ func NewPostgresMotionSpecificationRepository(db *gorm.DB) *PostgresMotionSpecif
 
 func (r *PostgresMotionSpecificationRepository) Save(ctx context.Context, spec *aggregate.MotionSpecification) error {
 	db := GetDB(ctx, r.db)
+	nameJSON, _ := i18n.ParseLocalizedText([]byte(spec.ExerciseName())).MarshalJSONB()
 
 	model := &MotionSpecificationModel{
 		ExerciseID:             spec.ExerciseID(),
-		ExerciseName:           spec.ExerciseName(),
+		ExerciseName:           nameJSON,
 		OnnxPoseURL:            spec.OnnxPoseURL(),
 		OnnxReidURL:            spec.OnnxReidURL(),
 		LocalRulesURL:          spec.LocalRulesURL(),
@@ -369,8 +371,9 @@ func (r *PostgresMotionSpecificationRepository) FindByExerciseID(ctx context.Con
 		return nil, fmt.Errorf("failed to find motion specification: %w", err)
 	}
 
+	locale := i18n.FromContext(ctx)
 	return aggregate.RestoreMotionSpecification(
-		model.ExerciseID, model.ExerciseName, model.OnnxPoseURL, model.OnnxReidURL,
+		model.ExerciseID, i18n.ParseLocalizedText(model.ExerciseName).Resolve(locale), model.OnnxPoseURL, model.OnnxReidURL,
 		model.LocalRulesURL, model.DialogueEngineURL, model.RecommendedCameraAngle, model.IsReady,
 		model.CreatedAt, model.UpdatedAt,
 	), nil
@@ -410,10 +413,11 @@ func (r *PostgresMotionSpecificationRepository) List(ctx context.Context, limit,
 		return nil, 0, fmt.Errorf("failed to list motion specifications: %w", err)
 	}
 
+	locale := i18n.FromContext(ctx)
 	specs := make([]*aggregate.MotionSpecification, len(models))
 	for i, m := range models {
 		specs[i] = aggregate.RestoreMotionSpecification(
-			m.ExerciseID, m.ExerciseName, m.OnnxPoseURL, m.OnnxReidURL,
+			m.ExerciseID, i18n.ParseLocalizedText(m.ExerciseName).Resolve(locale), m.OnnxPoseURL, m.OnnxReidURL,
 			m.LocalRulesURL, m.DialogueEngineURL, m.RecommendedCameraAngle, m.IsReady,
 			m.CreatedAt, m.UpdatedAt,
 		)
@@ -437,7 +441,10 @@ func (r *PostgresMotionSpecificationRepository) Search(ctx context.Context, keyw
 
 	trimmedKW := strings.TrimSpace(keyword)
 	if trimmedKW != "" {
-		query = query.Where("exercise_name ILIKE '%' || ? || '%'", trimmedKW)
+		query = query.Where(
+			"(exercise_name->>'en' ILIKE '%' || ? || '%' OR exercise_name->>'vi' ILIKE '%' || ? || '%')",
+			trimmedKW, trimmedKW,
+		)
 	}
 
 	var total int64
@@ -451,10 +458,11 @@ func (r *PostgresMotionSpecificationRepository) Search(ctx context.Context, keyw
 		return nil, 0, fmt.Errorf("failed to search motion specifications: %w", err)
 	}
 
+	locale := i18n.FromContext(ctx)
 	specs := make([]*aggregate.MotionSpecification, len(models))
 	for i, m := range models {
 		specs[i] = aggregate.RestoreMotionSpecification(
-			m.ExerciseID, m.ExerciseName, m.OnnxPoseURL, m.OnnxReidURL,
+			m.ExerciseID, i18n.ParseLocalizedText(m.ExerciseName).Resolve(locale), m.OnnxPoseURL, m.OnnxReidURL,
 			m.LocalRulesURL, m.DialogueEngineURL, m.RecommendedCameraAngle, m.IsReady,
 			m.CreatedAt, m.UpdatedAt,
 		)

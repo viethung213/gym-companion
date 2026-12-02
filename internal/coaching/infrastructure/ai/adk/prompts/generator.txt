@@ -58,6 +58,7 @@ Output ONLY the minified single-line JSON object below (no indentation, newlines
 ```
 The example holds one week and one session only to show the shape. For INITIATE_4_WEEK write all four weeks; before answering, count: four week entries, and each week's sessions equal its `expected_sessions` in `week_slots`.
 Every exercise has `exercise_id`, `target_sets`, `target_rpe` and `rest_set_sec`. Do NOT emit `user_id`, `session_plan_id`, `exercise_name` or any other identifier: the only one you produce is `exercise_id`.
+Write each session's `reasoning` in `output_language` ("Vietnamese" or "English", default "English"), keeping common gym terms natural (set, rep, RPE, Squat, Deadlift) while keeping ALL JSON keys, enum values, and `exercise_id` strictly in English.
 
 ## Correcting a Rejected Plan
 `attempt_number` above 1 means your previous plan was rejected. `flow` and `profile` are unchanged. Start from `previous_plan`: **copy it forward and change only what the feedback names**; every unflagged date, exercise, set and rep comes through untouched.

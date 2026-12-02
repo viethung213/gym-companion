@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"connectrpc.com/connect/v2"
+	"github.com/viethung213/gym-companion/internal/shared/i18n"
 	"github.com/viethung213/gym-companion/internal/shared/telemetry"
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/attribute"
@@ -125,6 +126,7 @@ func NewConnectLoggingInterceptor() connect.ServerInterceptor {
 		return func(ctx context.Context, spec connect.Spec, stream connect.ServerStream) error {
 			start := time.Now()
 			procedure := spec.Procedure
+			locale := i18n.FromContext(ctx).String()
 			err := next(ctx, spec, stream)
 			duration := time.Since(start)
 
@@ -135,6 +137,7 @@ func NewConnectLoggingInterceptor() connect.ServerInterceptor {
 					if IsClientError(cErr.Code()) {
 						slog.WarnContext(ctx, "Connect RPC call rejected",
 							"procedure", procedure,
+							"locale", locale,
 							"duration_ms", duration.Milliseconds(),
 							"code", cErr.Code().String(),
 							"error", cErr.Message(),
@@ -142,6 +145,7 @@ func NewConnectLoggingInterceptor() connect.ServerInterceptor {
 					} else {
 						slog.ErrorContext(ctx, "Connect RPC call failed",
 							"procedure", procedure,
+							"locale", locale,
 							"duration_ms", duration.Milliseconds(),
 							"code", cErr.Code().String(),
 							"error", cErr.Message(),
@@ -150,6 +154,7 @@ func NewConnectLoggingInterceptor() connect.ServerInterceptor {
 				} else {
 					slog.ErrorContext(ctx, "Connect RPC call failed",
 						"procedure", procedure,
+						"locale", locale,
 						"duration_ms", duration.Milliseconds(),
 						"error", err.Error(),
 					)
@@ -157,6 +162,7 @@ func NewConnectLoggingInterceptor() connect.ServerInterceptor {
 			} else {
 				slog.InfoContext(ctx, "Connect RPC call completed",
 					"procedure", procedure,
+					"locale", locale,
 					"duration_ms", duration.Milliseconds(),
 					"code", "OK",
 				)

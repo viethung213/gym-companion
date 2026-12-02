@@ -11,6 +11,7 @@ import (
 
 type CreateFoodItemCommand struct {
 	Name              string
+	NameVI            string
 	Category          string
 	CaloriesPer100g   float64
 	ProteinPer100g    float64
@@ -52,6 +53,7 @@ func (h *CreateFoodItemHandler) Handle(ctx context.Context, cmd CreateFoodItemCo
 	if err != nil {
 		return nil, fmt.Errorf("create food item: %w", err)
 	}
+	item.SetNameVI(cmd.NameVI)
 
 	if err := item.SubmitForApproval(); err != nil {
 		return nil, fmt.Errorf("submit food item for approval: %w", err)

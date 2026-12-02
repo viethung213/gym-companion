@@ -23,6 +23,7 @@ var (
 type FoodItem struct {
 	id                string
 	name              string
+	nameVI            string
 	category          string
 	caloriesPer100g   float64
 	proteinPer100g    float64
@@ -113,6 +114,8 @@ func ReconstructFoodItem(
 
 func (f *FoodItem) ID() string               { return f.id }
 func (f *FoodItem) Name() string             { return f.name }
+func (f *FoodItem) NameVI() string           { return f.nameVI }
+func (f *FoodItem) SetNameVI(nameVI string)  { f.nameVI = nameVI }
 func (f *FoodItem) Category() string         { return f.category }
 func (f *FoodItem) CaloriesPer100g() float64 { return f.caloriesPer100g }
 func (f *FoodItem) ProteinPer100g() float64  { return f.proteinPer100g }

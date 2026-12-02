@@ -2,7 +2,6 @@ package persistence
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"time"
@@ -12,6 +11,7 @@ import (
 	"github.com/viethung213/gym-companion/internal/nutrition/domain/entity"
 	"github.com/viethung213/gym-companion/internal/nutrition/domain/repository"
 	"github.com/viethung213/gym-companion/internal/nutrition/domain/vo"
+	"github.com/viethung213/gym-companion/internal/shared/i18n"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 )
@@ -35,19 +35,19 @@ func (r *PostgresFoodItemRepository) FindByID(ctx context.Context, id string) (*
 		}
 		return nil, fmt.Errorf("postgres food repo find id: %w", err)
 	}
-	return gormItem.ToDomain(), nil
+	return gormItem.ToDomain(i18n.FromContext(ctx)), nil
 }
 
 func (r *PostgresFoodItemRepository) FindByName(ctx context.Context, name string) (*aggregate.FoodItem, error) {
 	var gormItem GormFoodItem
 	db := GetDB(ctx, r.db)
-	if err := db.First(&gormItem, "LOWER(name) = LOWER(?)", name).Error; err != nil {
+	if err := db.First(&gormItem, "LOWER(name->>'en') = LOWER(?) OR LOWER(name->>'vi') = LOWER(?)", name, name).Error; err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return nil, nil
 		}
 		return nil, fmt.Errorf("postgres food repo find name: %w", err)
 	}
-	return gormItem.ToDomain(), nil
+	return gormItem.ToDomain(i18n.FromContext(ctx)), nil
 }
 
 func (r *PostgresFoodItemRepository) FindActiveCatalog(ctx context.Context) ([]vo.FoodNutrient, error) {
@@ -57,9 +57,10 @@ func (r *PostgresFoodItemRepository) FindActiveCatalog(ctx context.Context) ([]v
 		return nil, fmt.Errorf("postgres food repo active catalog: %w", err)
 	}
 
+	locale := i18n.FromContext(ctx)
 	result := make([]vo.FoodNutrient, 0, len(gormItems))
 	for i := range gormItems {
-		result = append(result, gormItems[i].ToNutrientDomain())
+		result = append(result, gormItems[i].ToNutrientDomain(locale))
 	}
 	return result, nil
 }
@@ -71,9 +72,10 @@ func (r *PostgresFoodItemRepository) FindNutiFoodProducts(ctx context.Context) (
 		return nil, fmt.Errorf("postgres food repo nutifood products: %w", err)
 	}
 
+	locale := i18n.FromContext(ctx)
 	result := make([]vo.FoodNutrient, 0, len(gormItems))
 	for i := range gormItems {
-		result = append(result, gormItems[i].ToNutrientDomain())
+		result = append(result, gormItems[i].ToNutrientDomain(locale))
 	}
 	return result, nil
 }
@@ -97,13 +99,14 @@ func (r *PostgresFoodItemRepository) Update(ctx context.Context, item *aggregate
 }
 
 type PostgresRecipeCacheRepository struct {
-	db *gorm.DB
+	db         *gorm.DB
+	translator i18n.TextTranslator
 }
 
 var _ repository.RecipeCacheRepository = (*PostgresRecipeCacheRepository)(nil)
 
-func NewPostgresRecipeCacheRepository(db *gorm.DB) *PostgresRecipeCacheRepository {
-	return &PostgresRecipeCacheRepository{db: db}
+func NewPostgresRecipeCacheRepository(db *gorm.DB, translator i18n.TextTranslator) *PostgresRecipeCacheRepository {
+	return &PostgresRecipeCacheRepository{db: db, translator: translator}
 }
 
 func (r *PostgresRecipeCacheRepository) FindByHash(ctx context.Context, hash string) (*repository.CachedRecipe, error) {
@@ -115,17 +118,53 @@ func (r *PostgresRecipeCacheRepository) FindByHash(ctx context.Context, hash str
 		}
 		return nil, fmt.Errorf("postgres recipe cache repo find: %w", err)
 	}
-	return gormRecipe.ToDomain(), nil
+
+	locale := i18n.FromContext(ctx)
+	nameLoc := i18n.ParseLocalizedText(gormRecipe.RecipeName)
+	stepsLoc := i18n.ParseLocalizedList(gormRecipe.CookingStepsJSON)
+
+	resolvedName, updatedName, nameTranslated := i18n.ResolveOrTranslate(ctx, nameLoc, locale, r.translator)
+	resolvedSteps, updatedSteps, stepsTranslated := i18n.ResolveOrTranslateList(ctx, stepsLoc, locale, r.translator)
+
+	if nameTranslated || stepsTranslated {
+		updates := make(map[string]any, 2)
+		if nameTranslated {
+			if b, err := updatedName.MarshalJSONB(); err == nil {
+				updates["recipe_name"] = b
+			}
+		}
+		if stepsTranslated {
+			if b, err := updatedSteps.MarshalJSONB(); err == nil {
+				updates["cooking_steps"] = b
+			}
+		}
+		if len(updates) > 0 {
+			_ = db.Model(&GormRecipe{}).Where("id = ?", gormRecipe.ID).Updates(updates).Error
+		}
+	}
+
+	ings, _ := UnmarshalIngredientsJSON(gormRecipe.IngredientsJSON)
+	return &repository.CachedRecipe{
+		ID:             gormRecipe.ID,
+		IngredientHash: gormRecipe.IngredientHash,
+		RecipeName:     resolvedName,
+		CookingStyle:   gormRecipe.CookingStyle,
+		Ingredients:    ings,
+		CookingSteps:   resolvedSteps,
+		CreatedAt:      gormRecipe.CreatedAt,
+	}, nil
 }
 
 func (r *PostgresRecipeCacheRepository) Save(ctx context.Context, recipe *repository.CachedRecipe) error {
-	stepsJSON, _ := json.Marshal(recipe.CookingSteps)
+	locale := i18n.FromContext(ctx)
+	nameJSON, _ := i18n.SingleLocaleText(locale, recipe.RecipeName).MarshalJSONB()
+	stepsJSON, _ := i18n.SingleLocaleList(locale, recipe.CookingSteps).MarshalJSONB()
 	ingsJSON, _ := MarshalIngredientsJSON(recipe.Ingredients)
 
 	gormModel := &GormRecipe{
 		ID:               recipe.ID,
 		IngredientHash:   recipe.IngredientHash,
-		RecipeName:       recipe.RecipeName,
+		RecipeName:       nameJSON,
 		CookingStyle:     recipe.CookingStyle,
 		IngredientsJSON:  ingsJSON,
 		CookingStepsJSON: stepsJSON,
@@ -140,13 +179,14 @@ func (r *PostgresRecipeCacheRepository) Save(ctx context.Context, recipe *reposi
 }
 
 type PostgresNutritionPlanRepository struct {
-	db *gorm.DB
+	db         *gorm.DB
+	translator i18n.TextTranslator
 }
 
 var _ repository.NutritionPlanRepository = (*PostgresNutritionPlanRepository)(nil)
 
-func NewPostgresNutritionPlanRepository(db *gorm.DB) *PostgresNutritionPlanRepository {
-	return &PostgresNutritionPlanRepository{db: db}
+func NewPostgresNutritionPlanRepository(db *gorm.DB, translator i18n.TextTranslator) *PostgresNutritionPlanRepository {
+	return &PostgresNutritionPlanRepository{db: db, translator: translator}
 }
 
 func (r *PostgresNutritionPlanRepository) FindByUserIDAndDate(ctx context.Context, userID string, date time.Time) (*aggregate.NutritionPlan, error) {
@@ -165,7 +205,17 @@ func (r *PostgresNutritionPlanRepository) FindByUserIDAndDate(ctx context.Contex
 	}
 
 	alloc, _ := vo.NewCalorieAllocation(gormPlan.TargetCalories, gormPlan.TargetProtein, gormPlan.TargetCarbs, gormPlan.TargetFat)
-	meals, _ := UnmarshalDailyMealsJSON(gormPlan.MealsJSON)
+	targetLocale := i18n.FromContext(ctx)
+	meals, updatedJSON, translated, _ := LocalizeDailyMealsJSON(
+		ctx,
+		gormPlan.MealsJSON,
+		i18n.Normalize(gormPlan.Locale),
+		targetLocale,
+		r.translator,
+	)
+	if translated && len(updatedJSON) > 0 {
+		_ = db.Model(&GormNutritionPlan{}).Where("id = ?", gormPlan.ID).Update("meals_json", updatedJSON).Error
+	}
 
 	return aggregate.NewNutritionPlan(gormPlan.ID, gormPlan.UserID, gormPlan.PlanDate, alloc, meals), nil
 }
@@ -208,13 +258,15 @@ func (r *PostgresNutritionPlanRepository) FindByUserIDAndDates(
 }
 
 func (r *PostgresNutritionPlanRepository) Save(ctx context.Context, plan *aggregate.NutritionPlan) error {
-	mealsJSON, _ := MarshalDailyMealsJSON(plan.DailyMeals())
+	locale := i18n.FromContext(ctx)
+	mealsJSON, _ := MarshalDailyMealsJSON(plan.DailyMeals(), locale)
 	alloc := plan.CalorieAllocation()
 
 	gormModel := &GormNutritionPlan{
 		ID:             plan.ID(),
 		UserID:         plan.UserID(),
 		PlanDate:       plan.PlanDate(),
+		Locale:         locale.String(),
 		TargetCalories: alloc.TargetCalories(),
 		TargetProtein:  alloc.ProteinGrams(),
 		TargetCarbs:    alloc.CarbGrams(),
@@ -235,13 +287,15 @@ func (r *PostgresNutritionPlanRepository) Save(ctx context.Context, plan *aggreg
 }
 
 func (r *PostgresNutritionPlanRepository) Update(ctx context.Context, plan *aggregate.NutritionPlan) error {
-	mealsJSON, _ := MarshalDailyMealsJSON(plan.DailyMeals())
+	locale := i18n.FromContext(ctx)
+	mealsJSON, _ := MarshalDailyMealsJSON(plan.DailyMeals(), locale)
 	alloc := plan.CalorieAllocation()
 
 	gormModel := &GormNutritionPlan{
 		ID:             plan.ID(),
 		UserID:         plan.UserID(),
 		PlanDate:       plan.PlanDate(),
+		Locale:         locale.String(),
 		TargetCalories: alloc.TargetCalories(),
 		TargetProtein:  alloc.ProteinGrams(),
 		TargetCarbs:    alloc.CarbGrams(),
@@ -353,13 +407,14 @@ func (r *PostgresNutritionPlanRepository) SaveUserMealSchedules(ctx context.Cont
 }
 
 type PostgresMealHistoryRepository struct {
-	db *gorm.DB
+	db         *gorm.DB
+	translator i18n.TextTranslator
 }
 
 var _ repository.MealHistoryRepository = (*PostgresMealHistoryRepository)(nil)
 
-func NewPostgresMealHistoryRepository(db *gorm.DB) *PostgresMealHistoryRepository {
-	return &PostgresMealHistoryRepository{db: db}
+func NewPostgresMealHistoryRepository(db *gorm.DB, translator i18n.TextTranslator) *PostgresMealHistoryRepository {
+	return &PostgresMealHistoryRepository{db: db, translator: translator}
 }
 
 func (r *PostgresMealHistoryRepository) FindByUserID(ctx context.Context, userID string) (*aggregate.MealHistory, error) {
@@ -372,20 +427,11 @@ func (r *PostgresMealHistoryRepository) FindByUserID(ctx context.Context, userID
 		return nil, fmt.Errorf("postgres meal history repo find: %w", err)
 	}
 
-	history := aggregate.NewMealHistory(gormHist.ID, gormHist.UserID)
-
 	var gormLogs []GormMealLog
 	sevenDaysAgo := time.Now().AddDate(0, 0, -7)
 	_ = db.Where("history_id = ? AND logged_at >= ?", gormHist.ID, sevenDaysAgo).Order("logged_at ASC").Find(&gormLogs).Error
-	for i := range gormLogs {
-		logItem := &gormLogs[i]
-		history.AddMealLog(aggregate.NewMealLog(
-			logItem.ID, logItem.HistoryID, logItem.UserID, logItem.MealType, logItem.MealName, logItem.Portion,
-			logItem.Calories, logItem.Protein, logItem.Carbs, logItem.Fat, logItem.LoggedAt,
-		))
-	}
 
-	return history, nil
+	return r.buildLocalizedHistory(ctx, db, &gormHist, gormLogs), nil
 }
 
 func (r *PostgresMealHistoryRepository) FindByUserIDAndDateRange(
@@ -413,16 +459,43 @@ func (r *PostgresMealHistoryRepository) FindByUserIDAndDateRange(
 		return nil, fmt.Errorf("postgres meal history repo find logs by date range: %w", err)
 	}
 
+	return r.buildLocalizedHistory(ctx, db, &gormHist, gormLogs), nil
+}
+
+func (r *PostgresMealHistoryRepository) buildLocalizedHistory(
+	ctx context.Context,
+	db *gorm.DB,
+	gormHist *GormMealHistory,
+	gormLogs []GormMealLog,
+) *aggregate.MealHistory {
+	targetLocale := i18n.FromContext(ctx)
+	parsed := make([]i18n.LocalizedText, len(gormLogs))
+	updatedIdx := make(map[int]bool)
+	batch := i18n.NewBatchLocalizer(i18n.DefaultLocale, targetLocale, r.translator)
+
+	for i := range gormLogs {
+		idx := i
+		parsed[idx] = i18n.ParseLocalizedText(gormLogs[idx].MealName)
+		batch.AddValue(&parsed[idx], func() { updatedIdx[idx] = true })
+	}
+
+	if batch.Execute(ctx) {
+		for idx := range updatedIdx {
+			if b, mErr := parsed[idx].MarshalJSONB(); mErr == nil {
+				_ = db.Model(&GormMealLog{}).Where("id = ?", gormLogs[idx].ID).Update("meal_name", b).Error
+			}
+		}
+	}
+
 	history := aggregate.NewMealHistory(gormHist.ID, gormHist.UserID)
 	for i := range gormLogs {
 		logItem := &gormLogs[i]
 		history.AddMealLog(aggregate.NewMealLog(
-			logItem.ID, logItem.HistoryID, logItem.UserID, logItem.MealType, logItem.MealName, logItem.Portion,
+			logItem.ID, logItem.HistoryID, logItem.UserID, logItem.MealType, parsed[i].Resolve(targetLocale), logItem.Portion,
 			logItem.Calories, logItem.Protein, logItem.Carbs, logItem.Fat, logItem.LoggedAt,
 		))
 	}
-
-	return history, nil
+	return history
 }
 
 func (r *PostgresMealHistoryRepository) Save(ctx context.Context, history *aggregate.MealHistory) error {
@@ -453,15 +526,17 @@ func (r *PostgresMealHistoryRepository) Save(ctx context.Context, history *aggre
 			return fmt.Errorf("postgres meal history repo find parent: %w", err)
 		}
 
+		locale := i18n.FromContext(ctx)
 		logs := history.MealLogs()
 		for i := range logs {
 			logItem := &logs[i]
+			mealNameJSON, _ := i18n.SingleLocaleText(locale, logItem.MealName()).MarshalJSONB()
 			gormLog := &GormMealLog{
 				ID:        logItem.ID(),
 				HistoryID: historyID,
 				UserID:    logItem.UserID(),
 				MealType:  logItem.MealType(),
-				MealName:  logItem.MealName(),
+				MealName:  mealNameJSON,
 				Portion:   logItem.Portion(),
 				Calories:  logItem.Calories(),
 				Protein:   logItem.Protein(),
@@ -482,13 +557,14 @@ func (r *PostgresMealHistoryRepository) Save(ctx context.Context, history *aggre
 }
 
 type PostgresWeeklyInsightRepository struct {
-	db *gorm.DB
+	db         *gorm.DB
+	translator i18n.TextTranslator
 }
 
 var _ repository.WeeklyInsightRepository = (*PostgresWeeklyInsightRepository)(nil)
 
-func NewPostgresWeeklyInsightRepository(db *gorm.DB) *PostgresWeeklyInsightRepository {
-	return &PostgresWeeklyInsightRepository{db: db}
+func NewPostgresWeeklyInsightRepository(db *gorm.DB, translator i18n.TextTranslator) *PostgresWeeklyInsightRepository {
+	return &PostgresWeeklyInsightRepository{db: db, translator: translator}
 }
 
 func (r *PostgresWeeklyInsightRepository) Save(ctx context.Context, insight *entity.WeeklyInsight) error {
@@ -496,7 +572,7 @@ func (r *PostgresWeeklyInsightRepository) Save(ctx context.Context, insight *ent
 		return errors.New("weekly insight is nil")
 	}
 	db := GetDB(ctx, r.db)
-	gormModel, err := ToGormWeeklyInsight(insight)
+	gormModel, err := ToGormWeeklyInsight(insight, i18n.FromContext(ctx))
 	if err != nil {
 		return fmt.Errorf("postgres weekly insight repo to gorm: %w", err)
 	}
@@ -547,11 +623,7 @@ func (r *PostgresWeeklyInsightRepository) GetLatestByUserID(ctx context.Context,
 		}
 		return nil, fmt.Errorf("postgres weekly insight repo get latest: %w", err)
 	}
-	domainInsight, err := gormModel.ToDomain()
-	if err != nil {
-		return nil, fmt.Errorf("postgres weekly insight repo get latest: %w", err)
-	}
-	return domainInsight, nil
+	return r.localizeWeeklyInsight(ctx, db, &gormModel)
 }
 
 func (r *PostgresWeeklyInsightRepository) GetByUserIDAndStartDate(ctx context.Context, userID string, startDate time.Time) (*entity.WeeklyInsight, error) {
@@ -567,9 +639,33 @@ func (r *PostgresWeeklyInsightRepository) GetByUserIDAndStartDate(ctx context.Co
 		}
 		return nil, fmt.Errorf("postgres weekly insight repo get by user and date: %w", err)
 	}
+	return r.localizeWeeklyInsight(ctx, db, &gormModel)
+}
+
+func (r *PostgresWeeklyInsightRepository) localizeWeeklyInsight(
+	ctx context.Context,
+	db *gorm.DB,
+	gormModel *GormWeeklyInsight,
+) (*entity.WeeklyInsight, error) {
+	locale := i18n.FromContext(ctx)
+	summaryLoc := i18n.ParseLocalizedText(gormModel.Summary)
+	resolved, updated, translated := i18n.ResolveOrTranslate(ctx, summaryLoc, locale, r.translator)
+	if translated {
+		if b, err := updated.MarshalJSONB(); err == nil {
+			gormModel.Summary = b
+			_ = db.WithContext(ctx).Model(&GormWeeklyInsight{}).
+				Where("id = ?", gormModel.ID).
+				Update("summary", b).Error
+		}
+	}
+
+	// Ensure ToDomain resolves to the requested locale text.
+	if b, err := i18n.SingleLocaleText(i18n.DefaultLocale, resolved).MarshalJSONB(); err == nil {
+		gormModel.Summary = b
+	}
 	domainInsight, err := gormModel.ToDomain()
 	if err != nil {
-		return nil, fmt.Errorf("postgres weekly insight repo get by user and date: %w", err)
+		return nil, fmt.Errorf("postgres weekly insight repo map domain: %w", err)
 	}
 	return domainInsight, nil
 }

@@ -9,6 +9,7 @@ import (
 	"github.com/viethung213/gym-companion/internal/notification/application/port"
 	"github.com/viethung213/gym-companion/internal/notification/domain/aggregate"
 	"github.com/viethung213/gym-companion/internal/notification/domain/vo"
+	"github.com/viethung213/gym-companion/internal/shared/i18n"
 )
 
 type DeviceModel struct {
@@ -63,6 +64,7 @@ type SettingModel struct {
 	EnableSMS       bool      `gorm:"column:enable_sms;default:true"`
 	QuietHoursStart string    `gorm:"column:quiet_hours_start;default:''"`
 	QuietHoursEnd   string    `gorm:"column:quiet_hours_end;default:''"`
+	PreferredLocale string    `gorm:"column:preferred_locale;default:'en'"`
 	CreatedAt       time.Time `gorm:"column:created_at"`
 	UpdatedAt       time.Time `gorm:"column:updated_at"`
 }
@@ -72,7 +74,7 @@ func (SettingModel) TableName() string {
 }
 
 func (m *SettingModel) ToDomain() *aggregate.Setting {
-	return aggregate.ReconstituteSetting(
+	s := aggregate.ReconstituteSetting(
 		m.UserID,
 		m.EnablePush,
 		m.EnableEmail,
@@ -82,6 +84,8 @@ func (m *SettingModel) ToDomain() *aggregate.Setting {
 		m.CreatedAt,
 		m.UpdatedAt,
 	)
+	s.SetPreferredLocale(m.PreferredLocale)
+	return s
 }
 
 func ToSettingModel(s *aggregate.Setting) *SettingModel {
@@ -92,20 +96,22 @@ func ToSettingModel(s *aggregate.Setting) *SettingModel {
 		EnableSMS:       s.EnableSMS(),
 		QuietHoursStart: s.QuietHoursStart(),
 		QuietHoursEnd:   s.QuietHoursEnd(),
+		PreferredLocale: s.PreferredLocale(),
 		CreatedAt:       s.CreatedAt(),
 		UpdatedAt:       s.UpdatedAt(),
 	}
 }
 
 type InAppNotificationModel struct {
-	ID        string    `gorm:"primaryKey;column:id"`
-	EventID   *string   `gorm:"column:event_id;index:idx_notification_in_app_user_event,unique"`
-	UserID    string    `gorm:"column:user_id;index:idx_notification_in_app_notifications_user_id;index:idx_notification_in_app_user_event,unique"`
-	Title     string    `gorm:"column:title"`
-	Body      string    `gorm:"column:body"`
-	Data      []byte    `gorm:"column:data;type:jsonb"`
-	IsRead    bool      `gorm:"column:is_read;default:false"`
-	CreatedAt time.Time `gorm:"column:created_at"`
+	ID          string    `gorm:"primaryKey;column:id"`
+	EventID     *string   `gorm:"column:event_id;index:idx_notification_in_app_user_event,unique"`
+	UserID      string    `gorm:"column:user_id;index:idx_notification_in_app_notifications_user_id;index:idx_notification_in_app_user_event,unique"`
+	TemplateKey string    `gorm:"column:template_key;default:''"`
+	Title       string    `gorm:"column:title"`
+	Body        string    `gorm:"column:body"`
+	Data        []byte    `gorm:"column:data;type:jsonb"`
+	IsRead      bool      `gorm:"column:is_read;default:false"`
+	CreatedAt   time.Time `gorm:"column:created_at"`
 }
 
 func (InAppNotificationModel) TableName() string {
@@ -139,7 +145,7 @@ func (m *InAppNotificationModel) ToDomain() (*aggregate.InAppNotification, error
 		dataMap,
 		m.IsRead,
 		m.CreatedAt,
-	), nil
+	).WithTemplateKey(m.TemplateKey), nil
 }
 
 func ToInAppNotificationModel(n *aggregate.InAppNotification) (*InAppNotificationModel, error) {
@@ -153,14 +159,15 @@ func ToInAppNotificationModel(n *aggregate.InAppNotification) (*InAppNotificatio
 		eventIDPtr = &eid
 	}
 	return &InAppNotificationModel{
-		ID:        n.ID(),
-		EventID:   eventIDPtr,
-		UserID:    n.UserID(),
-		Title:     n.Title(),
-		Body:      n.Body(),
-		Data:      dataBytes,
-		IsRead:    n.IsRead(),
-		CreatedAt: n.CreatedAt(),
+		ID:          n.ID(),
+		EventID:     eventIDPtr,
+		UserID:      n.UserID(),
+		TemplateKey: n.TemplateKey(),
+		Title:       n.Title(),
+		Body:        n.Body(),
+		Data:        dataBytes,
+		IsRead:      n.IsRead(),
+		CreatedAt:   n.CreatedAt(),
 	}, nil
 }
 
@@ -219,10 +226,18 @@ func (OutboxLogModel) TableName() string {
 type SystemAnnouncementModel struct {
 	ID        string    `gorm:"primaryKey;column:id"`
 	EventID   string    `gorm:"column:event_id;uniqueIndex"`
-	Title     string    `gorm:"column:title"`
-	Body      string    `gorm:"column:body"`
+	Title     []byte    `gorm:"column:title;type:jsonb"`
+	Body      []byte    `gorm:"column:body;type:jsonb"`
 	Data      []byte    `gorm:"column:data;type:jsonb"`
 	CreatedAt time.Time `gorm:"column:created_at"`
+}
+
+func (m *SystemAnnouncementModel) ResolveTitle(locale i18n.Locale) string {
+	return i18n.ParseLocalizedText(m.Title).Resolve(locale)
+}
+
+func (m *SystemAnnouncementModel) ResolveBody(locale i18n.Locale) string {
+	return i18n.ParseLocalizedText(m.Body).Resolve(locale)
 }
 
 func (SystemAnnouncementModel) TableName() string {

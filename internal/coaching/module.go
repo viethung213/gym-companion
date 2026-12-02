@@ -26,6 +26,7 @@ import (
 	coachingGrpc "github.com/viethung213/gym-companion/internal/coaching/transport/grpc"
 	"github.com/viethung213/gym-companion/internal/gen/go/contracts/core/coaching/v1/service/coachingv1serviceconnect"
 	"github.com/viethung213/gym-companion/internal/shared/database"
+	"github.com/viethung213/gym-companion/internal/shared/i18n"
 	"github.com/viethung213/gym-companion/internal/shared/kafka"
 	"gorm.io/gorm"
 )
@@ -65,6 +66,7 @@ type ModuleDeps struct {
 	Lifecycle    port.RoadmapLifecycleStore
 	OutboxWriter port.OutboxWriter
 	IDGenerator  port.IDGenerator
+	Translator   i18n.TextTranslator
 }
 
 // Initialize sets up the coaching module (coaching context agent, gRPC services, etc).
@@ -104,7 +106,11 @@ func Initialize(ctx context.Context, deps *ModuleDeps) (*coachingGrpc.Server, po
 	}
 
 	if deps.RoadmapRepo == nil && gormDB != nil {
-		repo := persistence.NewRoadmapRepository(gormDB)
+		translator := deps.Translator
+		if translator == nil {
+			translator = i18n.NewTranslatorFromEnv("GOOGLE_API_KEY_COACHING")
+		}
+		repo := persistence.NewRoadmapRepository(gormDB, translator)
 		deps.RoadmapRepo = repo
 		if deps.Lifecycle == nil {
 			deps.Lifecycle = repo

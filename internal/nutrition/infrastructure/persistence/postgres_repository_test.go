@@ -173,7 +173,7 @@ func createTestTables(db *sql.DB) error {
 			ingredients_json TEXT, cooking_steps TEXT, created_at DATETIME
 		)`,
 		`CREATE TABLE IF NOT EXISTS nutrition_plans (
-			id TEXT PRIMARY KEY, user_id TEXT, plan_date DATETIME,
+			id TEXT PRIMARY KEY, user_id TEXT, plan_date DATETIME, locale TEXT DEFAULT 'en',
 			target_calories REAL, target_protein REAL, target_carbs REAL, target_fat REAL,
 			meals_json TEXT, created_at DATETIME, updated_at DATETIME,
 			UNIQUE(user_id, plan_date)
@@ -266,8 +266,8 @@ func TestPostgresFoodItemRepository_Integration(t *testing.T) {
 func TestPostgresNutritionPlanRepository_Integration(t *testing.T) {
 	t.Parallel()
 	db := setupTestDB(t)
-	repo := persistence.NewPostgresNutritionPlanRepository(db)
-	historyRepo := persistence.NewPostgresMealHistoryRepository(db)
+	repo := persistence.NewPostgresNutritionPlanRepository(db, nil)
+	historyRepo := persistence.NewPostgresMealHistoryRepository(db, nil)
 	ctx := context.Background()
 
 	now := time.Now().UTC()
@@ -317,7 +317,7 @@ func TestPostgresNutritionPlanRepository_Integration(t *testing.T) {
 func TestPostgresMealHistoryRepository_FindByUserIDAndDateRange_Integration(t *testing.T) {
 	t.Parallel()
 	db := setupTestDB(t)
-	repo := persistence.NewPostgresMealHistoryRepository(db)
+	repo := persistence.NewPostgresMealHistoryRepository(db, nil)
 	ctx := context.Background()
 
 	now := time.Now().UTC()
@@ -371,7 +371,7 @@ func TestPostgresMealHistoryRepository_FindByUserIDAndDateRange_Integration(t *t
 func TestPostgresRecipeCacheRepository_Integration(t *testing.T) {
 	t.Parallel()
 	db := setupTestDB(t)
-	repo := persistence.NewPostgresRecipeCacheRepository(db)
+	repo := persistence.NewPostgresRecipeCacheRepository(db, nil)
 	ctx := context.Background()
 
 	recipe := &repository.CachedRecipe{
@@ -523,7 +523,7 @@ func TestPostgresOutboxLogRepository_Integration(t *testing.T) {
 func TestPostgresWeeklyInsightRepository_Integration(t *testing.T) {
 	t.Parallel()
 	db := setupTestDB(t)
-	repo := persistence.NewPostgresWeeklyInsightRepository(db)
+	repo := persistence.NewPostgresWeeklyInsightRepository(db, nil)
 	ctx := context.Background()
 
 	now := time.Now().UTC().Truncate(time.Second)

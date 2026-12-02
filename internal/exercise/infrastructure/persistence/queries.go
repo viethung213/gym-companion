@@ -6,6 +6,7 @@ import (
 
 	"github.com/viethung213/gym-companion/internal/exercise/application/port"
 	"github.com/viethung213/gym-companion/internal/exercise/domain"
+	"github.com/viethung213/gym-companion/internal/shared/i18n"
 	"gorm.io/gorm"
 )
 
@@ -60,7 +61,10 @@ func (r *PostgresRepository) buildSearchQuery(
 		query = query.Where("e.has_ai_supported = ?", *filters.HasAISupported)
 	}
 	if filters.Keyword != "" {
-		query = query.Where("e.name ILIKE '%' || ? || '%'", filters.Keyword)
+		query = query.Where(
+			"(e.name->>'en' ILIKE '%' || ? || '%' OR e.name->>'vi' ILIKE '%' || ? || '%')",
+			filters.Keyword, filters.Keyword,
+		)
 	}
 	if filters.MeasurementType != "" {
 		query = query.Where("e.measurement_type = ?", filters.MeasurementType)
@@ -106,9 +110,14 @@ func (r *PostgresRepository) searchActiveRecords(
 		limit = maxSearchLimit
 	}
 
+	orderExpr := "e.name->>'en'"
+	if i18n.FromContext(ctx) == i18n.LocaleVI {
+		orderExpr = "COALESCE(NULLIF(e.name->>'vi', ''), e.name->>'en')"
+	}
+
 	dataQuery := r.buildSearchQuery(ctx, filters).
 		Select("e.*").
-		Order("e.name").
+		Order(orderExpr).
 		Limit(int(limit))
 	if filters.Offset > 0 {
 		dataQuery = dataQuery.Offset(int(filters.Offset))

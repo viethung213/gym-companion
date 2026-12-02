@@ -12,11 +12,12 @@ import (
 	"time"
 
 	exercisemsg "github.com/viethung213/gym-companion/internal/gen/go/contracts/supporting/exercise/v1/message"
+	"github.com/viethung213/gym-companion/internal/shared/i18n"
 	"github.com/viethung213/gym-companion/internal/shared/middleware"
 )
 
-// upstreamExercisesJSON is free-exercise-db dist/exercises.json at the commit
-// pinned in data/upstream/free-exercise-db/UPSTREAM.md.
+// upstreamExercisesJSON is free-exercise-db dist/exercises.json (standardized
+// with bilingual EN/VI JSONB objects for name and instructions).
 //
 //go:embed data/upstream/free-exercise-db/exercises.json
 var upstreamExercisesJSON []byte
@@ -33,19 +34,19 @@ const (
 	defaultRestSeconds    = 60
 )
 
-// upstreamExercise is one free-exercise-db record; nullable fields are pointers.
+// upstreamExercise is one exercise catalog record; nullable fields are pointers.
 type upstreamExercise struct {
-	ID               string   `json:"id"`
-	Name             string   `json:"name"`
-	Force            *string  `json:"force"`
-	Level            string   `json:"level"`
-	Mechanic         *string  `json:"mechanic"`
-	Equipment        *string  `json:"equipment"`
-	PrimaryMuscles   []string `json:"primaryMuscles"`
-	SecondaryMuscles []string `json:"secondaryMuscles"`
-	Instructions     []string `json:"instructions"`
-	Category         string   `json:"category"`
-	Images           []string `json:"images"`
+	ID               string             `json:"id"`
+	Name             i18n.LocalizedText `json:"name"`
+	Force            *string            `json:"force"`
+	Level            string             `json:"level"`
+	Mechanic         *string            `json:"mechanic"`
+	Equipment        *string            `json:"equipment"`
+	PrimaryMuscles   []string           `json:"primaryMuscles"`
+	SecondaryMuscles []string           `json:"secondaryMuscles"`
+	Instructions     i18n.LocalizedList `json:"instructions"`
+	Category         string             `json:"category"`
+	Images           []string           `json:"images"`
 }
 
 // ExerciseRegistrar creates catalog exercises through the Exercise service, so
@@ -96,6 +97,7 @@ func SeedExercises(ctx context.Context, db *sql.DB, exerciseService ExerciseRegi
 
 		record := &records[i]
 		if existing[record.ID] {
+			backfillExerciseTranslations(ctx, db, record)
 			continue
 		}
 
@@ -174,6 +176,25 @@ func existingExerciseSlugs(ctx context.Context, db *sql.DB) (map[string]bool, er
 // stretching or static -> DURATION; rest 15s stretching, 90s compound, else
 // 60s; no images -> DRAFT. Duplicate secondary muscles are dropped by the
 // Exercise aggregate.
+func backfillExerciseTranslations(ctx context.Context, db *sql.DB, rec *upstreamExercise) {
+	if db == nil || strings.TrimSpace(rec.Name.VI) == "" {
+		return
+	}
+	instrJSON, err := json.Marshal(rec.Instructions.VI)
+	if err != nil {
+		return
+	}
+	_, _ = db.ExecContext(
+		ctx,
+		`UPDATE exercise.exercises
+		 SET name = name || jsonb_build_object('vi', $1::text),
+		     instructions = instructions || jsonb_build_object('vi', $2::jsonb),
+		     updated_at = NOW()
+		 WHERE slug = $3 AND (COALESCE(name->>'vi', '') <> $1 OR COALESCE(instructions->>'vi', '') = '')`,
+		strings.TrimSpace(rec.Name.VI), string(instrJSON), rec.ID,
+	)
+}
+
 func newCreateExerciseRequest(rec *upstreamExercise, motionSlug string) (*exercisemsg.CreateExerciseRequest, error) {
 	if len(rec.PrimaryMuscles) == 0 {
 		return nil, fmt.Errorf("exercise %s has no primary muscle", rec.ID)
@@ -239,7 +260,8 @@ func newCreateExerciseRequest(rec *upstreamExercise, motionSlug string) (*exerci
 
 	return &exercisemsg.CreateExerciseRequest{
 		Slug:               rec.ID,
-		Name:               strings.TrimSpace(rec.Name),
+		Name:               strings.TrimSpace(rec.Name.EN),
+		NameVi:             strings.TrimSpace(rec.Name.VI),
 		PrimaryMuscle:      exercisemsg.MuscleGroup(primary),
 		SecondaryMuscles:   secondary,
 		Equipment:          exercisemsg.Equipment(equipmentValue),
@@ -247,7 +269,8 @@ func newCreateExerciseRequest(rec *upstreamExercise, motionSlug string) (*exerci
 		Level:              exercisemsg.ExerciseLevel(level),
 		Force:              exercisemsg.ExerciseForce(force),
 		Mechanic:           exercisemsg.ExerciseMechanic(mechanic),
-		Instructions:       rec.Instructions,
+		Instructions:       rec.Instructions.EN,
+		InstructionsVi:     rec.Instructions.VI,
 		Images:             rec.Images,
 		MeasurementType:    measurementType,
 		DefaultRestSeconds: restSeconds,

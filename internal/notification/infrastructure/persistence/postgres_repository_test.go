@@ -42,10 +42,11 @@ func setupTestDB(t *testing.T) (*sql.DB, *gorm.DB) {
 			user_id TEXT PRIMARY KEY, enable_push INTEGER DEFAULT 1,
 			enable_email INTEGER DEFAULT 1, enable_sms INTEGER DEFAULT 1,
 			quiet_hours_start TEXT DEFAULT '', quiet_hours_end TEXT DEFAULT '',
+			preferred_locale TEXT DEFAULT 'en',
 			created_at TIMESTAMP, updated_at TIMESTAMP
 		)`,
 		`CREATE TABLE IF NOT EXISTS notification.in_app_notifications (
-			id TEXT PRIMARY KEY, user_id TEXT NOT NULL, title TEXT NOT NULL,
+			id TEXT PRIMARY KEY, user_id TEXT NOT NULL, template_key TEXT DEFAULT '', title TEXT NOT NULL,
 			body TEXT NOT NULL, data TEXT DEFAULT '{}', is_read INTEGER DEFAULT 0,
 			created_at TIMESTAMP, event_id TEXT,
 			CONSTRAINT uq_notification_in_app_user_event UNIQUE (user_id, event_id)

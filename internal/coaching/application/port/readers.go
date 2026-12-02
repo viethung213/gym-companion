@@ -56,7 +56,8 @@ type Profile struct {
 	UpdatedAt      time.Time
 	// MissingFields lists what the profile still lacks to be complete, as the
 	// Profile context reports it (empty when complete). Defaults never fill it.
-	MissingFields []string
+	MissingFields   []string
+	PreferredLocale string // "en" or "vi"
 }
 
 // Athlete returns the eligibility view of the profile: owned equipment,

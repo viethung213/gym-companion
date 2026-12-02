@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/viethung213/gym-companion/internal/shared/i18n"
 	"github.com/viethung213/gym-companion/internal/solo_match/domain/aggregate"
 	"github.com/viethung213/gym-companion/internal/solo_match/domain/entity"
 	valueobject "github.com/viethung213/gym-companion/internal/solo_match/domain/value_object"
@@ -13,7 +14,7 @@ import (
 type SoloMatchModel struct {
 	ID            string             `gorm:"primaryKey;column:id"`
 	ExerciseID    string             `gorm:"column:exercise_id;not null"`
-	ExerciseName  string             `gorm:"column:exercise_name;not null"`
+	ExerciseName  []byte             `gorm:"column:exercise_name;type:jsonb;not null"`
 	ChallengeType string             `gorm:"column:challenge_type;not null"`
 	Status        string             `gorm:"column:status;not null"`
 	WinnerID      *string            `gorm:"column:winner_id"`
@@ -30,7 +31,7 @@ func (SoloMatchModel) TableName() string {
 	return "solo_match.solo_matches"
 }
 
-func (m *SoloMatchModel) ToDomain() (*aggregate.SoloMatch, error) {
+func (m *SoloMatchModel) ToDomain(locale i18n.Locale) (*aggregate.SoloMatch, error) {
 	cType, err := valueobject.NewChallengeType(m.ChallengeType)
 	if err != nil {
 		return nil, fmt.Errorf("invalid challenge type %q: %w", m.ChallengeType, err)
@@ -53,7 +54,7 @@ func (m *SoloMatchModel) ToDomain() (*aggregate.SoloMatch, error) {
 	return aggregate.Reconstitute(
 		m.ID,
 		m.ExerciseID,
-		m.ExerciseName,
+		i18n.ParseLocalizedText(m.ExerciseName).Resolve(locale),
 		cType,
 		mStatus,
 		participants,
@@ -70,11 +71,12 @@ func FromDomainSoloMatch(m *aggregate.SoloMatch) *SoloMatchModel {
 	for _, p := range m.Participants() {
 		participants = append(participants, *FromDomainParticipant(p))
 	}
+	exerciseNameJSON, _ := i18n.ParseLocalizedText([]byte(m.ExerciseName())).MarshalJSONB()
 
 	return &SoloMatchModel{
 		ID:            m.ID(),
 		ExerciseID:    m.ExerciseID(),
-		ExerciseName:  m.ExerciseName(),
+		ExerciseName:  exerciseNameJSON,
 		ChallengeType: m.ChallengeType().String(),
 		Status:        m.Status().String(),
 		WinnerID:      m.WinnerID(),

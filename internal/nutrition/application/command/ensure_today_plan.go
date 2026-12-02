@@ -11,6 +11,7 @@ import (
 	"github.com/viethung213/gym-companion/internal/nutrition/domain/repository"
 	"github.com/viethung213/gym-companion/internal/nutrition/domain/service"
 	"github.com/viethung213/gym-companion/internal/nutrition/domain/vo"
+	"github.com/viethung213/gym-companion/internal/shared/i18n"
 )
 
 // ErrProfileNotReadyForMenu means the profile is not complete yet: no menu is
@@ -52,6 +53,9 @@ func (h *EnsureTodayPlanHandler) Handle(ctx context.Context, userID string) (*ag
 	if profile == nil || len(profile.MissingFields) > 0 {
 		return nil, ErrProfileNotReadyForMenu
 	}
+
+	// Request header locale takes precedence; background workers fall back to profile.PreferredLocale.
+	ctx = i18n.WithLocale(ctx, i18n.ResolveForUser(ctx, profile.PreferredLocale))
 
 	restrictions, err := h.restrictions(ctx, userID)
 	if err != nil {

@@ -10,20 +10,22 @@ import (
 	"github.com/lib/pq"
 	"github.com/viethung213/gym-companion/internal/coaching/application/port"
 	"github.com/viethung213/gym-companion/internal/coaching/domain/roadmap"
+	"github.com/viethung213/gym-companion/internal/shared/i18n"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 )
 
 // RoadmapRepository is the GORM-backed adapter for port.RoadmapRepository.
 type RoadmapRepository struct {
-	db *gorm.DB
+	db         *gorm.DB
+	translator i18n.TextTranslator
 }
 
 var _ port.RoadmapRepository = (*RoadmapRepository)(nil)
 
 // NewRoadmapRepository constructs the repository.
-func NewRoadmapRepository(db *gorm.DB) *RoadmapRepository {
-	return &RoadmapRepository{db: db}
+func NewRoadmapRepository(db *gorm.DB, translator i18n.TextTranslator) *RoadmapRepository {
+	return &RoadmapRepository{db: db, translator: translator}
 }
 
 func (r *RoadmapRepository) getDB(ctx context.Context) *gorm.DB {
@@ -57,7 +59,9 @@ func (r *RoadmapRepository) Save(ctx context.Context, rm *roadmap.Roadmap) error
 	// writer working from a stale copy (one that waited on the model, say)
 	// cannot erase what others saved meanwhile, nor bring back a roadmap that
 	// was deleted since (a discarded PLANNED block).
+	locale := i18n.FromContext(ctx)
 	rec := toRoadmapRecordPtr(rm)
+	rec.Locale = locale.String()
 	rec.Version = rm.Version() + 1
 	var res *gorm.DB
 	if rm.Version() == 0 {
@@ -65,7 +69,7 @@ func (r *RoadmapRepository) Save(ctx context.Context, rm *roadmap.Roadmap) error
 	} else {
 		res = db.Model(&roadmapRecord{}).
 			Where("roadmap_id = ? AND version = ?", rm.ID(), rm.Version()).
-			Select("status", "start_date", "end_date", "updated_at", "timezone", "version",
+			Select("status", "start_date", "end_date", "updated_at", "timezone", "locale", "version",
 				"regenerate_due_since", "regenerate_reason").
 			Updates(rec)
 	}
@@ -117,7 +121,7 @@ func (r *RoadmapRepository) Save(ctx context.Context, rm *roadmap.Roadmap) error
 			}
 
 			for _, s := range d.Sessions() {
-				sr, err := toSessionPlanRecord(s)
+				sr, err := toSessionPlanRecord(s, locale)
 
 				if err != nil {
 					return err
@@ -261,12 +265,28 @@ func (r *RoadmapRepository) loadTree(ctx context.Context, rec *roadmapRecord) (*
 		return nil, fmt.Errorf("load sessions: %w", err)
 	}
 
+	locale := i18n.FromContext(ctx)
+	sourceLocale := i18n.Normalize(rec.Locale)
+	updatedReasoning, updatedPrescription := localizeSessionRecordsBatch(ctx, sRecs, sourceLocale, locale, r.translator)
 	sessionsByDay := map[string][]*roadmap.SessionPlan{}
 
 	for i := range sRecs {
 		s := &sRecs[i]
 
-		sp, err := fromSessionPlanRecord(s)
+		if updatedReasoning[i] || updatedPrescription[i] {
+			updates := map[string]any{}
+			if updatedReasoning[i] {
+				updates["reasoning"] = s.Reasoning
+			}
+			if updatedPrescription[i] {
+				updates["prescription"] = s.Prescription
+			}
+			_ = db.Model(&sessionPlanRecord{}).
+				Where("session_plan_id = ?", s.SessionPlanID).
+				Updates(updates).Error
+		}
+
+		sp, err := fromSessionPlanRecord(s, locale)
 
 		if err != nil {
 			return nil, err
@@ -377,9 +397,10 @@ func (r *RoadmapRepository) FindPendingSessionsStarting(ctx context.Context, fro
 		zoneOf[z.RoadmapID] = roadmap.LoadLocation(z.Timezone)
 	}
 
+	locale := i18n.FromContext(ctx)
 	out := make([]port.ScheduledSession, 0, len(sRecs))
 	for i := range sRecs {
-		sp, err := fromSessionPlanRecord(&sRecs[i])
+		sp, err := fromSessionPlanRecord(&sRecs[i], locale)
 		if err != nil {
 			slog.WarnContext(ctx, "Skipping unreadable session plan",
 				slog.String("session_plan_id", sRecs[i].SessionPlanID), slog.String("error", err.Error()))

@@ -64,6 +64,7 @@ message SaveHealthProfileRequest {
   // Marks onboarding as finished (once; never cleared). Fields left at their
   // zero value keep what is stored, so a skipped step sends nothing.
   bool finish_onboarding = 18;
+  string preferred_locale = 19; // "en" or "vi"; empty keeps the stored locale
 }
 
 message SaveHealthProfileResponse {
@@ -110,6 +111,7 @@ message GetProfileResponse {
   repeated string missing_fields = 25; // see SaveHealthProfileResponse.missing_fields
   reserved 26;
   string onboarding_finished_at = 27; // RFC3339; empty until onboarding is finished or skipped
+  string preferred_locale = 28; // "en" or "vi"
 }
 
 message UpdateProfileRequest {
@@ -129,6 +131,7 @@ message UpdateProfileRequest {
   repeated contracts.supporting.exercise.v1.message.Equipment available_equipment = 14;
   repeated contracts.supporting.exercise.v1.message.MuscleGroup preferred_muscle_groups = 15;
   string timezone = 16; // IANA name; empty keeps the stored zone
+  string preferred_locale = 17; // "en" or "vi"; empty keeps the stored locale
 }
 
 message UpdateProfileResponse {

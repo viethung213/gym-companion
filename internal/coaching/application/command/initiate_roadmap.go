@@ -12,6 +12,7 @@ import (
 	"github.com/viethung213/gym-companion/internal/coaching/domain/guardrail"
 	"github.com/viethung213/gym-companion/internal/coaching/domain/roadmap"
 	"github.com/viethung213/gym-companion/internal/coaching/domain/service"
+	"github.com/viethung213/gym-companion/internal/shared/i18n"
 	"golang.org/x/sync/singleflight"
 )
 
@@ -121,6 +122,11 @@ func (h *InitiateRoadmapHandler) Draft(ctx context.Context, userID string) (*roa
 }
 
 func (h *InitiateRoadmapHandler) initiate(ctx context.Context, cmd InitiateRoadmapCommand) (*InitiateRoadmapResult, error) {
+	if !i18n.HasLocale(ctx) && h.profiles != nil {
+		if profile, pErr := h.profiles.GetProfile(ctx, cmd.UserID); pErr == nil {
+			ctx = i18n.WithLocale(ctx, i18n.ResolveForUser(ctx, profile.PreferredLocale))
+		}
+	}
 	draft, err := h.Draft(ctx, cmd.UserID)
 	if err != nil {
 		return nil, err

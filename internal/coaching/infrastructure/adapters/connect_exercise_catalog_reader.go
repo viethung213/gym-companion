@@ -13,6 +13,7 @@ import (
 	"github.com/viethung213/gym-companion/internal/coaching/infrastructure/protomap"
 	exercisemsg "github.com/viethung213/gym-companion/internal/gen/go/contracts/supporting/exercise/v1/message"
 	"github.com/viethung213/gym-companion/internal/gen/go/contracts/supporting/exercise/v1/service/exercisev1serviceconnect"
+	"github.com/viethung213/gym-companion/internal/shared/i18n"
 	"github.com/viethung213/gym-companion/internal/shared/internaltoken"
 	"github.com/viethung213/gym-companion/internal/shared/middleware"
 )
@@ -57,6 +58,7 @@ func (c *ConnectExerciseCatalogReader) SearchByFilter(ctx context.Context, filte
 
 	ctx, info := connect.NewClientContext(ctx)
 	info.RequestHeader().Set(middleware.HeaderInternalToken, tokenStr)
+	info.RequestHeader().Set("Accept-Language", i18n.FromContext(ctx).String())
 
 	res, err := c.client.SearchExercises(ctx, reqMsg)
 	if err != nil {
@@ -96,6 +98,7 @@ func (c *ConnectExerciseCatalogReader) GetByID(ctx context.Context, exerciseID s
 	req := &exercisemsg.GetExerciseRequest{Id: exerciseID}
 	ctx, info := connect.NewClientContext(ctx)
 	info.RequestHeader().Set(middleware.HeaderInternalToken, tokenStr)
+	info.RequestHeader().Set("Accept-Language", i18n.FromContext(ctx).String())
 
 	res, err := c.client.GetExercise(ctx, req)
 	if err != nil {

@@ -15,6 +15,7 @@ type roadmapRecord struct {
 	CreatedAt time.Time `gorm:"column:created_at"`
 	UpdatedAt time.Time `gorm:"column:updated_at"`
 	Timezone  string    `gorm:"column:timezone;not null"`
+	Locale    string    `gorm:"column:locale;not null;default:'en'"`
 	Version   int64     `gorm:"column:version;not null"`
 	// RegenerateDueSince / RegenerateReason hold a profile change the
 	// schedule has yet to absorb (roadmap.RegenerationDue).
@@ -69,7 +70,7 @@ type sessionPlanRecord struct {
 	Kind                     string          `gorm:"column:session_kind;not null"`
 	TargetMuscleGroups       []byte          `gorm:"column:target_muscle_groups;type:jsonb"`
 	Prescription             []byte          `gorm:"column:prescription;type:jsonb"`
-	Reasoning                string          `gorm:"column:reasoning"`
+	Reasoning                []byte          `gorm:"column:reasoning;type:jsonb"`
 	GeneratedAt              time.Time       `gorm:"column:generated_at"`
 	CompletedAt              sql.NullTime    `gorm:"column:completed_at"`
 	SessionSCR               sql.NullFloat64 `gorm:"column:session_scr"`

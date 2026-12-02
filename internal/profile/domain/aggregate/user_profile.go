@@ -37,6 +37,7 @@ type UserProfile struct {
 	completionRate        float64
 	aiCoachActivated      bool
 	timezone              vo.Timezone
+	preferredLocale       string
 	onboardingFinishedAt  time.Time
 	createdAt             time.Time
 	updatedAt             time.Time
@@ -261,6 +262,25 @@ func (p *UserProfile) Timezone() vo.Timezone {
 func (p *UserProfile) SetTimezone(tz vo.Timezone) {
 	if tz != "" {
 		p.timezone = tz
+	}
+}
+
+// PreferredLocale returns the athlete's preferred language ("en" or "vi"), defaulting to "en".
+func (p *UserProfile) PreferredLocale() string {
+	if p.preferredLocale == "vi" {
+		return "vi"
+	}
+	return "en"
+}
+
+// SetPreferredLocale updates the athlete's preferred language when a supported locale is given.
+// An empty string keeps the current locale unchanged.
+func (p *UserProfile) SetPreferredLocale(locale string) {
+	switch strings.ToLower(strings.TrimSpace(locale)) {
+	case "vi", "vi-vn":
+		p.preferredLocale = "vi"
+	case "en", "en-us", "en-gb":
+		p.preferredLocale = "en"
 	}
 }
 
@@ -559,7 +579,7 @@ func (p *UserProfile) recordUpdate(prev *profileState) {
 	p.aiCoachActivated = result.AICoachActivated
 
 	p.RecordEvent(event.NewProfileUpdatedEvent(p.userID, p.biologicalMetrics, p.goals, result.CompletionRate,
-		p.updatedAt, changedFields(prev, p.state())))
+		p.updatedAt, changedFields(prev, p.state())).WithPreferredLocale(p.PreferredLocale()))
 
 	if !p.onboardingFinishedAt.IsZero() && !prev.complete && len(p.MissingFields()) == 0 {
 		p.recordCompleted()

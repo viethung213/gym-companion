@@ -181,7 +181,7 @@ func CreateSchema(db *sql.DB) error {
 			ingredients_json TEXT, cooking_steps TEXT, created_at DATETIME
 		)`,
 		`CREATE TABLE IF NOT EXISTS nutrition_plans (
-			id TEXT PRIMARY KEY, user_id TEXT, plan_date DATETIME,
+			id TEXT PRIMARY KEY, user_id TEXT, plan_date DATETIME, locale TEXT DEFAULT 'en',
 			target_calories REAL, target_protein REAL, target_carbs REAL, target_fat REAL,
 			meals_json TEXT, created_at DATETIME, updated_at DATETIME,
 			UNIQUE(user_id, plan_date)
@@ -249,10 +249,10 @@ type Repos struct {
 func NewRepos(db *gorm.DB) *Repos {
 	return &Repos{
 		FoodItem:      persistence.NewPostgresFoodItemRepository(db),
-		NutritionPlan: persistence.NewPostgresNutritionPlanRepository(db),
-		MealHistory:   persistence.NewPostgresMealHistoryRepository(db),
-		RecipeCache:   persistence.NewPostgresRecipeCacheRepository(db),
-		WeeklyInsight: persistence.NewPostgresWeeklyInsightRepository(db),
+		NutritionPlan: persistence.NewPostgresNutritionPlanRepository(db, nil),
+		MealHistory:   persistence.NewPostgresMealHistoryRepository(db, nil),
+		RecipeCache:   persistence.NewPostgresRecipeCacheRepository(db, nil),
+		WeeklyInsight: persistence.NewPostgresWeeklyInsightRepository(db, nil),
 		Outbox:        persistence.NewPostgresOutboxRepository(db),
 		OutboxLog:     persistence.NewPostgresOutboxLogRepository(db),
 	}

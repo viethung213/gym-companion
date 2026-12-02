@@ -48,6 +48,8 @@ message ExerciseInfo {
   repeated string instructions = 25;
   repeated string images = 26;
   string motion_slug = 27;
+  string name_vi = 28;
+  repeated string instructions_vi = 29;
 }
 
 // CreateExerciseRequest creates a catalog exercise. A non-empty slug marks an
@@ -76,6 +78,8 @@ message CreateExerciseRequest {
   repeated string instructions = 23;
   repeated string images = 24;
   string motion_slug = 25;
+  string name_vi = 26;
+  repeated string instructions_vi = 27;
 }
 
 message CreateExerciseResponse {
@@ -105,6 +109,8 @@ message UpdateExerciseRequest {
   repeated string instructions = 23;
   repeated string images = 24;
   string motion_slug = 25;
+  string name_vi = 26;
+  repeated string instructions_vi = 27;
 }
 
 message UpdateExerciseResponse {

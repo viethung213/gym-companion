@@ -11,6 +11,7 @@ import (
 
 	"github.com/viethung213/gym-companion/internal/coaching/application/port"
 	"github.com/viethung213/gym-companion/internal/coaching/domain/roadmap"
+	"github.com/viethung213/gym-companion/internal/shared/i18n"
 	"google.golang.org/adk/v2/agent"
 	"google.golang.org/adk/v2/workflow"
 )
@@ -84,9 +85,10 @@ func (c *CoachingContextAgent) buildNodes() {
 			}
 
 			return CoachInput{
-				Flow:        FlowInitiate4Week,
-				CurrentTime: time.Now().In(profile.Zone()).Format(time.RFC3339),
-				Timezone:    profile.Zone().String(),
+				Flow:           FlowInitiate4Week,
+				CurrentTime:    time.Now().In(profile.Zone()).Format(time.RFC3339),
+				Timezone:       profile.Zone().String(),
+				OutputLanguage: i18n.ResolveForUser(nodeCtx, profile.PreferredLocale).DisplayName(),
 				Profile: UserProfile{
 					UserID:                userID,
 					WeightKg:              profile.WeightKg,

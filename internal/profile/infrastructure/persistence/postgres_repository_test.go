@@ -45,6 +45,7 @@ func setupTestDB(t *testing.T) *gorm.DB {
 			completion_rate REAL,
 			ai_coach_activated INTEGER,
 			timezone TEXT NOT NULL DEFAULT 'UTC',
+			preferred_locale TEXT NOT NULL DEFAULT 'en',
 			height_cm REAL NOT NULL DEFAULT 0,
 			onboarding_finished_at DATETIME,
 			created_at DATETIME,

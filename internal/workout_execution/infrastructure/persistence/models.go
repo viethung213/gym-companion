@@ -113,7 +113,7 @@ func (PersonalRecordModel) TableName() string {
 // MotionSpecificationModel maps to workout_execution.motion_specifications table.
 type MotionSpecificationModel struct {
 	ExerciseID             string    `gorm:"primaryKey;column:exercise_id"`
-	ExerciseName           string    `gorm:"column:exercise_name"`
+	ExerciseName           []byte    `gorm:"column:exercise_name;type:jsonb"`
 	OnnxPoseURL            string    `gorm:"column:onnx_pose_url"`
 	OnnxReidURL            string    `gorm:"column:onnx_reid_url"`
 	LocalRulesURL          string    `gorm:"column:local_rules_url"`

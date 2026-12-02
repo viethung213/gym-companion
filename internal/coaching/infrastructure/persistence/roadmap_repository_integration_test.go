@@ -65,7 +65,7 @@ func newPersistedRoadmap(t *testing.T, userID string) *roadmap.Roadmap {
 
 func TestRoadmapRepository_TimezoneAndReschedule_Integration(t *testing.T) {
 	db := getCoachingTestDB(t)
-	repo := persistence.NewRoadmapRepository(db)
+	repo := persistence.NewRoadmapRepository(db, nil)
 	ctx := context.Background()
 	userID := uuid.NewString()
 
@@ -113,7 +113,7 @@ func TestRoadmapRepository_TimezoneAndReschedule_Integration(t *testing.T) {
 
 func TestRoadmapRepository_FindPendingSessionsStarting_Integration(t *testing.T) {
 	db := getCoachingTestDB(t)
-	repo := persistence.NewRoadmapRepository(db)
+	repo := persistence.NewRoadmapRepository(db, nil)
 	ctx := context.Background()
 
 	rm := newPersistedRoadmap(t, uuid.NewString())
@@ -137,7 +137,7 @@ func TestRoadmapRepository_FindPendingSessionsStarting_Integration(t *testing.T)
 
 func TestRoadmapRepository_SecondActiveRoadmapIsDomainError_Integration(t *testing.T) {
 	db := getCoachingTestDB(t)
-	repo := persistence.NewRoadmapRepository(db)
+	repo := persistence.NewRoadmapRepository(db, nil)
 	ctx := context.Background()
 	userID := uuid.NewString()
 
@@ -164,7 +164,7 @@ func ownSessions(all []port.ScheduledSession, roadmapID string) []port.Scheduled
 // listed for the lifecycle worker, and is gone once cleared.
 func TestRoadmapRepository_RegenerationDue_Integration(t *testing.T) {
 	db := getCoachingTestDB(t)
-	repo := persistence.NewRoadmapRepository(db)
+	repo := persistence.NewRoadmapRepository(db, nil)
 	ctx := context.Background()
 	userID := uuid.NewString()
 
@@ -195,7 +195,7 @@ func TestRoadmapRepository_RegenerationDue_Integration(t *testing.T) {
 // Only users with an ACTIVE roadmap are listed, once each.
 func TestActiveRoadmapUserIDs(t *testing.T) {
 	db := getCoachingTestDB(t)
-	repo := persistence.NewRoadmapRepository(db)
+	repo := persistence.NewRoadmapRepository(db, nil)
 	ctx := context.Background()
 	userID := uuid.NewString()
 
@@ -224,7 +224,7 @@ func TestActiveRoadmapUserIDs(t *testing.T) {
 // read copy must find the row it read.
 func TestRoadmapRepository_SaveDoesNotResurrectADeletedRoadmap_Integration(t *testing.T) {
 	db := getCoachingTestDB(t)
-	repo := persistence.NewRoadmapRepository(db)
+	repo := persistence.NewRoadmapRepository(db, nil)
 	ctx := context.Background()
 
 	rm := newPersistedRoadmap(t, uuid.NewString())
@@ -244,7 +244,7 @@ func TestRoadmapRepository_SaveDoesNotResurrectADeletedRoadmap_Integration(t *te
 
 func TestRoadmapRepository_PersistsEasedAt(t *testing.T) {
 	db := getCoachingTestDB(t)
-	repo := persistence.NewRoadmapRepository(db)
+	repo := persistence.NewRoadmapRepository(db, nil)
 	ctx := context.Background()
 
 	rm := newPersistedRoadmap(t, uuid.NewString())
