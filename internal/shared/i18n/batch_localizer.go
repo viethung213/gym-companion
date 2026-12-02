@@ -2,7 +2,9 @@ package i18n
 
 import (
 	"context"
+	"log/slog"
 	"strings"
+	"time"
 )
 
 type batchKey struct {
@@ -171,10 +173,34 @@ func (b *BatchLocalizer) Execute(ctx context.Context) bool {
 
 	translatedMap := make(map[batchKey]string, len(b.seen))
 	for fromLoc, texts := range b.uniqueByFrom {
+		start := time.Now()
 		translated, err := b.translator.TranslateList(ctx, texts, fromLoc, b.targetLocale)
-		if err != nil || len(translated) != len(texts) {
+		if err != nil {
+			slog.WarnContext(ctx, "batch lazy translation failed, falling back to source locale",
+				"from", fromLoc,
+				"to", b.targetLocale,
+				"items", len(texts),
+				"duration_ms", time.Since(start).Milliseconds(),
+				"error", err,
+			)
 			continue
 		}
+		if len(translated) != len(texts) {
+			slog.WarnContext(ctx, "batch lazy translation count mismatch, falling back to source locale",
+				"from", fromLoc,
+				"to", b.targetLocale,
+				"expected", len(texts),
+				"got", len(translated),
+				"duration_ms", time.Since(start).Milliseconds(),
+			)
+			continue
+		}
+		slog.InfoContext(ctx, "batch lazy translation completed",
+			"from", fromLoc,
+			"to", b.targetLocale,
+			"items", len(texts),
+			"duration_ms", time.Since(start).Milliseconds(),
+		)
 		for i, tr := range translated {
 			tr = strings.TrimSpace(tr)
 			if tr != "" {

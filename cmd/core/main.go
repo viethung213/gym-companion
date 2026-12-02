@@ -232,9 +232,9 @@ func run() error {
 	connectServer := connect.NewServer(
 		middleware.NewConnectTracingInterceptor("core"),
 		middleware.NewConnectRecoveryInterceptor(),
+		middleware.NewConnectLocaleInterceptor(),
 		middleware.NewConnectLoggingInterceptor(),
 		middleware.NewConnectErrorMappingInterceptor(),
-		middleware.NewConnectLocaleInterceptor(),
 		middleware.NewConnectInternalAuthInterceptor(internalSecret),
 	)
 

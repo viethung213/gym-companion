@@ -429,6 +429,10 @@ func (h *ExternalEventHandler) handleProfileUpdated(
 		if err := h.settingRepo.Save(ctx, setting); err != nil {
 			return fmt.Errorf("save synced preferred_locale: %w", err)
 		}
+		slog.InfoContext(ctx, "Synced notification preferred_locale from ProfileUpdated",
+			slog.String("user_id", payload.UserID),
+			slog.String("locale", normalized),
+		)
 	}
 
 	_ = h.outboxLogRepo.SaveLog(ctx, &port.OutboxLogRecord{
