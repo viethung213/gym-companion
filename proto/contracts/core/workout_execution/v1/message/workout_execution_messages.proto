@@ -384,12 +384,11 @@ message StreamSoloMatchTrackingResponse {
   float opponent_form_score = 7;
   ParticipantStreamStatus opponent_status = 8;
   repeated string detected_errors = 9;
-  string audio_cue = 10;
-  int32 remaining_ceiling_seconds = 11;
-  bool match_ended = 12;
-  google.protobuf.Timestamp timestamp = 13;
+  int32 remaining_ceiling_seconds = 10;
+  bool match_ended = 11;
+  google.protobuf.Timestamp timestamp = 12;
   // Server-authoritative live telemetry so thin clients never recompute biomechanics.
-  float current_angle = 14;
-  string rep_phase = 15;
-  bool person_detected = 16;
+  float current_angle = 13;
+  string rep_phase = 14;
+  bool person_detected = 15;
 }
