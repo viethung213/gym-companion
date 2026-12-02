@@ -13,16 +13,12 @@ import (
 	"github.com/viethung213/gym-companion/internal/shared/i18n"
 )
 
-func (g *GormFoodItem) ToDomain(locales ...i18n.Locale) *aggregate.FoodItem {
+func (g *GormFoodItem) ToDomain(locale i18n.Locale) *aggregate.FoodItem {
 	var tags []string
 	if len(g.AllergenTagsJSON) > 0 {
 		_ = json.Unmarshal(g.AllergenTagsJSON, &tags)
 	}
 	nameLoc := i18n.ParseLocalizedText(g.Name)
-	locale := i18n.DefaultLocale
-	if len(locales) > 0 {
-		locale = locales[0]
-	}
 
 	item := aggregate.ReconstructFoodItem(
 		g.ID,
@@ -46,16 +42,12 @@ func (g *GormFoodItem) ToDomain(locales ...i18n.Locale) *aggregate.FoodItem {
 	return item
 }
 
-func (g *GormFoodItem) ToNutrientDomain(locales ...i18n.Locale) vo.FoodNutrient {
+func (g *GormFoodItem) ToNutrientDomain(locale i18n.Locale) vo.FoodNutrient {
 	var tags []string
 	if len(g.AllergenTagsJSON) > 0 {
 		_ = json.Unmarshal(g.AllergenTagsJSON, &tags)
 	}
 	nameLoc := i18n.ParseLocalizedText(g.Name)
-	locale := i18n.DefaultLocale
-	if len(locales) > 0 {
-		locale = locales[0]
-	}
 
 	return vo.NewFoodNutrient(
 		g.ID,
@@ -97,11 +89,7 @@ func FromDomainFoodItem(item *aggregate.FoodItem) *GormFoodItem {
 	}
 }
 
-func (g *GormRecipe) ToDomain(locales ...i18n.Locale) *repository.CachedRecipe {
-	locale := i18n.DefaultLocale
-	if len(locales) > 0 {
-		locale = locales[0]
-	}
+func (g *GormRecipe) ToDomain(locale i18n.Locale) *repository.CachedRecipe {
 	nameLoc := i18n.ParseLocalizedText(g.RecipeName)
 	stepsLoc := i18n.ParseLocalizedList(g.CookingStepsJSON)
 	ings, _ := UnmarshalIngredientsJSON(g.IngredientsJSON)
@@ -145,11 +133,7 @@ type jsonDailyMealDTO struct {
 	ScheduledTime string              `json:"scheduledTime"`
 }
 
-func MarshalDailyMealsJSON(meals []aggregate.DailyMeal, locales ...i18n.Locale) ([]byte, error) {
-	locale := i18n.DefaultLocale
-	if len(locales) > 0 {
-		locale = locales[0]
-	}
+func MarshalDailyMealsJSON(meals []aggregate.DailyMeal, locale i18n.Locale) ([]byte, error) {
 	dtos := make([]jsonDailyMealDTO, 0, len(meals))
 	for _, m := range meals {
 		optDTOs := make([]jsonMealOptionDTO, 0, len(m.Options()))
@@ -364,11 +348,7 @@ func (g *GormWeeklyInsight) ToDomain() (*entity.WeeklyInsight, error) {
 	)
 }
 
-func ToGormWeeklyInsight(domain *entity.WeeklyInsight, locales ...i18n.Locale) (*GormWeeklyInsight, error) {
-	locale := i18n.DefaultLocale
-	if len(locales) > 0 {
-		locale = locales[0]
-	}
+func ToGormWeeklyInsight(domain *entity.WeeklyInsight, locale i18n.Locale) (*GormWeeklyInsight, error) {
 	summaryJSON, err := i18n.SingleLocaleText(locale, domain.Summary()).MarshalJSONB()
 	if err != nil {
 		return nil, fmt.Errorf("marshal weekly insight summary: %w", err)

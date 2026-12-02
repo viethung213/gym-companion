@@ -401,9 +401,10 @@ func (r *RoadmapRepository) FindPendingSessionsStarting(ctx context.Context, fro
 		zoneOf[z.RoadmapID] = roadmap.LoadLocation(z.Timezone)
 	}
 
+	locale := i18n.FromContext(ctx)
 	out := make([]port.ScheduledSession, 0, len(sRecs))
 	for i := range sRecs {
-		sp, err := fromSessionPlanRecord(&sRecs[i])
+		sp, err := fromSessionPlanRecord(&sRecs[i], locale)
 		if err != nil {
 			slog.WarnContext(ctx, "Skipping unreadable session plan",
 				slog.String("session_plan_id", sRecs[i].SessionPlanID), slog.String("error", err.Error()))

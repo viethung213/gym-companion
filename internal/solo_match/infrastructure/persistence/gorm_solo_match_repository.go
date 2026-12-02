@@ -126,9 +126,10 @@ func (r *GORMSoloMatchRepository) FindUnreadyExpiredMatches(ctx context.Context,
 		return nil, fmt.Errorf("find unready expired matches: %w", err)
 	}
 
+	locale := i18n.FromContext(ctx)
 	result := make([]*aggregate.SoloMatch, 0, len(models))
 	for i := range models {
-		m, err := models[i].ToDomain()
+		m, err := models[i].ToDomain(locale)
 		if err != nil {
 			return nil, fmt.Errorf("convert match %s to domain: %w", models[i].ID, err)
 		}
@@ -151,9 +152,10 @@ func (r *GORMSoloMatchRepository) FindExpiredInProgressMatches(ctx context.Conte
 		return nil, fmt.Errorf("find expired in-progress matches: %w", err)
 	}
 
+	locale := i18n.FromContext(ctx)
 	result := make([]*aggregate.SoloMatch, 0, len(models))
 	for i := range models {
-		m, err := models[i].ToDomain()
+		m, err := models[i].ToDomain(locale)
 		if err != nil {
 			return nil, fmt.Errorf("convert match %s to domain: %w", models[i].ID, err)
 		}
@@ -178,9 +180,10 @@ func (r *GORMSoloMatchRepository) ListByUserID(ctx context.Context, userID strin
 		return nil, fmt.Errorf("list matches by user id %s: %w", userID, err)
 	}
 
+	locale := i18n.FromContext(ctx)
 	result := make([]*aggregate.SoloMatch, 0, len(models))
 	for i := range models {
-		m, err := models[i].ToDomain()
+		m, err := models[i].ToDomain(locale)
 		if err != nil {
 			return nil, fmt.Errorf("convert match %s to domain: %w", models[i].ID, err)
 		}

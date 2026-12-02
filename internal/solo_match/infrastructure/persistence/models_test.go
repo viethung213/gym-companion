@@ -4,6 +4,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/viethung213/gym-companion/internal/shared/i18n"
 	"github.com/viethung213/gym-companion/internal/solo_match/domain/aggregate"
 	"github.com/viethung213/gym-companion/internal/solo_match/domain/entity"
 	valueobject "github.com/viethung213/gym-companion/internal/solo_match/domain/value_object"
@@ -63,7 +64,7 @@ func TestModels_Mapping(t *testing.T) {
 	if modelMatch.ID != "m_1" || len(modelMatch.Participants) != 2 {
 		t.Errorf("FromDomainSoloMatch mismatch")
 	}
-	recoveredMatch, err := modelMatch.ToDomain()
+	recoveredMatch, err := modelMatch.ToDomain(i18n.LocaleEN)
 	if err != nil {
 		t.Fatalf("ToDomain match err: %v", err)
 	}

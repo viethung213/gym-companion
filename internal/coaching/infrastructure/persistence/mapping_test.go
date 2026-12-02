@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/viethung213/gym-companion/internal/coaching/domain/roadmap"
+	"github.com/viethung213/gym-companion/internal/shared/i18n"
 )
 
 func TestSessionPlanRecord_MappingRoundTrip(t *testing.T) {
@@ -30,7 +31,7 @@ func TestSessionPlanRecord_MappingRoundTrip(t *testing.T) {
 		t.Fatalf("unexpected rehydrate error: %v", err)
 	}
 
-	rec, err := toSessionPlanRecord(sp)
+	rec, err := toSessionPlanRecord(sp, i18n.LocaleEN)
 	if err != nil {
 		t.Fatalf("toSessionPlanRecord failed: %v", err)
 	}
@@ -39,7 +40,7 @@ func TestSessionPlanRecord_MappingRoundTrip(t *testing.T) {
 		t.Errorf("record Source = %q, want %q", got, want)
 	}
 
-	restored, err := fromSessionPlanRecord(&rec)
+	restored, err := fromSessionPlanRecord(&rec, i18n.LocaleEN)
 	if err != nil {
 		t.Fatalf("fromSessionPlanRecord failed: %v", err)
 	}
@@ -60,14 +61,14 @@ func TestSessionPlanMapping_EasedAtRoundTrip(t *testing.T) {
 		if err != nil {
 			t.Fatalf("%s: rehydrate: %v", name, err)
 		}
-		rec, err := toSessionPlanRecord(sp)
+		rec, err := toSessionPlanRecord(sp, i18n.LocaleEN)
 		if err != nil {
 			t.Fatalf("%s: to record: %v", name, err)
 		}
 		if rec.EasedAt.Valid != (at != nil) {
 			t.Errorf("%s: record EasedAt valid = %v", name, rec.EasedAt.Valid)
 		}
-		restored, err := fromSessionPlanRecord(&rec)
+		restored, err := fromSessionPlanRecord(&rec, i18n.LocaleEN)
 		if err != nil {
 			t.Fatalf("%s: from record: %v", name, err)
 		}

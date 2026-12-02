@@ -31,11 +31,7 @@ func (SoloMatchModel) TableName() string {
 	return "solo_match.solo_matches"
 }
 
-func (m *SoloMatchModel) ToDomain(locales ...i18n.Locale) (*aggregate.SoloMatch, error) {
-	locale := i18n.DefaultLocale
-	if len(locales) > 0 {
-		locale = locales[0]
-	}
+func (m *SoloMatchModel) ToDomain(locale i18n.Locale) (*aggregate.SoloMatch, error) {
 	cType, err := valueobject.NewChallengeType(m.ChallengeType)
 	if err != nil {
 		return nil, fmt.Errorf("invalid challenge type %q: %w", m.ChallengeType, err)

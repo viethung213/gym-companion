@@ -163,17 +163,12 @@ func fromDayPlanRecord(rec *dayPlanRecord, sessions []*roadmap.SessionPlan) (*ro
 }
 
 // ---------- SessionPlan ----------
-func toSessionPlanRecord(s *roadmap.SessionPlan, locales ...i18n.Locale) (sessionPlanRecord, error) {
+func toSessionPlanRecord(s *roadmap.SessionPlan, locale i18n.Locale) (sessionPlanRecord, error) {
 	if s == nil {
 		return sessionPlanRecord{}, errors.New("nil SessionPlan")
 	}
 
 	info := s.Info()
-
-	locale := i18n.DefaultLocale
-	if len(locales) > 0 {
-		locale = locales[0]
-	}
 
 	prescBytes, err := marshalLocalizedPrescription(info.Prescription, locale)
 
@@ -245,14 +240,9 @@ func toSessionPlanRecord(s *roadmap.SessionPlan, locales ...i18n.Locale) (sessio
 	return rec, nil
 }
 
-func fromSessionPlanRecord(rec *sessionPlanRecord, locales ...i18n.Locale) (*roadmap.SessionPlan, error) {
+func fromSessionPlanRecord(rec *sessionPlanRecord, locale i18n.Locale) (*roadmap.SessionPlan, error) {
 	if rec == nil {
 		return nil, errors.New("nil sessionPlanRecord")
-	}
-
-	locale := i18n.DefaultLocale
-	if len(locales) > 0 {
-		locale = locales[0]
 	}
 
 	presc, err := unmarshalLocalizedPrescription(rec.Prescription, locale)
