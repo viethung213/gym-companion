@@ -207,7 +207,7 @@ func TestExerciseSchema_ChecksRejectInvalidValues(t *testing.T) {
 			stmt := fmt.Sprintf(`INSERT INTO exercise.exercises
 				(id, slug, name, primary_muscle, secondary_muscles, equipment, category, level,
 				 force, mechanic, source, has_ai_supported)
-				VALUES ('%s', '%s', 'x', %s, %s, %s, %s, %s, %s, %s, %s, %s)`,
+				VALUES ('%s', '%s', '{"en":"x"}'::jsonb, %s, %s, %s, %s, %s, %s, %s, %s, %s)`,
 				uuid.NewString(), uuid.NewString(), values["primary_muscle"], values["secondary_muscles"],
 				values["equipment"], values["category"], values["level"], values["force"],
 				values["mechanic"], values["source"], values["has_ai_supported"])

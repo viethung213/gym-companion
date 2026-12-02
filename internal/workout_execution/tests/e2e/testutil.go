@@ -103,7 +103,7 @@ func ensureTablesExist(db *gorm.DB) {
 	db.Exec("CREATE EXTENSION IF NOT EXISTS pg_trgm;")
 	db.Exec(`CREATE TABLE IF NOT EXISTS workout_execution.motion_specifications (
 		exercise_id VARCHAR(255) PRIMARY KEY,
-		exercise_name VARCHAR(255) DEFAULT '',
+		exercise_name JSONB NOT NULL DEFAULT '{}'::jsonb,
 		onnx_pose_url VARCHAR(1024),
 		onnx_reid_url VARCHAR(1024),
 		local_rules_url VARCHAR(1024),
@@ -113,7 +113,8 @@ func ensureTablesExist(db *gorm.DB) {
 		created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
 		updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
 	);`)
-	db.Exec(`CREATE INDEX IF NOT EXISTS idx_motion_specifications_name_trgm ON workout_execution.motion_specifications USING gin (exercise_name gin_trgm_ops);`)
+	db.Exec(`CREATE INDEX IF NOT EXISTS idx_motion_specifications_name_en_trgm ON workout_execution.motion_specifications USING gin ((exercise_name->>'en') gin_trgm_ops);`)
+	db.Exec(`CREATE INDEX IF NOT EXISTS idx_motion_specifications_name_vi_trgm ON workout_execution.motion_specifications USING gin ((exercise_name->>'vi') gin_trgm_ops);`)
 
 	db.Exec(`CREATE TABLE IF NOT EXISTS workout_execution.outbox (
 		id VARCHAR(255) PRIMARY KEY,
@@ -164,6 +165,7 @@ func SeedMockData(t *testing.T, db *gorm.DB) string {
 	// 1. Seed Motion Specification
 	motionModel := infraPostgres.MotionSpecificationModel{
 		ExerciseID:             exerciseID,
+		ExerciseName:           []byte(`{"en":"Bench Press","vi":"Đẩy ngực với thanh tạ đòn"}`),
 		OnnxPoseURL:            "http://storage.fitai.com/models/detector.onnx",
 		OnnxReidURL:            "http://storage.fitai.com/models/skeleton.onnx",
 		LocalRulesURL:          "http://storage.fitai.com/rules/bench_press.json",
