@@ -24,12 +24,8 @@ type RoadmapRepository struct {
 var _ port.RoadmapRepository = (*RoadmapRepository)(nil)
 
 // NewRoadmapRepository constructs the repository.
-func NewRoadmapRepository(db *gorm.DB, translators ...i18n.TextTranslator) *RoadmapRepository {
-	var tr i18n.TextTranslator
-	if len(translators) > 0 {
-		tr = translators[0]
-	}
-	return &RoadmapRepository{db: db, translator: tr}
+func NewRoadmapRepository(db *gorm.DB, translator i18n.TextTranslator) *RoadmapRepository {
+	return &RoadmapRepository{db: db, translator: translator}
 }
 
 func (r *RoadmapRepository) getDB(ctx context.Context) *gorm.DB {

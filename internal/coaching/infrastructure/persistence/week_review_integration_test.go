@@ -15,7 +15,7 @@ import (
 // A week's review stamp survives a save and load; reviewed weeks leave the queue.
 func TestRoadmapRepository_WeekReview_Integration(t *testing.T) {
 	db := getCoachingTestDB(t)
-	repo := persistence.NewRoadmapRepository(db)
+	repo := persistence.NewRoadmapRepository(db, nil)
 	ctx := context.Background()
 	userID := uuid.NewString()
 	t.Cleanup(func() { db.Exec("DELETE FROM coaching.roadmaps WHERE user_id = ?", userID) })

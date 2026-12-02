@@ -30,7 +30,7 @@ func plannedBlock(t *testing.T, userID string, start time.Time) *roadmap.Roadmap
 // kept out of the history list, and found by the lifecycle queries.
 func TestRoadmapRepository_Rotation_Integration(t *testing.T) {
 	db := getCoachingTestDB(t)
-	repo := persistence.NewRoadmapRepository(db)
+	repo := persistence.NewRoadmapRepository(db, nil)
 	ctx := context.Background()
 	userID := uuid.NewString()
 	t.Cleanup(func() { db.Exec("DELETE FROM coaching.roadmaps WHERE user_id = ?", userID) })

@@ -105,12 +105,8 @@ type PostgresRecipeCacheRepository struct {
 
 var _ repository.RecipeCacheRepository = (*PostgresRecipeCacheRepository)(nil)
 
-func NewPostgresRecipeCacheRepository(db *gorm.DB, translators ...i18n.TextTranslator) *PostgresRecipeCacheRepository {
-	var tr i18n.TextTranslator
-	if len(translators) > 0 {
-		tr = translators[0]
-	}
-	return &PostgresRecipeCacheRepository{db: db, translator: tr}
+func NewPostgresRecipeCacheRepository(db *gorm.DB, translator i18n.TextTranslator) *PostgresRecipeCacheRepository {
+	return &PostgresRecipeCacheRepository{db: db, translator: translator}
 }
 
 func (r *PostgresRecipeCacheRepository) FindByHash(ctx context.Context, hash string) (*repository.CachedRecipe, error) {
@@ -189,12 +185,8 @@ type PostgresNutritionPlanRepository struct {
 
 var _ repository.NutritionPlanRepository = (*PostgresNutritionPlanRepository)(nil)
 
-func NewPostgresNutritionPlanRepository(db *gorm.DB, translators ...i18n.TextTranslator) *PostgresNutritionPlanRepository {
-	var tr i18n.TextTranslator
-	if len(translators) > 0 {
-		tr = translators[0]
-	}
-	return &PostgresNutritionPlanRepository{db: db, translator: tr}
+func NewPostgresNutritionPlanRepository(db *gorm.DB, translator i18n.TextTranslator) *PostgresNutritionPlanRepository {
+	return &PostgresNutritionPlanRepository{db: db, translator: translator}
 }
 
 func (r *PostgresNutritionPlanRepository) FindByUserIDAndDate(ctx context.Context, userID string, date time.Time) (*aggregate.NutritionPlan, error) {
@@ -421,12 +413,8 @@ type PostgresMealHistoryRepository struct {
 
 var _ repository.MealHistoryRepository = (*PostgresMealHistoryRepository)(nil)
 
-func NewPostgresMealHistoryRepository(db *gorm.DB, translators ...i18n.TextTranslator) *PostgresMealHistoryRepository {
-	var tr i18n.TextTranslator
-	if len(translators) > 0 {
-		tr = translators[0]
-	}
-	return &PostgresMealHistoryRepository{db: db, translator: tr}
+func NewPostgresMealHistoryRepository(db *gorm.DB, translator i18n.TextTranslator) *PostgresMealHistoryRepository {
+	return &PostgresMealHistoryRepository{db: db, translator: translator}
 }
 
 func (r *PostgresMealHistoryRepository) FindByUserID(ctx context.Context, userID string) (*aggregate.MealHistory, error) {
@@ -575,12 +563,8 @@ type PostgresWeeklyInsightRepository struct {
 
 var _ repository.WeeklyInsightRepository = (*PostgresWeeklyInsightRepository)(nil)
 
-func NewPostgresWeeklyInsightRepository(db *gorm.DB, translators ...i18n.TextTranslator) *PostgresWeeklyInsightRepository {
-	var tr i18n.TextTranslator
-	if len(translators) > 0 {
-		tr = translators[0]
-	}
-	return &PostgresWeeklyInsightRepository{db: db, translator: tr}
+func NewPostgresWeeklyInsightRepository(db *gorm.DB, translator i18n.TextTranslator) *PostgresWeeklyInsightRepository {
+	return &PostgresWeeklyInsightRepository{db: db, translator: translator}
 }
 
 func (r *PostgresWeeklyInsightRepository) Save(ctx context.Context, insight *entity.WeeklyInsight) error {

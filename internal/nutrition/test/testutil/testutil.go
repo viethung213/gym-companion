@@ -249,10 +249,10 @@ type Repos struct {
 func NewRepos(db *gorm.DB) *Repos {
 	return &Repos{
 		FoodItem:      persistence.NewPostgresFoodItemRepository(db),
-		NutritionPlan: persistence.NewPostgresNutritionPlanRepository(db),
-		MealHistory:   persistence.NewPostgresMealHistoryRepository(db),
-		RecipeCache:   persistence.NewPostgresRecipeCacheRepository(db),
-		WeeklyInsight: persistence.NewPostgresWeeklyInsightRepository(db),
+		NutritionPlan: persistence.NewPostgresNutritionPlanRepository(db, nil),
+		MealHistory:   persistence.NewPostgresMealHistoryRepository(db, nil),
+		RecipeCache:   persistence.NewPostgresRecipeCacheRepository(db, nil),
+		WeeklyInsight: persistence.NewPostgresWeeklyInsightRepository(db, nil),
 		Outbox:        persistence.NewPostgresOutboxRepository(db),
 		OutboxLog:     persistence.NewPostgresOutboxLogRepository(db),
 	}

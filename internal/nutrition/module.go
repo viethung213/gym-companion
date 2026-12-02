@@ -57,15 +57,15 @@ func NewModule(
 	kafkaRegistry *sharedKafka.Registry,
 	profileCli repository.ProfileClient,
 	cronCoordinator repository.CronTaskCoordinator,
-	translators ...i18n.TextTranslator,
+	translator i18n.TextTranslator,
 ) *Module {
 	txManager := persistence.NewSQLTransactionManager(db)
 
 	foodRepo := persistence.NewPostgresFoodItemRepository(db)
-	recipeCacheRepo := persistence.NewPostgresRecipeCacheRepository(db, translators...)
-	planRepo := persistence.NewPostgresNutritionPlanRepository(db, translators...)
-	historyRepo := persistence.NewPostgresMealHistoryRepository(db, translators...)
-	weeklyInsightRepo := persistence.NewPostgresWeeklyInsightRepository(db, translators...)
+	recipeCacheRepo := persistence.NewPostgresRecipeCacheRepository(db, translator)
+	planRepo := persistence.NewPostgresNutritionPlanRepository(db, translator)
+	historyRepo := persistence.NewPostgresMealHistoryRepository(db, translator)
+	weeklyInsightRepo := persistence.NewPostgresWeeklyInsightRepository(db, translator)
 	outboxRepo := persistence.NewPostgresOutboxRepository(db)
 	outboxLogRepo := persistence.NewPostgresOutboxLogRepository(db)
 
