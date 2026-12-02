@@ -2,10 +2,12 @@ package command
 
 import (
 	"context"
+	"errors"
 	"testing"
 	"time"
 
 	"github.com/viethung213/gym-companion/internal/workout_execution/domain/aggregate"
+	"github.com/viethung213/gym-companion/internal/workout_execution/domain/derror"
 	domainEvent "github.com/viethung213/gym-companion/internal/workout_execution/domain/event"
 	"github.com/viethung213/gym-companion/internal/workout_execution/domain/service"
 	"github.com/viethung213/gym-companion/internal/workout_execution/domain/vo"
@@ -175,7 +177,7 @@ func TestSoloTrackingPersistence_ReuseExistingActiveSessionSamePlan(t *testing.T
 	}
 }
 
-func TestSoloTrackingPersistence_AbortExistingActiveSessionDifferentPlan(t *testing.T) {
+func TestSoloTrackingPersistence_PreserveExistingActiveSessionDifferentPlan(t *testing.T) {
 	ctx := context.Background()
 	rule := sampleRepRule("squat_01")
 	ruleProv := &mockRuleProvider{rule: rule}
@@ -188,18 +190,21 @@ func TestSoloTrackingPersistence_AbortExistingActiveSessionDifferentPlan(t *test
 	}
 	_ = sessionRepo.Save(ctx, oldSess)
 
-	svc := NewSoloTrackingService(ruleProv, nil, nil, outbox, sessionRepo, nil)
+	liveSync := &mockLiveSyncPort{isReady: true}
+	svc := NewSoloTrackingService(ruleProv, nil, liveSync, outbox, sessionRepo, nil)
 
 	referee, _, err := svc.InitializeSession(ctx, "match-diff", "user-diff", "squat_01", vo.ChallengeTypeReps, 300, "plan-new")
-	if err != nil {
-		t.Fatalf("initialize session error: %v", err)
+	if !errors.Is(err, derror.ErrActiveSessionAlreadyExists) || referee != nil {
+		t.Fatalf("got referee=%v, error=%v; want active-session conflict", referee, err)
 	}
-
-	if referee.WorkoutSessionID() == "old-session-456" {
-		t.Errorf("expected new session ID, got old one")
+	if oldSess.Status() != aggregate.StatusInProgress || len(sessionRepo.sessions) != 1 {
+		t.Fatal("match initialization changed the existing workout")
 	}
-	if oldSess.Status() != aggregate.StatusAborted {
-		t.Errorf("expected old session to be ABORTED, got %s", oldSess.Status())
+	if len(outbox.events) != 0 {
+		t.Fatal("rejected match emitted workout events")
+	}
+	if len(liveSync.participants) != 0 {
+		t.Fatal("rejected match retained a live participant")
 	}
 }
 
