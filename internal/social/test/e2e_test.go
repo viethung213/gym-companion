@@ -45,7 +45,7 @@ func newE2EFixture(t *testing.T) *e2eFixture {
 	syncUserHandler := command.NewSyncUserSnapshotHandler(repos.UserSnapshotRepo, repos.TxManager)
 
 	getActivityFeedHandler := query.NewGetActivityFeedHandler(repos.FollowRepo, repos.FeedItemRepo, repos.InteractionRepo, repos.UserSnapshotRepo)
-	getUserProfileFeedHandler := query.NewGetUserProfileFeedHandler(repos.FeedItemRepo, repos.UserSnapshotRepo)
+	getUserProfileFeedHandler := query.NewGetUserProfileFeedHandler(repos.FeedItemRepo, repos.UserSnapshotRepo, repos.FollowRepo)
 	getSocialSummaryHandler := query.NewGetSocialSummaryHandler(repos.FollowRepo, repos.FeedItemRepo, repos.UserSnapshotRepo)
 	getFollowersHandler := query.NewGetFollowersHandler(repos.FollowRepo, repos.UserSnapshotRepo)
 	getFollowingHandler := query.NewGetFollowingHandler(repos.FollowRepo, repos.UserSnapshotRepo)
@@ -72,7 +72,7 @@ func newE2EFixture(t *testing.T) *e2eFixture {
 		listReactionsHandler,
 		searchUsersHandler,
 		searchPostsHandler,
-	)
+	).WithGetFeedItem(query.NewGetFeedItemHandler(repos.FeedItemRepo, repos.FollowRepo, repos.InteractionRepo, repos.UserSnapshotRepo))
 
 	return &e2eFixture{
 		handler:   h,
@@ -702,5 +702,51 @@ func TestE2E_SearchPosts(t *testing.T) {
 	})
 	if errInvalidUUID == nil || connect.CodeOf(errInvalidUUID) != connect.CodeInvalidArgument {
 		t.Fatalf("expected CodeInvalidArgument for invalid author_id UUID, got %v", errInvalidUUID)
+	}
+}
+
+func TestE2E_HiddenPostInteractionsAreDenied(t *testing.T) {
+	f := newE2EFixture(t)
+	author := authContext("private-author")
+	stranger := authContext("private-stranger")
+	post, err := f.handler.CreatePost(author, &socialv1message.CreatePostRequest{Caption: "Private", Visibility: "PRIVATE"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := post.GetItem().GetId()
+	checks := []struct {
+		name string
+		run  func() error
+	}{
+		{"comments", func() error {
+			_, err := f.handler.ListComments(stranger, &socialv1message.ListCommentsRequest{FeedItemId: id})
+			return err
+		}},
+		{"reactions", func() error {
+			_, err := f.handler.ListReactions(stranger, &socialv1message.ListReactionsRequest{FeedItemId: id})
+			return err
+		}},
+		{"comment write", func() error {
+			_, err := f.handler.AddComment(stranger, &socialv1message.AddCommentRequest{FeedItemId: id, Content: "Not allowed"})
+			return err
+		}},
+		{"reaction write", func() error {
+			_, err := f.handler.ReactTarget(stranger, &socialv1message.ReactTargetRequest{FeedItemId: id, ReactionType: socialv1message.ReactionType_REACTION_TYPE_LIKE})
+			return err
+		}},
+	}
+	for _, check := range checks {
+		t.Run(check.name, func(t *testing.T) {
+			if err := check.run(); connect.CodeOf(err) != connect.CodeNotFound {
+				t.Fatalf("got %v, want hidden post NotFound", err)
+			}
+		})
+	}
+	comments, err := f.handler.ListComments(author, &socialv1message.ListCommentsRequest{FeedItemId: id})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(comments.GetComments()) != 0 {
+		t.Fatal("unauthorized comment persisted")
 	}
 }

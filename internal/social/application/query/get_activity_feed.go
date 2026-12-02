@@ -275,6 +275,18 @@ func (h *GetActivityFeedHandler) Handle(ctx context.Context, q GetActivityFeedQu
 		}
 	}
 
+	followed := make(map[string]bool, len(followingIDs))
+	for _, authorID := range followingIDs {
+		followed[authorID] = true
+	}
+	visibleItems := make([]*aggregate.FeedItem, 0, len(feedItems))
+	for _, item := range feedItems {
+		if item.VisibleTo(q.CurrentUserID, followed[item.UserID()]) {
+			visibleItems = append(visibleItems, item)
+		}
+	}
+	feedItems = visibleItems
+
 	// Lấy thông tin user (Tên, Avatar) và tương tác của current user theo batch
 	var distinctUserIDs []string
 	seen := make(map[string]bool)

@@ -24,15 +24,18 @@ type GetUserProfileFeedResult struct {
 type GetUserProfileFeedHandler struct {
 	feedItemRepo     repository.FeedItemRepository
 	userSnapshotRepo repository.UserSnapshotRepository
+	followRepo       repository.FollowRepository
 }
 
 func NewGetUserProfileFeedHandler(
 	feedItemRepo repository.FeedItemRepository,
 	userSnapshotRepo repository.UserSnapshotRepository,
+	followRepo repository.FollowRepository,
 ) *GetUserProfileFeedHandler {
 	return &GetUserProfileFeedHandler{
 		feedItemRepo:     feedItemRepo,
 		userSnapshotRepo: userSnapshotRepo,
+		followRepo:       followRepo,
 	}
 }
 
@@ -44,6 +47,15 @@ func (h *GetUserProfileFeedHandler) Handle(ctx context.Context, q GetUserProfile
 	feedItems, nextCursor, err := h.feedItemRepo.GetByUserID(ctx, q.TargetUserID, q.PageSize, q.Cursor)
 	if err != nil {
 		return nil, fmt.Errorf("fetch user feed items: %w", err)
+	}
+
+	follows := false
+	if q.CurrentUserID != "" && q.CurrentUserID != q.TargetUserID {
+		var followErr error
+		follows, followErr = h.followRepo.IsFollowing(ctx, q.CurrentUserID, q.TargetUserID)
+		if followErr != nil {
+			return nil, fmt.Errorf("check profile visibility: %w", followErr)
+		}
 	}
 
 	userInfo, _ := h.userSnapshotRepo.GetByID(ctx, q.TargetUserID)
@@ -58,6 +70,9 @@ func (h *GetUserProfileFeedHandler) Handle(ctx context.Context, q GetUserProfile
 
 	result := make([]*FeedItemDTO, 0, len(feedItems))
 	for _, item := range feedItems {
+		if !item.VisibleTo(q.CurrentUserID, follows) {
+			continue
+		}
 		result = append(result, &FeedItemDTO{
 			ID:              item.ID(),
 			UserID:          item.UserID(),

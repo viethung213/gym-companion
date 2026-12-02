@@ -117,7 +117,7 @@ func (h *GRPCHandler) FollowUser(
 		FollowingID: req.GetFollowingId(),
 	})
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInvalidArgument, err.Error()).WithCause(err)
+		return nil, socialError(err)
 	}
 
 	return &socialv1message.FollowUserResponse{
@@ -140,7 +140,7 @@ func (h *GRPCHandler) UnfollowUser(
 		FollowingID: req.GetFollowingId(),
 	})
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInvalidArgument, err.Error()).WithCause(err)
+		return nil, socialError(err)
 	}
 
 	return &socialv1message.UnfollowUserResponse{
@@ -172,7 +172,7 @@ func (h *GRPCHandler) GetFollowers(
 		Cursor:        req.GetCursor(),
 	})
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, err.Error()).WithCause(err)
+		return nil, socialError(err)
 	}
 
 	pbFollowers := make([]*socialv1message.UserSocialSummary, len(res.Followers))
@@ -215,7 +215,7 @@ func (h *GRPCHandler) GetFollowing(
 		Cursor:        req.GetCursor(),
 	})
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, err.Error()).WithCause(err)
+		return nil, socialError(err)
 	}
 
 	pbFollowing := make([]*socialv1message.UserSocialSummary, len(res.Following))
@@ -256,7 +256,7 @@ func (h *GRPCHandler) GetSocialSummary(
 		CurrentUserID: currentUserID,
 	})
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, err.Error()).WithCause(err)
+		return nil, socialError(err)
 	}
 
 	return &socialv1message.GetSocialSummaryResponse{
@@ -288,7 +288,7 @@ func (h *GRPCHandler) SearchUsers(
 		Cursor:        req.GetCursor(),
 	})
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, err.Error()).WithCause(err)
+		return nil, socialError(err)
 	}
 
 	pbUsers := make([]*socialv1message.DiscoverUserItem, len(res.Users))
@@ -326,7 +326,7 @@ func (h *GRPCHandler) CreatePost(
 		Visibility: req.GetVisibility(),
 	})
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInvalidArgument, err.Error()).WithCause(err)
+		return nil, socialError(err)
 	}
 
 	item := res.Item
@@ -363,7 +363,7 @@ func (h *GRPCHandler) DeleteFeedItem(
 		UserID:     actor.UserID,
 	})
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, err.Error()).WithCause(err)
+		return nil, socialError(err)
 	}
 
 	return &socialv1message.DeleteFeedItemResponse{Success: true}, nil
@@ -428,7 +428,7 @@ func (h *GRPCHandler) GetActivityFeed(
 		FeedMode:      req.GetFeedMode(),
 	})
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, err.Error()).WithCause(err)
+		return nil, socialError(err)
 	}
 
 	pbItems := make([]*socialv1message.FeedItem, 0, len(res.Items))
@@ -466,7 +466,7 @@ func (h *GRPCHandler) GetUserProfileFeed(
 		Cursor:        req.GetCursor(),
 	})
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, err.Error()).WithCause(err)
+		return nil, socialError(err)
 	}
 
 	pbItems := make([]*socialv1message.FeedItem, 0, len(res.Items))
@@ -511,12 +511,7 @@ func (h *GRPCHandler) SearchPosts(
 		Cursor:   req.GetCursor(),
 	})
 	if err != nil {
-		if errors.Is(err, derror.ErrEmptySearchQuery) ||
-			errors.Is(err, derror.ErrSearchQueryTooShort) ||
-			errors.Is(err, derror.ErrInvalidUserID) {
-			return nil, connect.NewError(connect.CodeInvalidArgument, err.Error()).WithCause(err)
-		}
-		return nil, connect.NewError(connect.CodeInternal, err.Error()).WithCause(err)
+		return nil, socialError(err)
 	}
 
 	items := make([]*socialv1message.FeedItem, 0, len(res.Items))
@@ -540,6 +535,13 @@ func (h *GRPCHandler) ReactTarget(
 		return nil, connect.NewError(connect.CodeUnauthenticated, "authentication required")
 	}
 
+	if _, accessErr := h.GetFeedItem(ctx, &socialv1message.GetFeedItemRequest{FeedItemId: req.GetFeedItemId()}); accessErr != nil {
+		return nil, accessErr
+	}
+
+	if req.GetReactionType() < socialv1message.ReactionType_REACTION_TYPE_LIKE || req.GetReactionType() > socialv1message.ReactionType_REACTION_TYPE_CLAP {
+		return nil, connect.NewError(connect.CodeInvalidArgument, "invalid reaction type")
+	}
 	reactionTypeStr := req.GetReactionType().String()
 	// Strip "REACTION_TYPE_" prefix if present
 	if len(reactionTypeStr) > 14 && reactionTypeStr[:14] == "REACTION_TYPE_" {
@@ -552,7 +554,7 @@ func (h *GRPCHandler) ReactTarget(
 		ReactionType: reactionTypeStr,
 	})
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInvalidArgument, err.Error()).WithCause(err)
+		return nil, socialError(err)
 	}
 
 	return &socialv1message.ReactTargetResponse{
@@ -565,6 +567,10 @@ func (h *GRPCHandler) ListReactions(
 	ctx context.Context,
 	req *socialv1message.ListReactionsRequest,
 ) (*socialv1message.ListReactionsResponse, error) {
+	if _, accessErr := h.GetFeedItem(ctx, &socialv1message.GetFeedItemRequest{FeedItemId: req.GetFeedItemId()}); accessErr != nil {
+		return nil, accessErr
+	}
+
 	if req.GetFeedItemId() == "" {
 		return nil, connect.NewError(connect.CodeInvalidArgument, "feed_item_id required")
 	}
@@ -573,7 +579,7 @@ func (h *GRPCHandler) ListReactions(
 		FeedItemID: req.GetFeedItemId(),
 	})
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, err.Error()).WithCause(err)
+		return nil, socialError(err)
 	}
 
 	pbReactions := make([]*socialv1message.ReactionItem, 0, len(res.Reactions))
@@ -614,6 +620,10 @@ func (h *GRPCHandler) AddComment(
 		return nil, connect.NewError(connect.CodeUnauthenticated, "authentication required")
 	}
 
+	if _, accessErr := h.GetFeedItem(ctx, &socialv1message.GetFeedItemRequest{FeedItemId: req.GetFeedItemId()}); accessErr != nil {
+		return nil, accessErr
+	}
+
 	var parentID *string
 	if req.ParentId != nil && *req.ParentId != "" {
 		parentID = req.ParentId
@@ -626,7 +636,7 @@ func (h *GRPCHandler) AddComment(
 		ParentID:   parentID,
 	})
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInvalidArgument, err.Error()).WithCause(err)
+		return nil, socialError(err)
 	}
 
 	c := res.Comment
@@ -648,13 +658,17 @@ func (h *GRPCHandler) ListComments(
 	ctx context.Context,
 	req *socialv1message.ListCommentsRequest,
 ) (*socialv1message.ListCommentsResponse, error) {
+	if _, accessErr := h.GetFeedItem(ctx, &socialv1message.GetFeedItemRequest{FeedItemId: req.GetFeedItemId()}); accessErr != nil {
+		return nil, accessErr
+	}
+
 	res, err := h.listCommentsHandler.Handle(ctx, query.ListCommentsQuery{
 		FeedItemID: req.GetFeedItemId(),
 		PageSize:   int(req.GetPageSize()),
 		Cursor:     req.GetCursor(),
 	})
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, err.Error()).WithCause(err)
+		return nil, socialError(err)
 	}
 
 	pbComments := make([]*socialv1message.CommentItem, 0, len(res.Comments))
@@ -692,7 +706,7 @@ func (h *GRPCHandler) DeleteComment(
 		UserID:    actor.UserID,
 	})
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, err.Error()).WithCause(err)
+		return nil, socialError(err)
 	}
 
 	return &socialv1message.DeleteCommentResponse{Success: true}, nil
