@@ -54,27 +54,36 @@ func (m *mockSoloSessionRepo) FindSessionsWithCriticalInactivity(ctx context.Con
 	return nil, nil
 }
 
+func f64Ptr(v float64) *float64 { return &v }
+
 func sampleRepRule(exerciseID string) *vo.ExerciseMotionRule {
 	return &vo.ExerciseMotionRule{
+		SchemaVersion: "2.0",
 		ExerciseID:    exerciseID,
 		ChallengeType: vo.ChallengeTypeReps,
-		MinConfidence: 0.5,
+		RepType:       "counted",
+		MinConfidence: 0.25,
 		PhaseDetection: &vo.PhaseDetectionConfig{
 			Metric: "knee_angle",
+			Compute: vo.ComputeSpec{
+				Formula: "angle3p(P[11], P[13], P[15])",
+			},
 			Thresholds: vo.PhaseThresholds{
-				Rest:       vo.ThresholdCondition{GT: 165.0},
-				Transition: vo.ThresholdCondition{GT: 85.0, LTE: 165.0},
-				Active:     vo.ThresholdCondition{LTE: 85.0},
+				Rest:       vo.ThresholdCondition{GT: f64Ptr(165.0)},
+				Transition: vo.ThresholdCondition{GT: f64Ptr(85.0), LTE: f64Ptr(165.0)},
+				Active:     vo.ThresholdCondition{LTE: f64Ptr(85.0)},
 			},
 		},
 		Rules: []vo.RuleCriterion{
 			{
-				Name:    "knee",
-				Formula: vo.FormulaAngle3D,
-				Joints:  []int{23, 25, 27},
-				ValidRange: vo.ValidAngleRange{
-					Min: 70.0,
-					Max: 180.0,
+				Metric:        "knee_angle",
+				ErrorCode:     "ERR_KNEE_ANGLE",
+				ApplyInPhases: []string{"active"},
+				Compute: vo.ComputeSpec{
+					Formula: "angle3p(P[11], P[13], P[15])",
+				},
+				Ranges: []vo.RuleRange{
+					{Severity: 0, Min: f64Ptr(70.0), Max: f64Ptr(180.0)},
 				},
 			},
 		},
@@ -208,7 +217,7 @@ func TestSoloTrackingPersistence_NilRepo_WritesOutboxDirectly(t *testing.T) {
 	rule := &vo.ExerciseMotionRule{
 		ExerciseID:    "plank_01",
 		ChallengeType: vo.ChallengeTypeDuration,
-		Rules:         []vo.RuleCriterion{{Name: "body_incline"}},
+		Rules:         []vo.RuleCriterion{{Metric: "body_incline"}},
 	}
 	ruleProv := &mockRuleProvider{rule: rule}
 	outbox := &mockOutboxWriter{}

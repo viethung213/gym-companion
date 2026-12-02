@@ -2,109 +2,147 @@ package vo
 
 import "time"
 
-// FormulaType defines the type of calculation in a rule criterion.
-type FormulaType string
-
-const (
-	FormulaAngle3D               FormulaType = "ANGLE_3D"
-	FormulaDistance              FormulaType = "DISTANCE"
-	FormulaHorizontalOffsetRatio FormulaType = "HORIZONTAL_OFFSET_RATIO"
-	FormulaVerticalAngle         FormulaType = "VERTICAL_ANGLE"
-	FormulaHorizontalAngle       FormulaType = "HORIZONTAL_ANGLE"
-	FormulaBilateralWidthRatio   FormulaType = "BILATERAL_WIDTH_RATIO"
-	FormulaVerticalDiffRatio     FormulaType = "VERTICAL_DIFF_RATIO"
-)
-
-// ValidAngleRange specifies minimum and maximum valid angles in degrees.
-type ValidAngleRange struct {
-	Min float32
-	Max float32
-}
-
-// RuleCriterion defines a single calculation and its valid threshold criteria.
-type RuleCriterion struct {
-	Name            string
-	Formula         FormulaType
-	Joints          []int
-	ValidRange      ValidAngleRange
-	ErrorCodeBelow  string
-	ErrorCodeAbove  string
-	AudioCue        string
-	PenaltyPerError float32
-	ApplyForView    string
-	ApplyInPhases   []string
-}
-
-// ThresholdCondition defines comparison operators (gt, gte, lt, lte) for a phase boundary.
+// ThresholdCondition defines nullable comparison operators (gt, gte, lt, lte) for phase and rule checks.
 type ThresholdCondition struct {
-	GT      float32
-	GTE     float32
-	LT      float32
-	LTE     float32
-	Comment string
+	GT  *float64
+	GTE *float64
+	LT  *float64
+	LTE *float64
 }
 
-// Matches checks whether a given angle satisfies the threshold condition.
-func (c ThresholdCondition) Matches(val float32) bool {
-	if c.GT > 0 && val <= c.GT {
+// IsConfigured reports whether at least one bound is set.
+func (c ThresholdCondition) IsConfigured() bool {
+	return c.GT != nil || c.GTE != nil || c.LT != nil || c.LTE != nil
+}
+
+// Matches checks whether val satisfies all configured bounds.
+func (c ThresholdCondition) Matches(val float64) bool {
+	if !c.IsConfigured() {
 		return false
 	}
-	if c.GTE > 0 && val < c.GTE {
+	if c.GT != nil && val <= *c.GT {
 		return false
 	}
-	if c.LT > 0 && val >= c.LT {
+	if c.GTE != nil && val < *c.GTE {
 		return false
 	}
-	if c.LTE > 0 && val > c.LTE {
+	if c.LT != nil && val >= *c.LT {
+		return false
+	}
+	if c.LTE != nil && val > *c.LTE {
 		return false
 	}
 	return true
 }
 
-// PhaseThresholds defines the thresholds for rest, transition, and active phases (or idle/always for timed exercises).
+// ComputeSpec describes a v2.0 declarative formula computation and its COCO-17 joint mappings.
+type ComputeSpec struct {
+	Op                   string
+	Formula              string
+	SideMode             string
+	Unit                 string
+	Joint                *int
+	MirrorJoint          *int
+	Joints               []int
+	MirrorJoints         []int
+	JointsA              []int
+	MirrorJointsA        []int
+	JointsB              []int
+	MirrorJointsB        []int
+	RefJoints            []int
+	RefMirrorJoints      []int
+	FallbackJoints       []int
+	FallbackMirrorJoints []int
+}
+
+// PhaseThresholds defines the rest, transition, and active phase boundaries.
 type PhaseThresholds struct {
 	Rest       ThresholdCondition
 	Transition ThresholdCondition
 	Active     ThresholdCondition
-	Idle       ThresholdCondition
-	Always     ThresholdCondition
 }
 
-// PhaseCalculation specifies the landmarks and formula used to calculate the phase angle.
-type PhaseCalculation struct {
-	Landmarks   []string
-	Joints      []int
-	Formula     FormulaType
-	Description string
-}
-
-// PhaseDetectionConfig encapsulates the declarative configuration for rep lifecycle tracking.
+// PhaseDetectionConfig encapsulates the v2.0 declarative configuration for phase & rep tracking.
 type PhaseDetectionConfig struct {
-	Metric      string
-	Thresholds  PhaseThresholds
-	Calculation PhaseCalculation
+	Metric     string
+	Compute    ComputeSpec
+	Thresholds PhaseThresholds
 }
 
-// ExerciseMotionRule encapsulates the declarative specification for evaluating exercise form.
+// PrerequisiteRule defines a posture precondition that must hold before counting reps or holding time.
+type PrerequisiteRule struct {
+	ErrorCode     string
+	ApplyForView  string
+	ApplyInPhases []string
+	Compute       ComputeSpec
+	Compare       ThresholdCondition
+}
+
+// RepTravelRule defines the minimum joint displacement required for a valid counted rep.
+type RepTravelRule struct {
+	ErrorCode string
+	Compute   ComputeSpec
+	Compare   ThresholdCondition
+}
+
+// RuleRange defines a severity band (0=Correct, 1=Warning, 2=Danger) for a rule metric.
+type RuleRange struct {
+	Severity  int
+	Min       *float64
+	Max       *float64
+	ErrorCode string
+}
+
+// Matches reports whether val falls within the inclusive [Min, Max] range.
+func (r RuleRange) Matches(val float64) bool {
+	if r.Min != nil && val < *r.Min {
+		return false
+	}
+	if r.Max != nil && val > *r.Max {
+		return false
+	}
+	return true
+}
+
+// RuleCriterion defines a single v2.0 form rule criterion.
+type RuleCriterion struct {
+	Metric          string
+	ErrorCode       string
+	EvaluationType  string
+	ApplyInPhases   []string
+	ApplyForView    string
+	Compute         ComputeSpec
+	Ranges          []RuleRange
+	PenaltyPerError float32
+}
+
+// AudioCooldownConfig defines alert cooldown durations for warning and danger feedback.
+type AudioCooldownConfig struct {
+	Warning time.Duration
+	Danger  time.Duration
+}
+
+// ExerciseMotionRule encapsulates the v2.0 declarative specification for evaluating exercise form.
 type ExerciseMotionRule struct {
+	SchemaVersion          string
 	ExerciseID             string
+	Exercise               string
 	ExerciseName           string
 	DisplayName            string
 	ChallengeType          ChallengeType
 	RepType                string // "counted" or "timed"
-	Notes                  string
 	MinConfidence          float32
 	PhaseDetection         *PhaseDetectionConfig
+	Prerequisites          []PrerequisiteRule
+	RequiredRepTravel      *RepTravelRule
 	Rules                  []RuleCriterion
-	PassCondition          string // "ALL_MATCH"
-	InflectionThreshold    float32
-	ReturnThreshold        float32
+	AudioCooldown          AudioCooldownConfig
 	TimeCeiling            time.Duration
 	ViolationMaxDuration   time.Duration
 	RecommendedCameraAngle string
 }
 
-// SkeletonPoint represents a single 3D joint landmark normalized coordinate.
+// SkeletonPoint represents a single COCO-17 joint landmark coordinate.
 type SkeletonPoint struct {
 	Index      int
 	X          float32
@@ -114,11 +152,28 @@ type SkeletonPoint struct {
 	Presence   float32
 }
 
+// RuleEvalItem captures the evaluated metric and severity outcome for one criterion or prerequisite.
+type RuleEvalItem struct {
+	Metric      string
+	ErrorCode   string
+	Description string
+	Value       float64
+	Severity    int
+	Status      string
+	Comment     string
+}
+
 // EvaluationResult captures the outcome of evaluating a frame against an ExerciseMotionRule.
 type EvaluationResult struct {
-	Passed          bool
-	FormScore       float32
-	DetectedErrors  []string
-	AudioCue        string
-	CalculatedAngle float32
+	Passed             bool
+	FormScore          float32
+	DetectedErrors     []string
+	CalculatedAngle    float32
+	HasCalculatedAngle bool
+	OverallStatus      string // "Correct", "Warning", "Danger", "Unknown"
+	WorstSeverity      int    // 0, 1, 2
+	DetectedView       string // "front", "side", "unknown"
+	ActivePhase        string // "rest", "transition", "active"
+	PrereqsPassed      bool
+	ActiveRules        []RuleEvalItem
 }

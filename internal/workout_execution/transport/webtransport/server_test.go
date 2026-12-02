@@ -78,6 +78,42 @@ const goodToken = "good-token"
 func newTestServer(t *testing.T) *Server {
 	t.Helper()
 	ruleProv := rule.NewCachedRuleProvider(nil, nil)
+	squatRule, err := rule.ParseMotionRuleBytes("squat", "Squat", "SIDE", []byte(`{
+		"schema_version": "2.0",
+		"exercise": "squat",
+		"rep_type": "counted",
+		"phase_detection": {
+			"metric": "knee_angle",
+			"compute": {
+				"joints": [11, 13, 15],
+				"mirror_joints": [12, 14, 16],
+				"side_mode": "best_conf",
+				"formula": "rad2deg(acos(clamp(dot(P[11]-P[13], P[15]-P[13]) / (norm(P[11]-P[13]) * norm(P[15]-P[13]) + 1e-6), -1, 1)))"
+			},
+			"thresholds": {
+				"rest": { "gt": 160 },
+				"transition": { "gt": 100, "lte": 160 },
+				"active": { "lte": 100 }
+			}
+		},
+		"prerequisites": [
+			{
+				"error_code": "ERR_PREREQ_STANDING_UPRIGHT",
+				"compute": {
+					"joints": [15, 5],
+					"mirror_joints": [16, 6],
+					"side_mode": "midpoint",
+					"formula": "rad2deg(asin(clamp(abs(P[5].y - P[15].y) / (norm(P[5] - P[15]) + 1e-6), 0, 1)))"
+				},
+				"compare": { "gte": 45.0 }
+			}
+		],
+		"rules": []
+	}`))
+	if err != nil {
+		t.Fatalf("ParseMotionRuleBytes: %v", err)
+	}
+	ruleProv.SetRule("squat", squatRule)
 	evaluator := service.NewDefaultRuleEvaluator()
 	soloSvc := command.NewSoloTrackingService(ruleProv, evaluator, &mockLiveSync{}, nil, nil, nil)
 	s, err := New(Config{
@@ -101,12 +137,17 @@ func newTestServer(t *testing.T) *Server {
 	return s
 }
 
-// bicepFrame builds a COCO-17 side-view skeleton whose elbow angle (P5-P7-P9) equals elbowDeg.
-// Shoulder/hip are fixed, so torso length = 0.30 and spine sway = 0 (a clean rep with no form errors).
-func bicepFrame(elbowDeg float64, at time.Time) *msg.StreamSoloMatchTrackingRequest {
-	const sx, sy, hx, hy, ex, ey, forearm = 0.50, 0.30, 0.50, 0.60, 0.50, 0.45, 0.14
-	rad := elbowDeg * math.Pi / 180
-	wx, wy := ex+forearm*math.Sin(rad), ey-forearm*math.Cos(rad)
+// squatFrame builds a COCO-17 side-view skeleton whose knee angle (P11-P13-P15) equals kneeDeg,
+// with upright standing posture and torso aligned with the shin (clean squat with no form errors).
+func squatFrame(kneeDeg float64, at time.Time) *msg.StreamSoloMatchTrackingRequest {
+	const ax, ay, kx, ky = 0.50, 0.90, 0.54, 0.70
+	vx, vy := ax-kx, ay-ky
+	baseAng := math.Atan2(vy, vx)
+	hipAng := baseAng - kneeDeg*(math.Pi/180.0)
+	hx, hy := kx+0.22*math.Cos(hipAng), ky+0.22*math.Sin(hipAng)
+	shinAng := math.Atan2(ky-ay, kx-ax)
+	sx, sy := hx+0.28*math.Cos(shinAng), hy+0.28*math.Sin(shinAng)
+
 	pt := func(i int, x, y float64) *msg.SkeletonLandmark {
 		return &msg.SkeletonLandmark{LandmarkIndex: int32(i), X: float32(x), Y: float32(y), Visibility: 0.95, Presence: 0.95}
 	}
@@ -114,17 +155,18 @@ func bicepFrame(elbowDeg float64, at time.Time) *msg.StreamSoloMatchTrackingRequ
 	for i := 0; i < 17; i++ {
 		lms = append(lms, pt(i, 0.5, 0.5))
 	}
+	lms[0] = pt(0, sx+0.02, sy-0.08)
 	for _, i := range []int{5, 6} {
 		lms[i] = pt(i, sx, sy)
 	}
-	for _, i := range []int{7, 8} {
-		lms[i] = pt(i, ex, ey)
-	}
-	for _, i := range []int{9, 10} {
-		lms[i] = pt(i, wx, wy)
-	}
 	for _, i := range []int{11, 12} {
 		lms[i] = pt(i, hx, hy)
+	}
+	for _, i := range []int{13, 14} {
+		lms[i] = pt(i, kx, ky)
+	}
+	for _, i := range []int{15, 16} {
+		lms[i] = pt(i, ax, ay)
 	}
 	return &msg.StreamSoloMatchTrackingRequest{Payload: &msg.StreamSoloMatchTrackingRequest_Frame{
 		Frame: &msg.SoloTrackingFrame{Timestamp: timestamppb.New(at), Landmarks: lms, CameraAngle: "side"},
@@ -134,23 +176,23 @@ func bicepFrame(elbowDeg float64, at time.Time) *msg.StreamSoloMatchTrackingRequ
 func configReq(matchID string) *msg.StreamSoloMatchTrackingRequest {
 	return &msg.StreamSoloMatchTrackingRequest{Payload: &msg.StreamSoloMatchTrackingRequest_Config{
 		Config: &msg.SoloTrackingConfig{
-			MatchId: matchID, PlanId: "plan-1", ExerciseId: "bicep_curl",
+			MatchId: matchID, PlanId: "plan-1", ExerciseId: "squat",
 			ChallengeType: msg.SoloChallengeType_SOLO_CHALLENGE_TYPE_REPS, CameraAngle: "side",
 		},
 	}}
 }
 
-// repAngles is one full bicep-curl rep sampled at 20 Hz: 170° -> 60° -> 170°.
+// repAngles is one full squat rep sampled at 20 Hz: 170° -> 85° -> 170°.
 func repAngles() []float64 {
 	var a []float64
 	for i := 0; i <= 12; i++ {
-		a = append(a, 170-float64(i)/12*110)
+		a = append(a, 170-float64(i)/12*85)
 	}
 	for i := 0; i < 5; i++ {
-		a = append(a, 60)
+		a = append(a, 85)
 	}
 	for i := 11; i >= 0; i-- {
-		a = append(a, 170-float64(i)/12*110)
+		a = append(a, 170-float64(i)/12*85)
 	}
 	return a
 }
@@ -175,7 +217,7 @@ func runBicepScenario(t *testing.T, ex exchange, matchID string) (frames []*msg.
 	for rep := 0; rep < 3; rep++ {
 		for _, ang := range repAngles() {
 			ts = ts.Add(50 * time.Millisecond)
-			if err := ex.send(bicepFrame(ang, ts)); err != nil {
+			if err := ex.send(squatFrame(ang, ts)); err != nil {
 				t.Fatalf("send frame: %v", err)
 			}
 			resp, err := ex.recv()
@@ -226,8 +268,8 @@ func assertBicepOutcome(t *testing.T, frames []*msg.StreamSoloMatchTrackingRespo
 		t.Errorf("server must report rep_phase transitions: sawActive=%v sawRest=%v", sawActive, sawRest)
 	}
 	// The server computes the angle, not the client: it must track the 60°..170° sweep we streamed.
-	if minAngle > 65 || maxAngle < 165 {
-		t.Errorf("server-measured angle range [%.1f, %.1f], want ≈[60, 170]", minAngle, maxAngle)
+	if minAngle > 90 || maxAngle < 165 {
+		t.Errorf("server-measured angle range [%.1f, %.1f], want ≈[85, 170]", minAngle, maxAngle)
 	}
 	if !final.MatchEnded || !final.IsCompleted || final.MyConfirmedValue != 3 {
 		t.Errorf("submit on single-player set must end the stream with 3 reps, got ended=%v completed=%v reps=%d",

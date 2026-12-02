@@ -73,25 +73,28 @@ func (t *testOutboxWriter) WriteEvents(ctx context.Context, aggType, aggID strin
 
 func TestStreamSoloMatchTracking(t *testing.T) {
 	ruleProvider := infraRule.NewCachedRuleProvider(nil, nil)
+	f64 := func(v float64) *float64 { return &v }
 	plankRule := &vo.ExerciseMotionRule{
+		SchemaVersion: "2.0",
 		ExerciseID:    "exercise_plank_01",
 		ExerciseName:  "Standard Plank",
 		ChallengeType: vo.ChallengeTypeDuration,
-		MinConfidence: 0.5,
+		RepType:       "timed",
+		MinConfidence: 0.25,
 		Rules: []vo.RuleCriterion{
 			{
-				Name:    "spine_alignment",
-				Formula: vo.FormulaAngle3D,
-				Joints:  []int{11, 23, 27},
-				ValidRange: vo.ValidAngleRange{
-					Min: 165.0,
-					Max: 195.0,
+				Metric:        "spine_alignment",
+				ErrorCode:     "ERR_HIPS_TOO_HIGH",
+				ApplyInPhases: []string{"all"},
+				Compute: vo.ComputeSpec{
+					Formula: "angle3p(P[5], P[11], P[15])",
 				},
-				ErrorCodeBelow: "ERR_HIPS_TOO_HIGH",
-				ErrorCodeAbove: "ERR_BACK_ARCH",
+				Ranges: []vo.RuleRange{
+					{Severity: 0, Min: f64(165.0), Max: f64(195.0)},
+					{Severity: 2, Min: f64(0.0), Max: f64(165.0), ErrorCode: "ERR_HIPS_TOO_HIGH"},
+				},
 			},
 		},
-		PassCondition:        "ALL_MATCH",
 		TimeCeiling:          30 * time.Minute,
 		ViolationMaxDuration: 5 * time.Second,
 	}
@@ -132,11 +135,11 @@ func TestStreamSoloMatchTracking(t *testing.T) {
 			Status:    "ACTIVE",
 		})
 
-		// P1 sends 2 valid plank frames
+		// P1 sends 2 valid plank frames (COCO-17: 5 -> 11 -> 15 straight line = 180 deg)
 		validLandmarks := []*workoutexecutionv1message.SkeletonLandmark{
-			{LandmarkIndex: 11, X: -1, Y: 0, Z: 0, Visibility: 0.9},
-			{LandmarkIndex: 23, X: 0, Y: 0, Z: 0, Visibility: 0.9},
-			{LandmarkIndex: 27, X: 1, Y: 0, Z: 0, Visibility: 0.9},
+			{LandmarkIndex: 5, X: 0.2, Y: 0.5, Z: 0, Visibility: 0.9},
+			{LandmarkIndex: 11, X: 0.5, Y: 0.5, Z: 0, Visibility: 0.9},
+			{LandmarkIndex: 15, X: 0.8, Y: 0.5, Z: 0, Visibility: 0.9},
 		}
 
 		stream := &mockStreamServer{
@@ -224,9 +227,9 @@ func TestStreamSoloMatchTracking(t *testing.T) {
 		var finalRes command.StreamFrameResult
 		for i := 0; i < 5; i++ {
 			points := []vo.SkeletonPoint{
-				{Index: 11, X: 1, Y: 0, Z: 0, Visibility: 0.9},
-				{Index: 23, X: 0, Y: 0, Z: 0, Visibility: 0.9},
-				{Index: 27, X: 0, Y: 1, Z: 0, Visibility: 0.9},
+				{Index: 5, X: 0.5, Y: 0.2, Z: 0, Visibility: 0.9},
+				{Index: 11, X: 0.5, Y: 0.5, Z: 0, Visibility: 0.9},
+				{Index: 15, X: 0.8, Y: 0.5, Z: 0, Visibility: 0.9},
 			}
 			res, err := soloService.ProcessFrame(
 				ctx, referee, rule, points, 1*time.Second, "match-violation", "user-violator", "exercise_plank_01", "plan-violator-202", "side",

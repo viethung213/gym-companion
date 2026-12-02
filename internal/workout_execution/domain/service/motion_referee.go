@@ -2,6 +2,7 @@ package service
 
 import (
 	"fmt"
+	"strings"
 	"sync"
 	"time"
 
@@ -27,7 +28,8 @@ const (
 	RepPhaseActive     RepPhase = "ACTIVE"
 )
 
-// MotionRefereeSession coordinates state, time ceilings, scores, biomechanics evaluation, and form violation tracking for an exercise set or match participant.
+// MotionRefereeSession coordinates state, time ceilings, scores, biomechanics evaluation,
+// rest baselines, rep travel checks, and form violation tracking for an exercise set or match participant.
 type MotionRefereeSession struct {
 	mu sync.RWMutex
 
@@ -38,6 +40,7 @@ type MotionRefereeSession struct {
 	matchID          string
 	planID           string
 	cameraAngle      string
+	minConfidence    float32
 
 	status           ParticipantStatus
 	isCompleted      bool
@@ -57,7 +60,6 @@ type MotionRefereeSession struct {
 	errorStreakFrames   map[string]int
 	errorStreakDuration map[string]time.Duration
 	confirmedErrors     []string
-	confirmedAudioCue   string
 
 	// Duration challenge specific
 	accumulatedDuration          time.Duration
@@ -66,20 +68,23 @@ type MotionRefereeSession struct {
 
 	// Rep challenge specific - Strict 3-Phase Sequential Progression
 	repPhase           RepPhase
-	hasTransitionedIn  bool // Checkpoint 1: REST -> TRANSITION (Bắt đầu chuyển động)
-	hasReachedActive   bool // Checkpoint 2: TRANSITION -> ACTIVE (Đạt đỉnh co cơ)
-	hasTransitionedOut bool // Checkpoint 3: ACTIVE -> TRANSITION (Đang trở về)
-	phaseFrames        int  // Số frame đã đi qua kể từ khi rời REST
+	hasTransitionedIn  bool
+	hasReachedActive   bool
+	hasTransitionedOut bool
+	phaseFrames        int
 	phaseDuration      time.Duration
 	phaseDetection     *vo.PhaseDetectionConfig
+	requiredRepTravel  *vo.RepTravelRule
+
+	// v2.0 stateful baselines & rep travel tracking
+	baselinesRest  map[int]float64
+	maxTravelInRep map[int]float64
 }
 
-// NewMotionRefereeSession creates a new referee session for an exercise and challenge type.
-// It strictly requires a valid, non-nil ExerciseMotionRule (and non-nil PhaseDetection for REPS challenges).
 // SoloRefereeSession is a type alias for MotionRefereeSession for backward compatibility.
 type SoloRefereeSession = MotionRefereeSession
 
-// NewSoloRefereeSession is an alias for NewMotionRefereeSession for backward compatibility.
+// NewSoloRefereeSession is an alias for NewMotionRefereeSession.
 func NewSoloRefereeSession(
 	exerciseID string,
 	challengeType vo.ChallengeType,
@@ -89,6 +94,7 @@ func NewSoloRefereeSession(
 	return NewMotionRefereeSession(exerciseID, challengeType, timeCeiling, rule)
 }
 
+// NewMotionRefereeSession creates a new referee session for a v2.0 ExerciseMotionRule.
 func NewMotionRefereeSession(
 	exerciseID string,
 	challengeType vo.ChallengeType,
@@ -96,7 +102,7 @@ func NewMotionRefereeSession(
 	rule *vo.ExerciseMotionRule,
 ) (*MotionRefereeSession, error) {
 	if rule == nil {
-		return nil, fmt.Errorf("exercise motion rule is required to initialize solo referee session: %s", exerciseID)
+		return nil, fmt.Errorf("exercise motion rule is required to initialize referee session: %s", exerciseID)
 	}
 
 	const (
@@ -115,15 +121,13 @@ func NewMotionRefereeSession(
 		normChallengeType = vo.ChallengeTypeDuration
 	}
 
-	// 1. Validate exercise motion rule preconditions
 	if normChallengeType == vo.ChallengeTypeReps && rule.PhaseDetection == nil {
 		return nil, fmt.Errorf("exercise motion rule must configure phase_detection for rep challenge: %s", exerciseID)
 	}
-	if normChallengeType == vo.ChallengeTypeDuration && len(rule.Rules) == 0 {
-		return nil, fmt.Errorf("exercise motion rule must configure validation criteria for duration challenge: %s", exerciseID)
+	if normChallengeType == vo.ChallengeTypeDuration && len(rule.Rules) == 0 && rule.PhaseDetection == nil {
+		return nil, fmt.Errorf("exercise motion rule must configure rules or phase_detection for duration challenge: %s", exerciseID)
 	}
 
-	// 2. Resolve time ceiling
 	ceiling := defaultRepCeiling
 	if normChallengeType == vo.ChallengeTypeDuration {
 		ceiling = fixedDurationCeiling
@@ -131,24 +135,92 @@ func NewMotionRefereeSession(
 		ceiling = timeCeiling
 	}
 
+	minConf := rule.MinConfidence
+	if minConf <= 0 {
+		minConf = 0.25
+	}
+
+	maxViolation := rule.ViolationMaxDuration
+	if maxViolation <= 0 {
+		maxViolation = 5 * time.Second
+	}
+
 	return &MotionRefereeSession{
 		exerciseID:            exerciseID,
 		challengeType:         normChallengeType,
 		timeCeiling:           ceiling,
+		minConfidence:         minConf,
 		status:                ParticipantStatusActive,
 		startedAt:             time.Now(),
-		maxViolationThreshold: 5 * time.Second,
+		maxViolationThreshold: maxViolation,
 		repPhase:              RepPhaseRest,
-		hasTransitionedIn:     false,
-		hasReachedActive:      false,
-		hasTransitionedOut:    false,
 		phaseDetection:        rule.PhaseDetection,
+		requiredRepTravel:     rule.RequiredRepTravel,
 		errorStreakFrames:     make(map[string]int),
 		errorStreakDuration:   make(map[string]time.Duration),
+		baselinesRest:         make(map[int]float64),
+		maxTravelInRep:        make(map[int]float64),
 	}, nil
 }
 
-// ProcessFrame updates the session state given the evaluation result and the elapsed time since last frame.
+// UpdateLandmarksState updates rest Y baselines (when in REST) or rep travel displacement (when active/transitioning).
+func (s *MotionRefereeSession) UpdateLandmarksState(landmarks []vo.SkeletonPoint, engine *FormulaEngine) {
+	if len(landmarks) == 0 {
+		return
+	}
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	if s.isCompleted || s.status == ParticipantStatusWaiting {
+		return
+	}
+
+	landmarkMap := make(map[int]vo.SkeletonPoint, len(landmarks))
+	for _, lm := range landmarks {
+		landmarkMap[lm.Index] = lm
+	}
+
+	if s.repPhase == RepPhaseRest {
+		s.updateRestBaselinesLocked(landmarkMap)
+		return
+	}
+
+	if s.requiredRepTravel != nil && engine != nil {
+		fCtx := &FormulaContext{
+			ConfThreshold: s.minConfidence,
+			BaselinesY:    s.baselinesRest,
+			FacingDir:     ComputeFacingDir(landmarkMap, s.minConfidence),
+			HasFacingDir:  true,
+		}
+		if val, ok := engine.Evaluate(landmarkMap, s.requiredRepTravel.Compute, fCtx); ok {
+			jIdx := 11
+			if s.requiredRepTravel.Compute.Joint != nil {
+				jIdx = *s.requiredRepTravel.Compute.Joint
+			}
+			if cur, exists := s.maxTravelInRep[jIdx]; !exists || val > cur {
+				s.maxTravelInRep[jIdx] = val
+			}
+		}
+	}
+}
+
+// BaselinesY returns a defensive copy of the current rest Y baselines.
+func (s *MotionRefereeSession) BaselinesY() map[int]float64 {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+
+	if len(s.baselinesRest) == 0 {
+		return nil
+	}
+	cp := make(map[int]float64, len(s.baselinesRest))
+	for k, v := range s.baselinesRest {
+		cp[k] = v
+	}
+	return cp
+}
+
+// ProcessFrame updates the session state given the evaluation result and elapsed time since last frame.
 func (s *MotionRefereeSession) ProcessFrame(result vo.EvaluationResult, delta time.Duration) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -166,11 +238,9 @@ func (s *MotionRefereeSession) ProcessFrame(result vo.EvaluationResult, delta ti
 		s.elapsedDuration = curElapsed
 	}
 
-	// Calculate allowed delta up to time ceiling
 	remaining := s.timeCeiling - s.elapsedDuration
 	isLastFrame := false
 	effectiveDelta := delta
-
 	if effectiveDelta >= remaining {
 		effectiveDelta = remaining
 		isLastFrame = true
@@ -180,14 +250,12 @@ func (s *MotionRefereeSession) ProcessFrame(result vo.EvaluationResult, delta ti
 
 	isNoPerson := len(result.DetectedErrors) == 1 && result.DetectedErrors[0] == "ERR_NO_PERSON_DETECTED"
 	s.personDetected = !isNoPerson
-	if result.CalculatedAngle > 0 {
+	if result.HasCalculatedAngle {
 		s.currentAngle = result.CalculatedAngle
 	}
 
-	// Apply Persistence Filter (K >= 3 frames or >= 150ms) to suppress 1-2 frame camera glitches
 	filteredResult := s.applyPersistenceFilterLocked(result, effectiveDelta, isNoPerson)
 
-	// Update average form score for all evaluated frames with a person present
 	if filteredResult.FormScore >= 0 && !isNoPerson {
 		s.scoreSum += filteredResult.FormScore
 		s.scoreCount++
@@ -199,7 +267,6 @@ func (s *MotionRefereeSession) ProcessFrame(result vo.EvaluationResult, delta ti
 		s.processRepFrame(filteredResult, effectiveDelta)
 	}
 
-	// Check time ceiling limit
 	if isLastFrame || s.elapsedDuration >= s.timeCeiling {
 		s.elapsedDuration = s.timeCeiling
 		s.isCompleted = true
@@ -207,10 +274,40 @@ func (s *MotionRefereeSession) ProcessFrame(result vo.EvaluationResult, delta ti
 		if s.completionReason == "" {
 			s.completionReason = "TIMEOUT"
 		}
-		if s.challengeType == vo.ChallengeTypeDuration && filteredResult.Passed {
+		if s.challengeType == vo.ChallengeTypeDuration && isHoldFormAcceptable(filteredResult) {
 			if s.accumulatedDuration+delta >= s.timeCeiling {
 				s.accumulatedDuration = s.timeCeiling
 				s.confirmedValue = int32(s.timeCeiling.Seconds())
+			}
+		}
+	}
+}
+
+func (s *MotionRefereeSession) updateRestBaselinesLocked(landmarkMap map[int]vo.SkeletonPoint) {
+	pairs := [][2]int{{5, 6}, {9, 10}, {11, 12}, {13, 14}, {15, 16}}
+	for _, pair := range pairs {
+		pL, okL := landmarkMap[pair[0]]
+		pR, okR := landmarkMap[pair[1]]
+		vL := okL && pL.Visibility >= s.minConfidence
+		vR := okR && pR.Visibility >= s.minConfidence
+
+		var yVal float64
+		switch {
+		case vL && vR:
+			yVal = 0.5 * (float64(pL.Y) + float64(pR.Y))
+		case vL:
+			yVal = float64(pL.Y)
+		case vR:
+			yVal = float64(pR.Y)
+		default:
+			continue
+		}
+
+		for _, j := range pair {
+			if prev, exists := s.baselinesRest[j]; !exists {
+				s.baselinesRest[j] = yVal
+			} else {
+				s.baselinesRest[j] = 0.9*prev + 0.1*yVal
 			}
 		}
 	}
@@ -222,8 +319,7 @@ func (s *MotionRefereeSession) applyPersistenceFilterLocked(
 	isNoPerson bool,
 ) vo.EvaluationResult {
 	if isNoPerson {
-		s.confirmedErrors = result.DetectedErrors
-		s.confirmedAudioCue = result.AudioCue
+		s.confirmedErrors = copyStringSlice(result.DetectedErrors)
 		return result
 	}
 
@@ -233,7 +329,6 @@ func (s *MotionRefereeSession) applyPersistenceFilterLocked(
 			delete(s.errorStreakDuration, k)
 		}
 		s.confirmedErrors = nil
-		s.confirmedAudioCue = ""
 		return result
 	}
 
@@ -257,40 +352,58 @@ func (s *MotionRefereeSession) applyPersistenceFilterLocked(
 
 	s.confirmedErrors = persisted
 	if len(persisted) == 0 {
-		s.confirmedAudioCue = ""
-		return vo.EvaluationResult{
-			Passed:          true,
-			FormScore:       100.0,
-			DetectedErrors:  nil,
-			AudioCue:        "",
-			CalculatedAngle: result.CalculatedAngle,
-		}
+		filtered := result
+		filtered.Passed = true
+		filtered.FormScore = 100.0
+		filtered.DetectedErrors = nil
+		filtered.WorstSeverity = 0
+		filtered.OverallStatus = "Correct"
+		return filtered
 	}
 
-	s.confirmedAudioCue = result.AudioCue
-	return vo.EvaluationResult{
-		Passed:          false,
-		FormScore:       result.FormScore,
-		DetectedErrors:  persisted,
-		AudioCue:        result.AudioCue,
-		CalculatedAngle: result.CalculatedAngle,
+	filtered := result
+	filtered.Passed = false
+	filtered.DetectedErrors = persisted
+	return filtered
+}
+
+func isHoldFormAcceptable(result vo.EvaluationResult) bool {
+	if result.OverallStatus != "" {
+		return !strings.EqualFold(result.OverallStatus, "Danger") && result.WorstSeverity < 2
 	}
+	return result.Passed
 }
 
 func (s *MotionRefereeSession) processDurationFrame(result vo.EvaluationResult, delta time.Duration) {
-	// If PhaseDetection is configured for a duration exercise (e.g. Plank idle > 35 deg vs always <= 35 deg),
-	// pause accumulation while the user is still standing/getting into position (Idle).
-	if s.phaseDetection != nil && result.CalculatedAngle > 0 {
-		idleTh := s.phaseDetection.Thresholds.Idle
-		if (idleTh.GT > 0 || idleTh.GTE > 0 || idleTh.LT > 0 || idleTh.LTE > 0) && idleTh.Matches(result.CalculatedAngle) {
+	if s.phaseDetection != nil {
+		if !result.HasCalculatedAngle {
 			s.repPhase = RepPhaseRest
+			return
+		}
+		val := float64(result.CalculatedAngle)
+		th := s.phaseDetection.Thresholds
+		isActive := th.Active.Matches(val) && result.PrereqsPassed
+		if !isActive {
+			if th.Rest.Matches(val) {
+				s.repPhase = RepPhaseRest
+			} else {
+				s.repPhase = RepPhaseTransition
+			}
+			// If prerequisites fail continuously while trying to hold, track violation if Danger.
+			if !result.PrereqsPassed && !isHoldFormAcceptable(result) {
+				s.consecutiveViolationDuration += delta
+				if s.consecutiveViolationDuration >= s.maxViolationThreshold {
+					s.isCompleted = true
+					s.status = ParticipantStatusSpectating
+					s.completionReason = "FORM_VIOLATION_5S"
+				}
+			}
 			return
 		}
 		s.repPhase = RepPhaseActive
 	}
 
-	if result.Passed {
-		// Valid form: continue accumulating time and reset consecutive violation timer
+	if isHoldFormAcceptable(result) {
 		s.accumulatedDuration += delta
 		if s.accumulatedDuration >= s.timeCeiling {
 			s.accumulatedDuration = s.timeCeiling
@@ -301,7 +414,6 @@ func (s *MotionRefereeSession) processDurationFrame(result vo.EvaluationResult, 
 		s.consecutiveViolationDuration = 0
 		s.confirmedValue = int32(s.accumulatedDuration.Seconds())
 	} else {
-		// Invalid form: pause accumulation and increment consecutive violation timer
 		s.consecutiveViolationDuration += delta
 		if s.consecutiveViolationDuration >= s.maxViolationThreshold {
 			s.isCompleted = true
@@ -312,22 +424,19 @@ func (s *MotionRefereeSession) processDurationFrame(result vo.EvaluationResult, 
 }
 
 func (s *MotionRefereeSession) processRepFrame(result vo.EvaluationResult, delta time.Duration) {
-	angle := result.CalculatedAngle
-	if angle <= 0 || s.phaseDetection == nil {
+	if !result.HasCalculatedAngle || s.phaseDetection == nil {
 		return
 	}
 
-	// Phân loại vùng góc (Rest, Transition, Active) dựa trên cấu hình ngưỡng từ Rule JSON
+	val := float64(result.CalculatedAngle)
 	th := s.phaseDetection.Thresholds
-	isRest := th.Rest.Matches(angle)
-	isActive := th.Active.Matches(angle) && !isRest
-	isTransition := th.Transition.Matches(angle) && !isRest && !isActive
+	isRest := th.Rest.Matches(val)
+	isActive := th.Active.Matches(val) && !isRest && result.PrereqsPassed
+	isTransition := !isRest && !isActive
 
-	// Strict Sequential State Machine (REST -> TRANSITION -> ACTIVE -> TRANSITION -> REST)
 	switch s.repPhase {
 	case RepPhaseRest:
 		if isTransition {
-			// Bắt đầu chu trình: Từ REST đi vào TRANSITION
 			s.repPhase = RepPhaseTransition
 			s.hasTransitionedIn = true
 			s.hasReachedActive = false
@@ -335,7 +444,6 @@ func (s *MotionRefereeSession) processRepFrame(result vo.EvaluationResult, delta
 			s.phaseFrames = 1
 			s.phaseDuration = delta
 		} else if isActive {
-			// Bỏ qua transition: vi phạm trình tự (nhảy cóc), không đánh dấu hợp lệ
 			s.repPhase = RepPhaseActive
 			s.hasTransitionedIn = false
 			s.hasReachedActive = false
@@ -348,28 +456,17 @@ func (s *MotionRefereeSession) processRepFrame(result vo.EvaluationResult, delta
 		s.phaseFrames++
 		s.phaseDuration += delta
 		if isActive {
-			// Đạt đỉnh co cơ (Active) CHỈ HỢP LỆ khi đã đi qua mốc di chuyển Inward
 			if s.hasTransitionedIn {
 				s.hasReachedActive = true
 			}
 			s.repPhase = RepPhaseActive
 		} else if isRest {
-			// Quay về Rest:
-			// ĐIỀU KIỆN TIÊN QUYẾT TĂNG 1 REP: Phải đi đúng và đủ toàn bộ trình tự
-			// (Đã Transition vào -> Đã đạt đỉnh Active -> Đã Transition ra có kiểm soát)
-			if s.hasTransitionedIn && s.hasReachedActive && s.hasTransitionedOut {
+			if s.hasTransitionedIn && s.hasReachedActive && s.hasTransitionedOut &&
+				result.PrereqsPassed && s.checkRepTravelLocked() {
 				s.confirmedValue++
 			}
-			// Kết thúc chu trình hoặc hủy bỏ rep dở dang: reset trạng thái và các cờ
-			s.repPhase = RepPhaseRest
-			s.hasTransitionedIn = false
-			s.hasReachedActive = false
-			s.hasTransitionedOut = false
-			s.phaseFrames = 0
-			s.phaseDuration = 0
+			s.resetRepCycleLocked()
 		} else if isTransition {
-			// Đang duy trì trong dải chuyển động:
-			// Nếu đã từng chạm Active, đánh dấu đang trong giai đoạn Returning Transition
 			if s.hasReachedActive {
 				s.hasTransitionedOut = true
 			}
@@ -379,33 +476,46 @@ func (s *MotionRefereeSession) processRepFrame(result vo.EvaluationResult, delta
 		s.phaseFrames++
 		s.phaseDuration += delta
 		if isTransition {
-			// Rời khỏi đỉnh Active bắt đầu trở về: ghi nhận mốc di chuyển ra
 			if s.hasReachedActive {
 				s.hasTransitionedOut = true
 			}
 			s.repPhase = RepPhaseTransition
 		} else if isRest {
-			// Nếu đã đi qua Transition vào + đạt Active và chu trình đủ dài (>= 8 frames và >= 400ms),
-			// cho phép hoàn tất rep khi video 15fps bước qua dải Transition hẹp ở pha lên.
-			// Nếu nhảy cóc tức thời (<= 4 frames), coi là nhiễu nhảy cóc và hủy rep.
-			if s.hasTransitionedIn && s.hasReachedActive && s.phaseFrames >= 8 && s.phaseDuration >= 400*time.Millisecond {
+			if s.hasTransitionedIn && s.hasReachedActive &&
+				s.phaseFrames >= 8 && s.phaseDuration >= 400*time.Millisecond &&
+				result.PrereqsPassed && s.checkRepTravelLocked() {
 				s.confirmedValue++
 			}
-			s.repPhase = RepPhaseRest
-			s.hasTransitionedIn = false
-			s.hasReachedActive = false
-			s.hasTransitionedOut = false
-			s.phaseFrames = 0
-			s.phaseDuration = 0
+			s.resetRepCycleLocked()
 		} else if isActive {
-			// Nếu 1 frame nhiễu camera làm nhảy qua Transition vào nhưng người tập thực sự giữ ở đáy Active
-			// liên tục từ 15 frames trở lên (>= 1.0s), công nhận đã đạt đỉnh Active để khi đi qua Transition ra vẫn tính rep.
 			if !s.hasReachedActive && s.phaseFrames >= 15 {
 				s.hasTransitionedIn = true
 				s.hasReachedActive = true
 			}
 		}
 	}
+}
+
+func (s *MotionRefereeSession) checkRepTravelLocked() bool {
+	if s.requiredRepTravel == nil {
+		return true
+	}
+	jIdx := 11
+	if s.requiredRepTravel.Compute.Joint != nil {
+		jIdx = *s.requiredRepTravel.Compute.Joint
+	}
+	actual := s.maxTravelInRep[jIdx]
+	return s.requiredRepTravel.Compare.Matches(actual)
+}
+
+func (s *MotionRefereeSession) resetRepCycleLocked() {
+	s.repPhase = RepPhaseRest
+	s.hasTransitionedIn = false
+	s.hasReachedActive = false
+	s.hasTransitionedOut = false
+	s.phaseFrames = 0
+	s.phaseDuration = 0
+	clear(s.maxTravelInRep)
 }
 
 // RepPhase returns the current active phase of the rep cycle.
@@ -415,7 +525,7 @@ func (s *MotionRefereeSession) RepPhase() RepPhase {
 	return s.repPhase
 }
 
-// CurrentAngle returns the latest calculated primary joint angle in degrees.
+// CurrentAngle returns the latest calculated primary phase metric value.
 func (s *MotionRefereeSession) CurrentAngle() float32 {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
@@ -429,18 +539,11 @@ func (s *MotionRefereeSession) PersonDetected() bool {
 	return s.personDetected
 }
 
-// ConfirmedErrors returns the persistence-filtered errors for the latest frame.
+// ConfirmedErrors returns a defensive copy of the persistence-filtered errors for the latest frame.
 func (s *MotionRefereeSession) ConfirmedErrors() []string {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	return s.confirmedErrors
-}
-
-// ConfirmedAudioCue returns the persistence-filtered audio cue for the latest frame.
-func (s *MotionRefereeSession) ConfirmedAudioCue() string {
-	s.mu.RLock()
-	defer s.mu.RUnlock()
-	return s.confirmedAudioCue
+	return copyStringSlice(s.confirmedErrors)
 }
 
 // MarkCompleted transitions session to COMPLETED.
@@ -458,7 +561,7 @@ func (s *MotionRefereeSession) MarkCompleted(reason string) {
 	}
 }
 
-// MarkSpectating transitions session to completed with SPECTATING status so user can observe opponent.
+// MarkSpectating transitions session to completed with SPECTATING status.
 func (s *MotionRefereeSession) MarkSpectating(reason string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -487,7 +590,7 @@ func (s *MotionRefereeSession) IsCompleted() bool {
 	return s.isCompleted
 }
 
-// CompletionReason returns why the session completed (e.g. "TIMEOUT", "FORM_VIOLATION_5S").
+// CompletionReason returns why the session completed.
 func (s *MotionRefereeSession) CompletionReason() string {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
@@ -540,8 +643,6 @@ func (s *MotionRefereeSession) TotalDurationSeconds() int32 {
 }
 
 // RemainingCeilingSeconds returns the countdown seconds until the time ceiling expires.
-// It accounts for both frame-accumulated time and wall-clock time so that the ceiling
-// countdown progresses even if no frames are sent by the client.
 func (s *MotionRefereeSession) RemainingCeilingSeconds() int32 {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
@@ -600,14 +701,14 @@ func (s *MotionRefereeSession) StartedAt() time.Time {
 	return s.startedAt
 }
 
-// SetStartedAt updates the startedAt timestamp (useful for reconnects or time simulation).
+// SetStartedAt updates the startedAt timestamp.
 func (s *MotionRefereeSession) SetStartedAt(t time.Time) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.startedAt = t
 }
 
-// Tick advances elapsed time by a specific delta (useful for deterministic tests).
+// Tick advances elapsed time by a specific delta.
 func (s *MotionRefereeSession) Tick(delta time.Duration) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -665,7 +766,7 @@ func (s *MotionRefereeSession) SetPlanID(id string) {
 	s.planID = id
 }
 
-// CameraAngle returns the active camera view angle (e.g. "front", "side").
+// CameraAngle returns the active camera view angle.
 func (s *MotionRefereeSession) CameraAngle() string {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
@@ -709,4 +810,13 @@ func (s *MotionRefereeSession) MarkFinalized() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.isFinalized = true
+}
+
+func copyStringSlice(src []string) []string {
+	if len(src) == 0 {
+		return nil
+	}
+	dst := make([]string, len(src))
+	copy(dst, src)
+	return dst
 }

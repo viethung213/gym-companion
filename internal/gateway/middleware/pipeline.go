@@ -1,6 +1,7 @@
 package middleware
 
 import (
+	"errors"
 	"fmt"
 	"log/slog"
 	"net/http"
@@ -8,6 +9,7 @@ import (
 	"time"
 
 	"github.com/viethung213/gym-companion/internal/gateway/gwerror"
+	"github.com/viethung213/gym-companion/internal/shared/internaltoken"
 )
 
 // PipelineOptions configures the security pipeline for Gateway.
@@ -21,11 +23,12 @@ type PipelineOptions struct {
 
 // Pipeline orchestrates all Edge security layers for incoming gateway traffic.
 type Pipeline struct {
-	hostFilter  *HostFilter
-	rateLimiter *RateLimiter
-	jwtVal      *JWTValidator
-	translator  *TokenTranslator
-	enforceTLS  bool
+	hostFilter     *HostFilter
+	rateLimiter    *RateLimiter
+	jwtVal         *JWTValidator
+	translator     *TokenTranslator
+	internalSecret string
+	enforceTLS     bool
 }
 
 // NewPipeline creates and wires the gateway security middleware pipeline.
@@ -36,11 +39,12 @@ func NewPipeline(opts PipelineOptions) *Pipeline {
 	}
 
 	return &Pipeline{
-		hostFilter:  hf,
-		rateLimiter: NewRateLimiter().WithInternalSecret(opts.InternalSecret),
-		jwtVal:      NewJWTValidator(opts.KeyProvider),
-		translator:  NewTokenTranslator(opts.InternalSecret, opts.TokenTTL),
-		enforceTLS:  opts.EnforceTLS,
+		hostFilter:     hf,
+		rateLimiter:    NewRateLimiter().WithInternalSecret(opts.InternalSecret),
+		jwtVal:         NewJWTValidator(opts.KeyProvider),
+		translator:     NewTokenTranslator(opts.InternalSecret, opts.TokenTTL),
+		internalSecret: opts.InternalSecret,
+		enforceTLS:     opts.EnforceTLS,
 	}
 }
 
@@ -65,11 +69,26 @@ func (p *Pipeline) Wrap(next http.Handler) http.Handler {
 
 		var userID, role string
 		authHeader := r.Header.Get("Authorization")
+		isWS := strings.EqualFold(r.Header.Get("Upgrade"), "websocket")
 
 		switch {
 		case requiresAuth:
 			var err error
-			userID, role, err = p.jwtVal.Verify(r.Context(), authHeader)
+			if authHeader == "" && isWS {
+				qToken := r.URL.Query().Get("token")
+				if qToken != "" {
+					userID, role, err = p.jwtVal.Verify(r.Context(), "Bearer "+qToken)
+					if err != nil && p.internalSecret != "" {
+						if claims, iErr := internaltoken.Validate(qToken, p.internalSecret); iErr == nil {
+							userID, role, err = claims.UserID, claims.Role, nil
+						}
+					}
+				} else {
+					err = errors.New("missing authorization token")
+				}
+			} else {
+				userID, role, err = p.jwtVal.Verify(r.Context(), authHeader)
+			}
 			if err != nil {
 				gwerror.Unauthenticated(w, r, err.Error())
 				return
