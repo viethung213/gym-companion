@@ -55,7 +55,7 @@ func TestSeedExercises_RealCatalog_E2E(t *testing.T) {
 		Linked     int
 		MotionSlug int
 		BodyOnly   int
-	}{Total: 876, Distinct: 876, Drafts: 3, Linked: 12, MotionSlug: 12, BodyOnly: 188}
+	}{Total: 878, Distinct: 878, Drafts: 3, Linked: 12, MotionSlug: 12, BodyOnly: 190}
 	if stats != want {
 		t.Errorf("got %+v, want %+v", stats, want)
 	}
@@ -65,7 +65,7 @@ func TestSeedExercises_RealCatalog_E2E(t *testing.T) {
 		Scan(&outbox).Error; err != nil {
 		t.Fatalf("count outbox: %v", err)
 	}
-	if outbox != 876 {
-		t.Errorf("got %d ExerciseCreated events, want 876 (one per created exercise)", outbox)
+	if outbox != 878 {
+		t.Errorf("got %d ExerciseCreated events, want 878 (one per created exercise)", outbox)
 	}
 }
