@@ -4,8 +4,8 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"fmt"
-	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -13,6 +13,7 @@ import (
 	"github.com/viethung213/gym-companion/internal/auth/domain/derror"
 	"github.com/viethung213/gym-companion/internal/auth/domain/entity"
 	"github.com/viethung213/gym-companion/internal/auth/domain/repository"
+	"github.com/viethung213/gym-companion/internal/auth/domain/vo"
 )
 
 // VerifyOTPCommand contains data to verify an OTP.
@@ -78,7 +79,7 @@ func (h *VerifyOTPHandler) Handle(ctx context.Context, cmd VerifyOTPCommand) (*V
 			return h.hasher.Compare(hash, plain) == nil
 		}, time.Now())
 		var proof string
-		if verifyErr == nil && otp.Purpose() == "register" {
+		if verifyErr == nil && otp.Purpose() == entity.OTPPurposeRegister {
 			id, err := uuid.NewRandom()
 			if err != nil {
 				return fmt.Errorf("generate registration proof: %w", err)
@@ -96,14 +97,19 @@ func (h *VerifyOTPHandler) Handle(ctx context.Context, cmd VerifyOTPCommand) (*V
 			return nil
 		}
 		var resetToken string
-		if otp.Purpose() == "reset_password" {
-			identityType := "phone"
-			if strings.Contains(otp.Identifier(), "@") {
-				identityType = "email"
+		if otp.Purpose() == entity.OTPPurposeResetPassword {
+			identifier, err := vo.NewIdentifier(otp.Identifier())
+			if err != nil {
+				verifyErr = derror.ErrNotFound
+				return nil
 			}
-			user, err := h.userRepo.FindByIdentity(txCtx, identityType, otp.Identifier())
-			if err != nil || user == nil {
-				return derror.ErrNotFound
+			user, err := h.userRepo.FindByIdentity(txCtx, string(identifier.Kind()), identifier.Value())
+			if errors.Is(err, derror.ErrUserNotFound) || errors.Is(err, derror.ErrNotFound) || (err == nil && user == nil) {
+				verifyErr = derror.ErrNotFound
+				return nil
+			}
+			if err != nil {
+				return fmt.Errorf("find password reset account: %w", err)
 			}
 			resetToken = uuid.NewString()
 			proof := entity.NewPasswordResetToken(resetToken, user.ID(), 15*time.Minute)

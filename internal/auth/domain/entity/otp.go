@@ -6,6 +6,11 @@ import (
 	"github.com/viethung213/gym-companion/internal/auth/domain/derror"
 )
 
+const (
+	OTPPurposeRegister      = "register"
+	OTPPurposeResetPassword = "reset_password"
+)
+
 // OTP represents an OTP verification entity.
 type OTP struct {
 	id                    string
@@ -144,7 +149,7 @@ func (o *OTP) VerifiedAt() *time.Time {
 }
 
 func (o *OTP) BindRegistrationProof(hash string) error {
-	if o.verifiedAt == nil || o.purpose != "register" || o.registrationProofHash != "" || hash == "" {
+	if o.verifiedAt == nil || o.purpose != OTPPurposeRegister || o.registrationProofHash != "" || hash == "" {
 		return derror.ErrOTPInvalidCode
 	}
 	o.registrationProofHash = hash

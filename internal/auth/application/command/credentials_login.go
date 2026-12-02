@@ -61,26 +61,12 @@ func (h *CredentialsLoginHandler) Handle(ctx context.Context, cmd CredentialsLog
 		return nil, fmt.Errorf("password cannot be empty")
 	}
 
-	// Tự động nhận diện loại identifier (Email hoặc Phone)
-	var identityType, identifier string
-	if strings.Contains(rawIdentifier, "@") {
-		emailVO, err := vo.NewEmail(rawIdentifier)
-		if err != nil {
-			return nil, derror.ErrUnauthorized
-		}
-		identityType = aggregate.IdentityTypeEmail
-		identifier = emailVO.Value()
-	} else {
-		phoneVO, err := vo.NewPhone(rawIdentifier)
-		if err != nil {
-			return nil, derror.ErrUnauthorized
-		}
-		identityType = aggregate.IdentityTypePhone
-		identifier = phoneVO.Value()
-	}
-
-	user, err := h.userRepo.FindByIdentity(ctx, identityType, identifier)
+	identifier, err := vo.NewIdentifier(rawIdentifier)
 	if err != nil {
+		return nil, derror.ErrUnauthorized
+	}
+	user, err := h.userRepo.FindByIdentity(ctx, string(identifier.Kind()), identifier.Value())
+	if err != nil || user == nil {
 		return nil, derror.ErrUnauthorized
 	}
 

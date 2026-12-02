@@ -101,7 +101,7 @@ func (r *OTPRepository) ConsumeVerifiedRegistration(ctx context.Context, id, ide
 	if GetTx(ctx) == nil {
 		return errors.New("registration proof requires a transaction")
 	}
-	result := GetDB(ctx, r.db).Where("id = ? AND identifier = ? AND purpose = ?", id, identifier, "register").
+	result := GetDB(ctx, r.db).Where("id = ? AND identifier = ? AND purpose = ?", id, identifier, entity.OTPPurposeRegister).
 		Where("is_used = true AND registration_proof_hash = ?", proofHash).
 		Where("verified_at > ?", time.Now().UTC().Add(-10*time.Minute)).
 		Delete(&OTPModel{})

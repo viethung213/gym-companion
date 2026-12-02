@@ -62,11 +62,11 @@ func (h *SendOTPHandler) Handle(ctx context.Context, cmd SendOTPCommand) (*SendO
 		return nil, fmt.Errorf("purpose cannot be empty")
 	}
 
-	// Normalize identifier if domestic or international phone
-	normalizedIdentifier := cmd.Identifier
-	if phone, err := vo.NewPhone(cmd.Identifier); err == nil {
-		normalizedIdentifier = phone.Value()
+	identifier, err := vo.NewIdentifier(cmd.Identifier)
+	if err != nil {
+		return nil, err
 	}
+	normalizedIdentifier := identifier.Value()
 
 	now := time.Now()
 
@@ -118,6 +118,7 @@ func (h *SendOTPHandler) Handle(ctx context.Context, cmd SendOTPCommand) (*SendO
 
 		otpEvent := domainEvent.OTPSentEvent{
 			Identifier:       normalizedIdentifier,
+			IdentifierKind:   identifier.Kind(),
 			Code:             code,
 			ExpiresInSeconds: expiresInSeconds,
 			SentAt:           now,
