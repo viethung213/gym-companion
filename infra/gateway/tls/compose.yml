@@ -1,0 +1,40 @@
+name: fitai-tls
+
+services:
+  acme-http:
+    image: nginx@sha256:a8b39bd9cf0f83869a2162827a0caf6137ddf759d50a171451b335cecc87d236
+    restart: unless-stopped
+    ports:
+      - "80:80"
+    volumes:
+      - ./http.conf:/etc/nginx/conf.d/default.conf:ro
+      - webroot:/var/www/certbot:ro
+
+  edge:
+    image: nginx@sha256:a8b39bd9cf0f83869a2162827a0caf6137ddf759d50a171451b335cecc87d236
+    restart: unless-stopped
+    ports:
+      - "443:443"
+    volumes:
+      - ./grpc.conf:/etc/nginx/conf.d/default.conf:ro
+      - certificates:/etc/letsencrypt:ro
+    networks:
+      - gateway
+
+  certbot:
+    image: certbot/certbot@sha256:c23159d30afdd9c97960578aa4654f5901de6cae394958f894074dedd55e599d
+    profiles: [tools]
+    volumes:
+      - certificates:/etc/letsencrypt
+      - webroot:/var/www/certbot
+      - acme-state:/var/lib/letsencrypt
+
+volumes:
+  certificates:
+  webroot:
+  acme-state:
+
+networks:
+  gateway:
+    name: fitai-network
+    external: true

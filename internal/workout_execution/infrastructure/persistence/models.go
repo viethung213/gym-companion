@@ -39,18 +39,21 @@ func (WorkoutSessionModel) TableName() string {
 
 // WorkoutSetLogModel maps to workout_execution.workout_set_logs table.
 type WorkoutSetLogModel struct {
-	ID          string        `gorm:"primaryKey;column:id"`
-	SessionID   string        `gorm:"column:session_id"`
-	SetNumber   int           `gorm:"column:set_number"`
-	ExerciseID  string        `gorm:"column:exercise_id"`
-	TargetReps  int           `gorm:"column:target_reps"`
-	ActualReps  int           `gorm:"column:actual_reps"`
-	Weight      float32       `gorm:"column:weight"`
-	FormScore   *float32      `gorm:"column:form_score"`
-	RPE         float32       `gorm:"column:rpe"`
-	CameraAngle string        `gorm:"column:camera_angle"`
-	CreatedAt   time.Time     `gorm:"column:created_at"`
-	Reps        []RepLogModel `gorm:"foreignKey:SetLogID;constraint:OnDelete:CASCADE"`
+	TargetDurationSeconds int           `gorm:"column:target_duration_seconds"`
+	ActualDurationSeconds int           `gorm:"column:actual_duration_seconds"`
+	ID                    string        `gorm:"primaryKey;column:id"`
+	SessionID             string        `gorm:"column:session_id"`
+	SetNumber             int           `gorm:"column:set_number"`
+	ExerciseID            string        `gorm:"column:exercise_id"`
+	TargetReps            int           `gorm:"column:target_reps"`
+	ActualReps            int           `gorm:"column:actual_reps"`
+	Weight                float32       `gorm:"column:weight"`
+	FormScore             *float32      `gorm:"column:form_score"`
+	RPE                   float32       `gorm:"column:rpe"`
+	CameraAngle           string        `gorm:"column:camera_angle"`
+	CreatedAt             time.Time     `gorm:"column:created_at"`
+	Version               int64         `gorm:"column:version"`
+	Reps                  []RepLogModel `gorm:"foreignKey:SetLogID;constraint:OnDelete:CASCADE"`
 }
 
 // TableName returns table name for GORM.
@@ -193,18 +196,21 @@ func SessionToPersistence(session *aggregate.WorkoutSession) *WorkoutSessionMode
 
 	for _, set := range session.Sets() {
 		setModel := WorkoutSetLogModel{
-			ID:          set.ID,
-			SessionID:   session.ID(),
-			SetNumber:   set.SetNumber,
-			ExerciseID:  set.ExerciseID,
-			TargetReps:  set.TargetReps,
-			ActualReps:  set.ActualReps,
-			Weight:      set.Weight,
-			FormScore:   set.FormScore,
-			RPE:         set.RPE,
-			CameraAngle: set.CameraAngle,
-			CreatedAt:   set.CreatedAt,
-			Reps:        make([]RepLogModel, 0, len(set.Reps)),
+			ID:                    set.ID,
+			SessionID:             session.ID(),
+			SetNumber:             set.SetNumber,
+			ExerciseID:            set.ExerciseID,
+			TargetDurationSeconds: set.TargetDurationSeconds,
+			ActualDurationSeconds: set.ActualDurationSeconds,
+			TargetReps:            set.TargetReps,
+			ActualReps:            set.ActualReps,
+			Weight:                set.Weight,
+			FormScore:             set.FormScore,
+			RPE:                   set.RPE,
+			CameraAngle:           set.CameraAngle,
+			CreatedAt:             set.CreatedAt,
+			Version:               set.Version,
+			Reps:                  make([]RepLogModel, 0, len(set.Reps)),
 		}
 
 		for _, r := range set.Reps {
@@ -255,18 +261,21 @@ func SessionToDomain(m *WorkoutSessionModel) *aggregate.WorkoutSession {
 		}
 
 		sets = append(sets, aggregate.WorkoutSetLog{
-			ID:          sm.ID,
-			SessionID:   sm.SessionID,
-			SetNumber:   sm.SetNumber,
-			ExerciseID:  sm.ExerciseID,
-			TargetReps:  sm.TargetReps,
-			ActualReps:  sm.ActualReps,
-			Weight:      sm.Weight,
-			FormScore:   sm.FormScore,
-			RPE:         sm.RPE,
-			CameraAngle: sm.CameraAngle,
-			Reps:        reps,
-			CreatedAt:   sm.CreatedAt,
+			ID:                    sm.ID,
+			SessionID:             sm.SessionID,
+			SetNumber:             sm.SetNumber,
+			ExerciseID:            sm.ExerciseID,
+			TargetDurationSeconds: sm.TargetDurationSeconds,
+			ActualDurationSeconds: sm.ActualDurationSeconds,
+			TargetReps:            sm.TargetReps,
+			ActualReps:            sm.ActualReps,
+			Weight:                sm.Weight,
+			FormScore:             sm.FormScore,
+			RPE:                   sm.RPE,
+			CameraAngle:           sm.CameraAngle,
+			Reps:                  reps,
+			CreatedAt:             sm.CreatedAt,
+			Version:               sm.Version,
 		})
 	}
 

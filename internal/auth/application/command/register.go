@@ -17,6 +17,7 @@ import (
 
 // RegisterCommand contains user registration data.
 type RegisterCommand struct {
+	OTPProof    string
 	Identifier  string // Email address or Domestic/E.164 Phone
 	Password    string
 	FullName    string
@@ -31,6 +32,7 @@ type RegisterResult struct {
 
 // RegisterHandler processes user sign-up requests.
 type RegisterHandler struct {
+	otpRepo       repository.OTPRepository
 	userRepo      repository.UserRepository
 	hasher        port.Hasher
 	eventRecorder port.EventRecorder
@@ -52,8 +54,53 @@ func NewRegisterHandler(
 	}
 }
 
-// Handle creates a new user, hashes their credentials, and publishes a UserRegistered event.
+func (h *RegisterHandler) WithOTPRepository(repo repository.OTPRepository) *RegisterHandler {
+	h.otpRepo = repo
+	return h
+}
+
 func (h *RegisterHandler) Handle(ctx context.Context, cmd RegisterCommand) (*RegisterResult, error) {
+	otpID, verifier, valid := strings.Cut(cmd.OTPProof, ".")
+	if h.otpRepo == nil || h.txManager == nil || !valid || len(otpID) != 36 || len(verifier) != 36 {
+		return nil, derror.ErrOTPInvalidCode
+	}
+	if _, err := uuid.Parse(otpID); err != nil {
+		return nil, derror.ErrOTPInvalidCode
+	}
+	if _, err := uuid.Parse(verifier); err != nil {
+		return nil, derror.ErrOTPInvalidCode
+	}
+	identifier := strings.TrimSpace(cmd.Identifier)
+	if strings.Contains(identifier, "@") {
+		email, err := vo.NewEmail(identifier)
+		if err != nil {
+			return nil, err
+		}
+		identifier = email.Value()
+	} else {
+		phone, err := vo.NewPhone(identifier)
+		if err != nil {
+			return nil, err
+		}
+		identifier = phone.Value()
+	}
+	var result *RegisterResult
+	err := h.txManager.WithTransaction(ctx, func(txCtx context.Context) error {
+		if err := h.otpRepo.ConsumeVerifiedRegistration(txCtx, otpID, identifier, registrationProofHash(cmd.OTPProof)); err != nil {
+			return err
+		}
+		var err error
+		result, err = h.Provision(txCtx, cmd)
+		return err
+	})
+	if err != nil {
+		return nil, fmt.Errorf("verified registration: %w", err)
+	}
+	return result, nil
+}
+
+// Provision is for server-owned bootstrap accounts; public registration must use Handle.
+func (h *RegisterHandler) Provision(ctx context.Context, cmd RegisterCommand) (*RegisterResult, error) {
 	rawIdentifier := strings.TrimSpace(cmd.Identifier)
 	if rawIdentifier == "" {
 		return nil, fmt.Errorf("identifier cannot be empty")

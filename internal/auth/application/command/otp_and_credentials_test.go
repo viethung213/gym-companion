@@ -82,6 +82,8 @@ func TestSendOTPHandler(t *testing.T) {
 		pastTime, // resendAvailableAt in the past
 		false,
 		pastTime,
+		nil,
+		"",
 	)
 	_ = otpRepo.Update(ctx, expiredCooldownOTP)
 
@@ -125,7 +127,7 @@ func TestVerifyOTPHandler(t *testing.T) {
 	)
 	_ = userRepo.Create(ctx, user)
 
-	handler := NewVerifyOTPHandler(otpRepo, resetTokenRepo, userRepo, hasher)
+	handler := NewVerifyOTPHandler(otpRepo, resetTokenRepo, userRepo, hasher, &mockTxManager{})
 
 	// Seed OTP
 	hashedCode, _ := hasher.Hash("123456")
@@ -173,7 +175,7 @@ func TestRegisterHandler(t *testing.T) {
 	handler := NewRegisterHandler(userRepo, hasher, eventRecorder, txMgr)
 
 	// Test 1: Successful email registration
-	res, err := handler.Handle(ctx, RegisterCommand{
+	res, err := handler.Provision(ctx, RegisterCommand{
 		Identifier:  "newuser@example.com",
 		Password:    "password123",
 		FullName:    "New User",
@@ -204,7 +206,7 @@ func TestRegisterHandler(t *testing.T) {
 
 	// Test 1b: Successful phone registration (auto-detected and normalized to +84...)
 	eventRecorder.events = nil
-	resPhone, err := handler.Handle(ctx, RegisterCommand{
+	resPhone, err := handler.Provision(ctx, RegisterCommand{
 		Identifier:  "0912345678",
 		Password:    "password123",
 		FullName:    "Phone User",
@@ -229,7 +231,7 @@ func TestRegisterHandler(t *testing.T) {
 	}
 
 	// Test 2: Conflict error on duplicate email
-	_, err = handler.Handle(ctx, RegisterCommand{
+	_, err = handler.Provision(ctx, RegisterCommand{
 		Identifier: "newuser@example.com",
 		Password:   "password123",
 		FullName:   "Duplicate",
@@ -239,7 +241,7 @@ func TestRegisterHandler(t *testing.T) {
 	}
 
 	// Test 3: Password too short
-	_, err = handler.Handle(ctx, RegisterCommand{
+	_, err = handler.Provision(ctx, RegisterCommand{
 		Identifier: "another@example.com",
 		Password:   "short",
 	})

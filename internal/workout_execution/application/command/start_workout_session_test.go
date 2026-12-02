@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"testing"
+	"time"
 
 	"github.com/viethung213/gym-companion/internal/workout_execution/application/apperror"
 	"github.com/viethung213/gym-companion/internal/workout_execution/application/command"
@@ -12,6 +13,71 @@ import (
 )
 
 func TestStartWorkoutSessionHandler(t *testing.T) {
+	t.Run("missing validator fails closed", func(t *testing.T) {
+		repo := &mockSessionRepo{}
+		h := command.NewStartWorkoutSessionHandler(repo, nil, nil, &mockTxManager{})
+		_, err := h.Handle(context.Background(), command.StartWorkoutSessionCommand{UserID: "u1", PlanID: "p1"})
+		if !errors.Is(err, apperror.ErrDailyPlanUnavailable) || repo.saveCalls != 0 {
+			t.Fatalf("got %v and %d writes, want unavailable without a write", err, repo.saveCalls)
+		}
+	})
+	t.Run("missing transaction fails closed", func(t *testing.T) {
+		repo := &mockSessionRepo{}
+		h := command.NewStartWorkoutSessionHandler(repo, &mockPlanClient{exists: true}, nil, nil)
+		_, err := h.Handle(context.Background(), command.StartWorkoutSessionCommand{UserID: "u1", PlanID: "p1"})
+		if !errors.Is(err, apperror.ErrTransactionFailed) || repo.saveCalls != 0 {
+			t.Fatalf("got %v and %d writes, want transaction error without a write", err, repo.saveCalls)
+		}
+	})
+	t.Run("existing running workout resumes while validation is unavailable", func(t *testing.T) {
+		active, _ := aggregate.NewWorkoutSession("s1", "u1", "p1")
+		repo := &mockSessionRepo{activeSession: active}
+		h := command.NewStartWorkoutSessionHandler(repo, &mockPlanClient{err: errors.New("offline")}, nil, &mockTxManager{})
+		res, err := h.Handle(context.Background(), command.StartWorkoutSessionCommand{UserID: "u1", PlanID: "p1"})
+		if err != nil || res.SessionID != "s1" || repo.saveCalls != 0 {
+			t.Fatalf("got %+v, %v and %d writes, want original session", res, err, repo.saveCalls)
+		}
+	})
+	t.Run("finished plan is not restarted even when coaching still allows it", func(t *testing.T) {
+		existing, _ := aggregate.NewWorkoutSession("s1", "u1", "p1")
+		if err := existing.Complete(false, false); err != nil {
+			t.Fatal(err)
+		}
+		repo := &mockSessionRepo{planSession: existing}
+		h := command.NewStartWorkoutSessionHandler(repo, &mockPlanClient{exists: true}, nil, &mockTxManager{})
+		_, err := h.Handle(context.Background(), command.StartWorkoutSessionCommand{UserID: "u1", PlanID: "p1"})
+		if !errors.Is(err, apperror.ErrPlanAlreadyUsed) || repo.saveCalls != 0 {
+			t.Fatalf("got %v and %d writes, want already used without a write", err, repo.saveCalls)
+		}
+	})
+	t.Run("scheduled execution is started in place", func(t *testing.T) {
+		existing, err := aggregate.NewScheduledWorkoutSession("s1", "u1", "p1", time.Now())
+		if err != nil {
+			t.Fatal(err)
+		}
+		repo := &mockSessionRepo{planSession: existing}
+		h := command.NewStartWorkoutSessionHandler(repo, &mockPlanClient{exists: true}, nil, &mockTxManager{})
+		res, err := h.Handle(context.Background(), command.StartWorkoutSessionCommand{UserID: "u1", PlanID: "p1"})
+		if err != nil || res.SessionID != "s1" || existing.Status() != aggregate.StatusInProgress || repo.saveCalls != 1 {
+			t.Fatalf("got %+v, %v and %d writes, want scheduled s1 started", res, err, repo.saveCalls)
+		}
+	})
+	t.Run("lock failure prevents writes", func(t *testing.T) {
+		repo := &mockSessionRepo{lockErr: errors.New("lock unavailable")}
+		h := command.NewStartWorkoutSessionHandler(repo, &mockPlanClient{exists: true}, nil, &mockTxManager{})
+		_, err := h.Handle(context.Background(), command.StartWorkoutSessionCommand{UserID: "u1", PlanID: "p1"})
+		if err == nil || repo.saveCalls != 0 {
+			t.Fatalf("got %v and %d writes", err, repo.saveCalls)
+		}
+	})
+	t.Run("history failure prevents writes", func(t *testing.T) {
+		repo := &mockSessionRepo{historyErr: errors.New("history unavailable")}
+		h := command.NewStartWorkoutSessionHandler(repo, &mockPlanClient{exists: true}, nil, &mockTxManager{})
+		_, err := h.Handle(context.Background(), command.StartWorkoutSessionCommand{UserID: "u1", PlanID: "p1"})
+		if err == nil || repo.saveCalls != 0 {
+			t.Fatalf("got %v and %d writes", err, repo.saveCalls)
+		}
+	})
 	t.Run("invalid input", func(t *testing.T) {
 		h := command.NewStartWorkoutSessionHandler(&mockSessionRepo{}, nil, nil, &mockTxManager{})
 		_, err := h.Handle(context.Background(), command.StartWorkoutSessionCommand{})

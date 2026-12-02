@@ -113,7 +113,8 @@ func NewModule(
 	).WithAllergyHandlers(
 		getUserAllergiesHdlr,
 		updateUserAllergiesHdlr,
-	).WithTodayPlan(ensureTodayPlanHdlr)
+	).WithTodayPlan(ensureTodayPlanHdlr).
+		WithMealSchedule(query.NewGetMealScheduleHandler(planRepo))
 
 	var kafkaPub *nutritionKafka.Publisher
 	var consumerMgr *nutritionConsumer.ConsumerManager

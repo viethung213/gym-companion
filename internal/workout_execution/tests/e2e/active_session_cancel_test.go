@@ -28,6 +28,7 @@ func TestActiveSessionCancel_E2E(t *testing.T) {
 	}
 
 	planA := uuid.NewString()
+	suite.AddPlan(userA, planA)
 	startA, err := suite.Client.StartWorkoutSession(ctxA, &workoutexecutionv1message.StartWorkoutSessionRequest{PlanId: planA})
 	if err != nil {
 		t.Fatalf("start session A: %v", err)
@@ -58,7 +59,9 @@ func TestActiveSessionCancel_E2E(t *testing.T) {
 	}
 
 	// Review Focus #4: abort frees the lock, so a different plan can start.
-	startB, err := suite.Client.StartWorkoutSession(ctxA, &workoutexecutionv1message.StartWorkoutSessionRequest{PlanId: uuid.NewString()})
+	planB := uuid.NewString()
+	suite.AddPlan(userA, planB)
+	startB, err := suite.Client.StartWorkoutSession(ctxA, &workoutexecutionv1message.StartWorkoutSessionRequest{PlanId: planB})
 	if err != nil || startB.GetSessionId() == "" {
 		t.Fatalf("start session B after abort: err=%v", err)
 	}

@@ -172,6 +172,10 @@ func (s *SoloTrackingService) InitializeSession(
 		}
 	}
 
+	if err = s.initWorkoutSessionInDB(ctx, referee, userID, planID); err != nil {
+		return nil, nil, err
+	}
+
 	// If match room does not yet have 2 participants, stay in WAITING state.
 	// If ready (both participants present), activate referee and notify opponent immediately.
 	if s.liveSync != nil {
@@ -198,11 +202,6 @@ func (s *SoloTrackingService) InitializeSession(
 				)
 			}
 		}
-	}
-
-	// Create and persist WorkoutSession aggregate in DB in IN_PROGRESS state
-	if err = s.initWorkoutSessionInDB(ctx, referee, userID, planID); err != nil {
-		return nil, nil, err
 	}
 
 	// Persist active match pointer for reconnect by userID

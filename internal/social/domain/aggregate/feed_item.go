@@ -204,3 +204,18 @@ func (f *FeedItem) DecrementComment() {
 		f.commentCount--
 	}
 }
+
+// VisibleTo applies post privacy before content or interactions are returned.
+func (f *FeedItem) VisibleTo(viewerID string, followsAuthor bool) bool {
+	if viewerID != "" && f.userID == viewerID {
+		return true
+	}
+	switch f.visibility {
+	case vo.VisibilityPublic:
+		return true
+	case vo.VisibilityFollowersOnly:
+		return viewerID != "" && followsAuthor
+	default:
+		return false
+	}
+}

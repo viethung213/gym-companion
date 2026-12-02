@@ -495,3 +495,27 @@ func TestGetActivityFeed_FollowingModeEmptyWhenNoFollowing(t *testing.T) {
 		t.Fatalf("expected 0 items when not following anyone, got %d", len(res.Items))
 	}
 }
+
+func TestActivityFeedHidesFollowedAuthorsPrivatePosts(t *testing.T) {
+	for _, mode := range []string{"all", "following"} {
+		t.Run(mode, func(t *testing.T) {
+			handler := NewGetActivityFeedHandler(
+				&queryMockFollowRepo{followingIDs: []string{"author"}},
+				&queryMockFeedItemRepo{items: []*aggregate.FeedItem{postWith(t, "public", vo.VisibilityPublic), postWith(t, "followers", vo.VisibilityFollowersOnly), postWith(t, "private", vo.VisibilityPrivate)}},
+				&queryMockInteractionRepo{}, &mockUserSnapshotRepo{},
+			)
+			result, err := handler.Handle(context.Background(), GetActivityFeedQuery{CurrentUserID: "fan", FeedMode: mode})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(result.Items) == 0 {
+				t.Fatal("expected visible posts")
+			}
+			for _, item := range result.Items {
+				if item.Visibility == "PRIVATE" {
+					t.Fatal("private post leaked to follower")
+				}
+			}
+		})
+	}
+}

@@ -5,12 +5,20 @@ package e2e
 import (
 	"context"
 	"net"
+	"net/http"
+	"net/http/httptest"
+	"sync"
 	"testing"
 	"time"
 
+	"connectrpc.com/connect/v2"
+	"connectrpc.com/connect/v2/connecthttp"
 	"github.com/google/uuid"
+	coachingmsg "github.com/viethung213/gym-companion/internal/gen/go/contracts/core/coaching/v1/message"
+	"github.com/viethung213/gym-companion/internal/gen/go/contracts/core/coaching/v1/service/coachingv1serviceconnect"
 	workoutexecutionv1service "github.com/viethung213/gym-companion/internal/gen/go/contracts/core/workout_execution/v1/service"
 	"github.com/viethung213/gym-companion/internal/shared/database"
+	"github.com/viethung213/gym-companion/internal/shared/internaltoken"
 	"github.com/viethung213/gym-companion/internal/shared/middleware"
 	workoutexecution "github.com/viethung213/gym-companion/internal/workout_execution"
 	infraPostgres "github.com/viethung213/gym-companion/internal/workout_execution/infrastructure/persistence"
@@ -22,10 +30,40 @@ import (
 )
 
 type E2ETestSuite struct {
-	DB         *gorm.DB
-	GRPCConn   *grpc.ClientConn
-	Client     workoutexecutionv1service.WorkoutExecutionServiceClient
-	StopServer func()
+	DB              *gorm.DB
+	GRPCConn        *grpc.ClientConn
+	Client          workoutexecutionv1service.WorkoutExecutionServiceClient
+	StopServer      func()
+	StopPlanService func()
+	plans           *sync.Map
+}
+
+func (s *E2ETestSuite) AddPlan(userID, planID string) { s.plans.Store(planID, userID) }
+
+type coachingFixture struct {
+	coachingv1serviceconnect.UnimplementedCoachingServiceHandler
+
+	plans  *sync.Map
+	secret string
+}
+
+func (f *coachingFixture) GetSessionPlan(ctx context.Context, req *coachingmsg.GetSessionPlanRequest) (*coachingmsg.GetSessionPlanResponse, error) {
+	info, ok := connect.CallInfoForServerContext(ctx)
+	if !ok || info == nil {
+		return nil, connect.NewError(connect.CodeUnauthenticated, "missing fixture identity")
+	}
+	claims, err := internaltoken.Validate(info.RequestHeader().Get(middleware.HeaderInternalToken), f.secret)
+	if err != nil || claims.Role != "User" {
+		return nil, connect.NewError(connect.CodeUnauthenticated, "invalid fixture identity")
+	}
+	owner, found := f.plans.Load(req.GetSessionPlanId())
+	if !found || owner != claims.UserID {
+		return nil, connect.NewError(connect.CodeNotFound, "fixture plan not found")
+	}
+	return &coachingmsg.GetSessionPlanResponse{SessionPlan: &coachingmsg.SessionPlan{
+		SessionPlanId: req.GetSessionPlanId(), UserId: claims.UserID,
+		Status: coachingmsg.SessionPlanStatus_SESSION_PLAN_STATUS_PENDING,
+	}}, nil
 }
 
 func ensureTablesExist(db *gorm.DB) {
@@ -64,6 +102,8 @@ func ensureTablesExist(db *gorm.DB) {
 		camera_angle VARCHAR(50),
 		created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
 	);`)
+
+	db.Exec(`ALTER TABLE workout_execution.workout_set_logs ADD COLUMN IF NOT EXISTS version BIGINT NOT NULL DEFAULT 1;`)
 
 	db.Exec(`CREATE TABLE IF NOT EXISTS workout_execution.rep_logs (
 		id VARCHAR(255) PRIMARY KEY,
@@ -260,9 +300,19 @@ func SetupE2ESuite(t *testing.T) *E2ETestSuite {
 
 	grpcServer := grpc.NewServer(grpc.UnaryInterceptor(testAuthInterceptor))
 	ctx, cancel := context.WithCancel(context.Background())
+	const fixtureSecret = "synthetic-workout-e2e-internal-secret"
+	plans := &sync.Map{}
+	coachingServer := connect.NewServer()
+	coachingv1serviceconnect.RegisterCoachingServiceHandler(coachingServer, &coachingFixture{plans: plans, secret: fixtureSecret})
+	coachingMux := http.NewServeMux()
+	connecthttp.Mount(coachingMux, coachingServer)
+	planService := httptest.NewServer(coachingMux)
+	t.Cleanup(planService.Close)
 
 	grpcHandler, cleanup, err := workoutexecution.Initialize(ctx, workoutexecution.ModuleDeps{
-		DB: sqlDB,
+		DB:             sqlDB,
+		GatewayURL:     planService.URL,
+		InternalSecret: fixtureSecret,
 	})
 	if err != nil {
 		cancel()
@@ -296,9 +346,11 @@ func SetupE2ESuite(t *testing.T) *E2ETestSuite {
 	}
 
 	return &E2ETestSuite{
-		DB:         db,
-		GRPCConn:   conn,
-		Client:     client,
-		StopServer: stopServer,
+		DB:              db,
+		GRPCConn:        conn,
+		Client:          client,
+		StopServer:      stopServer,
+		StopPlanService: planService.Close,
+		plans:           plans,
 	}
 }

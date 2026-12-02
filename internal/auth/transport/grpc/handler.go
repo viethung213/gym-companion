@@ -298,10 +298,32 @@ func (h *GRPCHandler) LoginWithOAuth(
 	}, nil
 }
 
-// Register registers a new account using Email or Phone.
-func (h *GRPCHandler) Register(
-	ctx context.Context,
-	req *authv1message.RegisterRequest,
+func (h *GRPCHandler) Register(ctx context.Context, req *authv1message.RegisterRequest) (*authv1message.RegisterResponse, error) {
+	return h.registerAccount(ctx, req, h.registerHandler.Handle)
+}
+
+// RegisterSystemBot is a bootstrap dependency, not a registered RPC.
+func (h *GRPCHandler) RegisterSystemBot(ctx context.Context, req *authv1message.RegisterRequest) (*authv1message.RegisterResponse, error) {
+	if h.registerHandler == nil {
+		return nil, status.Error(codes.Unimplemented, "registration unavailable")
+	}
+	return h.registerAccount(ctx, req, h.registerHandler.Provision)
+}
+
+func (h *GRPCHandler) RegisterVerified(ctx context.Context, req *authv1message.RegisterVerifiedRequest) (*authv1message.RegisterVerifiedResponse, error) {
+	if req.GetRegistration() == nil {
+		return nil, status.Error(codes.InvalidArgument, "registration is required")
+	}
+	response, err := h.Register(ctx, req.GetRegistration())
+	if err != nil {
+		return nil, err
+	}
+	return &authv1message.RegisterVerifiedResponse{Message: response.Message}, nil
+}
+
+func (h *GRPCHandler) registerAccount(
+	ctx context.Context, req *authv1message.RegisterRequest,
+	handle func(context.Context, command.RegisterCommand) (*command.RegisterResult, error),
 ) (*authv1message.RegisterResponse, error) {
 	// Gender and date of birth are asked in onboarding; registration may leave them unset.
 	var genderStr string
@@ -319,7 +341,8 @@ func (h *GRPCHandler) Register(
 		return nil, status.Errorf(codes.Unimplemented, "method Register not implemented")
 	}
 
-	res, err := h.registerHandler.Handle(ctx, command.RegisterCommand{
+	res, err := handle(ctx, command.RegisterCommand{
+		OTPProof:    req.OtpProof,
 		Identifier:  req.Identifier,
 		Password:    req.Password,
 		FullName:    req.FullName,
@@ -405,9 +428,10 @@ func (h *GRPCHandler) VerifyOTP(
 		return nil, status.Errorf(codes.InvalidArgument, "xác thực OTP thất bại: %v", err)
 	}
 	return &authv1message.VerifyOTPResponse{
-		Valid:      res.Valid,
-		ResetToken: res.ResetToken,
-		Message:    res.Message,
+		Valid:             res.Valid,
+		ResetToken:        res.ResetToken,
+		RegistrationProof: res.RegistrationProof,
+		Message:           res.Message,
 	}, nil
 }
 
@@ -1017,4 +1041,41 @@ func (c *ConnectAuthHandler) UnlockUser(
 		return nil, err
 	}
 	return res, nil
+}
+
+func (c *ConnectAuthHandler) RegisterVerified(ctx context.Context, req *authv1message.RegisterVerifiedRequest) (*authv1message.RegisterVerifiedResponse, error) {
+	return c.grpcHandler.RegisterVerified(ctx, req)
+}
+
+func (h *GRPCHandler) GetMobileOAuthLoginURL(ctx context.Context, req *authv1message.GetMobileOAuthLoginURLRequest) (*authv1message.GetMobileOAuthLoginURLResponse, error) {
+	if h.getOAuthLoginURLHandler == nil {
+		return nil, status.Error(codes.Unimplemented, "mobile oauth unavailable")
+	}
+	loginURL, state, err := h.getOAuthLoginURLHandler.HandleMobile(ctx, req.Provider, req.CodeChallenge, req.ReturnUri)
+	if err != nil {
+		return nil, status.Error(codes.FailedPrecondition, "mobile oauth is not configured or the request is invalid")
+	}
+	return &authv1message.GetMobileOAuthLoginURLResponse{LoginUrl: loginURL, State: state}, nil
+}
+
+func (h *GRPCHandler) LoginWithMobileOAuth(ctx context.Context, req *authv1message.LoginWithMobileOAuthRequest) (*authv1message.LoginWithMobileOAuthResponse, error) {
+	if h.oauthLoginHandler == nil {
+		return nil, status.Error(codes.Unimplemented, "mobile oauth unavailable")
+	}
+	access, refresh, userID, err := h.oauthLoginHandler.HandleMobile(ctx, req.Provider, req.Code, req.State, req.CodeVerifier)
+	if err != nil {
+		if errors.Is(err, derror.ErrUserLocked) || errors.Is(err, derror.ErrUserSuspended) {
+			return nil, status.Error(codes.PermissionDenied, "account is unavailable")
+		}
+		return nil, status.Error(codes.Unauthenticated, "mobile sign-in failed; start a new sign-in")
+	}
+	return &authv1message.LoginWithMobileOAuthResponse{AccessToken: access, RefreshToken: refresh, UserId: userID}, nil
+}
+
+func (c *ConnectAuthHandler) GetMobileOAuthLoginURL(ctx context.Context, req *authv1message.GetMobileOAuthLoginURLRequest) (*authv1message.GetMobileOAuthLoginURLResponse, error) {
+	return c.grpcHandler.GetMobileOAuthLoginURL(ctx, req)
+}
+
+func (c *ConnectAuthHandler) LoginWithMobileOAuth(ctx context.Context, req *authv1message.LoginWithMobileOAuthRequest) (*authv1message.LoginWithMobileOAuthResponse, error) {
+	return c.grpcHandler.LoginWithMobileOAuth(ctx, req)
 }

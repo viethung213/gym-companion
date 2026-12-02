@@ -78,8 +78,39 @@ func (h *OAuthLoginHandler) Handle(ctx context.Context, cmd OAuthLoginCommand) (
 		return "", "", "", fmt.Errorf("oauth exchange failed: %w", err)
 	}
 
+	return h.completeProfileLogin(ctx, cmd.Provider, profile, activeKey)
+}
+
+func (h *OAuthLoginHandler) HandleMobile(
+	ctx context.Context, provider, code, state, verifier string,
+) (string, string, string, error) {
+	mobile, ok := h.oauthServ.(port.MobileOAuthService)
+	if !ok {
+		return "", "", "", fmt.Errorf("mobile oauth unavailable")
+	}
+	redirectURI, err := mobile.ValidateMobileState(ctx, provider, state, verifier)
+	if err != nil {
+		return "", "", "", fmt.Errorf("mobile oauth proof: %w", err)
+	}
+	activeKey, err := h.keyRepo.GetActiveKey(ctx)
+	if err != nil {
+		return "", "", "", fmt.Errorf("active signing key: %w", err)
+	}
+	profile, err := mobile.ExchangeMobileCodeForProfile(ctx, provider, code, redirectURI, verifier)
+	if err != nil {
+		return "", "", "", fmt.Errorf("mobile oauth exchange: %w", err)
+	}
+	return h.completeProfileLogin(ctx, provider, profile, activeKey)
+}
+
+func (h *OAuthLoginHandler) completeProfileLogin(
+	ctx context.Context, provider string, profile *port.OAuthUserProfile, activeKey *port.JWKRecord,
+) (string, string, string, error) {
+	if profile == nil || profile.ID == "" {
+		return "", "", "", derror.ErrUnauthorized
+	}
 	// 4. Query user by Social Identity (GoogleID / FacebookID)
-	user, err := h.userRepo.FindByIdentity(ctx, cmd.Provider, profile.ID)
+	user, err := h.userRepo.FindByIdentity(ctx, provider, profile.ID)
 	if err != nil && !errors.Is(err, derror.ErrUserNotFound) {
 		return "", "", "", fmt.Errorf("find user by social id: %w", err)
 	}
@@ -103,7 +134,7 @@ func (h *OAuthLoginHandler) Handle(ctx context.Context, cmd OAuthLoginCommand) (
 	err = h.txManager.WithTransaction(ctx, func(txCtx context.Context) error {
 		if user == nil {
 			if !profile.EmailVerified {
-				return fmt.Errorf("cannot register social account: email %s is not verified by provider %s", profile.Email, cmd.Provider)
+				return fmt.Errorf("cannot register social account: email %s is not verified by provider %s", profile.Email, provider)
 			}
 			// Register new user with OAuth identity
 			newUserID := uuid.New().String()
@@ -113,7 +144,7 @@ func (h *OAuthLoginHandler) Handle(ctx context.Context, cmd OAuthLoginCommand) (
 			})
 			socialIdentity := aggregate.NewIdentity(
 				uuid.New().String(),
-				cmd.Provider,
+				provider,
 				profile.ID,
 				"",
 				metaJSON,

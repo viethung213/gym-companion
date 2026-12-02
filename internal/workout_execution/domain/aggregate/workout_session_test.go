@@ -703,3 +703,41 @@ func TestWorkoutSession_AbortEventCarriesTheReasonCategoryOnly(t *testing.T) {
 		}
 	}
 }
+
+func TestWorkoutSession_TimedSet(t *testing.T) {
+	session, err := aggregate.NewWorkoutSession("timed", "athlete", "plan")
+	if err != nil {
+		t.Fatal(err)
+	}
+	set := aggregate.WorkoutSetLog{ExerciseID: "plank", SetNumber: 1, TargetDurationSeconds: 30, ActualDurationSeconds: 25}
+	if err := session.LogSetAtVersion(set, 0); err != nil {
+		t.Fatal(err)
+	}
+	set.ActualDurationSeconds = 35
+	if err := session.LogSetAtVersion(set, 1); err != nil {
+		t.Fatal(err)
+	}
+	if got := session.Sets()[0]; got.ActualDurationSeconds != 35 || got.Version != 2 {
+		t.Fatalf("unexpected timed set: %+v", got)
+	}
+	if session.CalculateTotalVolume() != 0 {
+		t.Fatal("seconds must not contribute to repetition volume")
+	}
+	if err := session.LogSetAtVersion(set, 1); !errors.Is(err, derror.ErrSetVersionConflict) {
+		t.Fatalf("stale version: %v", err)
+	}
+	legacy := aggregate.WorkoutSetLog{ExerciseID: "plank", SetNumber: 1, TargetReps: 30, ActualReps: 25}
+	if err := session.LogSet(legacy); !errors.Is(err, derror.ErrInvalidInput) {
+		t.Fatalf("legacy overwrite: %v", err)
+	}
+	for _, invalid := range []aggregate.WorkoutSetLog{
+		{ExerciseID: "plank", SetNumber: 2, TargetDurationSeconds: 30},
+		{ExerciseID: "plank", SetNumber: 2, TargetDurationSeconds: -1, ActualDurationSeconds: 10},
+		{ExerciseID: "plank", SetNumber: 2, TargetDurationSeconds: 30, ActualDurationSeconds: 14401},
+		{ExerciseID: "plank", SetNumber: 2, TargetDurationSeconds: 30, ActualDurationSeconds: 25, ActualReps: 1},
+	} {
+		if err := session.LogSet(invalid); !errors.Is(err, derror.ErrInvalidInput) {
+			t.Fatalf("invalid timed set accepted: %+v, %v", invalid, err)
+		}
+	}
+}

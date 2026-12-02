@@ -193,10 +193,10 @@ func Initialize(ctx context.Context, deps ModuleDeps) (*authGRPC.GRPCHandler, fu
 	otpRepo := persistence.NewOTPRepository(gormDB)
 	resetTokenRepo := persistence.NewPasswordResetTokenRepository(gormDB)
 
-	registerHandler := command.NewRegisterHandler(userRepo, argon2Hasher, eventRecorder, txManager)
+	registerHandler := command.NewRegisterHandler(userRepo, argon2Hasher, eventRecorder, txManager).WithOTPRepository(otpRepo).WithOTPRepository(otpRepo)
 	credentialsLoginHandler := command.NewCredentialsLoginHandler(userRepo, argon2Hasher, keyRepo, tokenServ, sessRepo)
 	sendOTPHandler := command.NewSendOTPHandler(otpRepo, argon2Hasher, eventRecorder, txManager)
-	verifyOTPHandler := command.NewVerifyOTPHandler(otpRepo, resetTokenRepo, userRepo, argon2Hasher)
+	verifyOTPHandler := command.NewVerifyOTPHandler(otpRepo, resetTokenRepo, userRepo, argon2Hasher, txManager)
 	changePasswordHandler := command.NewChangePasswordHandler(userRepo, argon2Hasher)
 	resetPasswordHandler := command.NewResetPasswordHandler(resetTokenRepo, userRepo, argon2Hasher, txManager)
 	brandRepo := persistence.NewBrandRequestRepository(gormDB)

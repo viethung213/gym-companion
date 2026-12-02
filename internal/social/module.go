@@ -117,7 +117,7 @@ func Initialize(ctx context.Context, deps ModuleDeps) (*socialGRPC.GRPCHandler, 
 	getActivityFeedHandler := query.NewGetActivityFeedHandler(
 		followRepo, feedItemRepo, interactionRepo, userSnapshotRepo, feedOpts...,
 	)
-	getUserProfileFeedHandler := query.NewGetUserProfileFeedHandler(feedItemRepo, userSnapshotRepo)
+	getUserProfileFeedHandler := query.NewGetUserProfileFeedHandler(feedItemRepo, userSnapshotRepo, followRepo)
 	getSocialSummaryHandler := query.NewGetSocialSummaryHandler(followRepo, feedItemRepo, userSnapshotRepo)
 	getFollowersHandler := query.NewGetFollowersHandler(followRepo, userSnapshotRepo)
 	getFollowingHandler := query.NewGetFollowingHandler(followRepo, userSnapshotRepo)

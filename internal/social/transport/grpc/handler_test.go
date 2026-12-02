@@ -244,7 +244,7 @@ func setupTestHandler() *socialGRPC.GRPCHandler {
 		command.NewAddCommentHandler(iRepo, feedRepo, uRepo, pub, tx),
 		command.NewDeleteCommentHandler(iRepo, feedRepo, tx),
 		query.NewGetActivityFeedHandler(fRepo, feedRepo, iRepo, uRepo),
-		query.NewGetUserProfileFeedHandler(feedRepo, uRepo),
+		query.NewGetUserProfileFeedHandler(feedRepo, uRepo, fRepo),
 		query.NewGetSocialSummaryHandler(fRepo, feedRepo, uRepo),
 		query.NewGetFollowersHandler(fRepo, uRepo),
 		query.NewGetFollowingHandler(fRepo, uRepo),
@@ -252,7 +252,7 @@ func setupTestHandler() *socialGRPC.GRPCHandler {
 		query.NewListReactionsHandler(iRepo, uRepo),
 		query.NewSearchUsersHandler(uRepo, fRepo),
 		query.NewSearchPostsHandler(feedRepo, iRepo, uRepo),
-	)
+	).WithGetFeedItem(query.NewGetFeedItemHandler(feedRepo, fRepo, iRepo, uRepo))
 }
 
 func contextWithUser(userID string) context.Context {
@@ -412,7 +412,7 @@ func TestGRPCHandler_ListReactions(t *testing.T) {
 	}
 
 	// 3. List reactions
-	res, err := h.ListReactions(context.Background(), &socialv1message.ListReactionsRequest{
+	res, err := h.ListReactions(authCtx, &socialv1message.ListReactionsRequest{
 		FeedItemId: postID,
 	})
 	if err != nil {

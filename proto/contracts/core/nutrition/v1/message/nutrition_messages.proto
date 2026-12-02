@@ -175,6 +175,12 @@ message MealScheduleItem {
   string scheduled_time = 2; // e.g. "07:00", "12:00", "15:30", "19:00"
 }
 
+message GetMealScheduleRequest {}
+
+message GetMealScheduleResponse {
+  repeated MealScheduleItem schedules = 1;
+}
+
 message UpdateMealScheduleRequest {
   repeated MealScheduleItem schedules = 1;
 }

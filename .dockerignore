@@ -7,4 +7,6 @@ docs
 tests
 *.exe
 *.log
+.env*
+!.env*.example
 

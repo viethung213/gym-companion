@@ -655,3 +655,44 @@ func TestTxManager(t *testing.T) {
 		t.Fatalf("WithTransaction error: %v", err)
 	}
 }
+
+func TestDeviceTokenOwnershipAndUnregister(t *testing.T) {
+	sqlDB, db := setupTestDB(t)
+	defer sqlDB.Close()
+	repo := persistence.NewDeviceRepository(db)
+	ctx := context.Background()
+	alice, err := aggregate.NewDevice("owner-a", "alice", "installation-token", vo.DeviceTypeAndroid)
+	if err != nil {
+		t.Fatal(err)
+	}
+	bob, err := aggregate.NewDevice("owner-b", "bob", "installation-token", vo.DeviceTypeAndroid)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := repo.Save(ctx, alice); err != nil {
+		t.Fatal(err)
+	}
+	if err := repo.Save(ctx, bob); err != nil {
+		t.Fatal(err)
+	}
+	previous, err := repo.GetActiveDevicesByUserID(ctx, "alice")
+	if err != nil || len(previous) != 0 {
+		t.Fatalf("previous token owner still active: %v", err)
+	}
+	alice.Deactivate()
+	if err := repo.Save(ctx, alice); err != nil {
+		t.Fatal(err)
+	}
+	current, err := repo.GetActiveDevicesByUserID(ctx, "bob")
+	if err != nil || len(current) != 1 {
+		t.Fatalf("old logout affected new token owner: %v", err)
+	}
+	bob.Deactivate()
+	if err := repo.Save(ctx, bob); err != nil {
+		t.Fatal(err)
+	}
+	current, err = repo.GetActiveDevicesByUserID(ctx, "bob")
+	if err != nil || len(current) != 0 {
+		t.Fatalf("false device state was lost in GORM upsert: %v", err)
+	}
+}

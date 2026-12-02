@@ -148,7 +148,10 @@ func run() error {
 	if err != nil {
 		return fmt.Errorf("initialize coaching module: %w", err)
 	}
-	defer shutdownCoaching()
+	defer func() {
+		cancel()
+		shutdownCoaching()
+	}()
 
 	// Initialize Redis Client
 	redisClient, rErr := redisRegistry.GetClient()
