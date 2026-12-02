@@ -15,7 +15,14 @@ import (
 	valueobject "github.com/viethung213/gym-companion/internal/solo_match/domain/value_object"
 )
 
-const inviteLifetime = 10 * time.Minute
+const (
+	inviteLifetime        = 10 * time.Minute
+	inviteCodeAttempts    = 3
+	inviteUpdatedSignal   = "updated"
+	defaultChallengerName = "Challenger"
+	inviteRecoveryTimeout = 2 * time.Second
+	invitePublishTimeout  = time.Second
+)
 
 type InviteDependencies struct {
 	Store   port.InviteStore
@@ -69,7 +76,7 @@ func (s *InviteService) Create(
 			return err
 		}
 		now := s.deps.Now().UTC()
-		for range 3 {
+		for range inviteCodeAttempts {
 			candidate := &entity.Invite{
 				Code: valueobject.NewInviteCode().String(), InviterID: inviterID, InviteeID: inviteeID,
 				CreatedAt: now, ExpiresAt: now.Add(inviteLifetime),
@@ -106,7 +113,7 @@ func (s *InviteService) Get(ctx context.Context, code string) (*PublicInvite, er
 	if err != nil {
 		return nil, fmt.Errorf("find inviter profile: %w", err)
 	}
-	view := &PublicInvite{DisplayName: "Challenger", ExpiresAt: invite.ExpiresAt}
+	view := &PublicInvite{DisplayName: defaultChallengerName, ExpiresAt: invite.ExpiresAt}
 	if snapshot != nil {
 		view.DisplayName = snapshot.DisplayName()
 		view.AvatarURL = snapshot.AvatarURL()
@@ -132,7 +139,7 @@ func (s *InviteService) Notify(
 		if err != nil {
 			return fmt.Errorf("find inviter for notification: %w", err)
 		}
-		name := "Challenger"
+		name := defaultChallengerName
 		if snapshot != nil {
 			name = snapshot.DisplayName()
 		}
@@ -194,11 +201,15 @@ func (s *InviteService) Accept(
 		return match, nil
 	}
 	if claimed {
-		recoveryCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 2*time.Second)
+		recoveryCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), inviteRecoveryTimeout)
 		defer cancel()
 		recovered, recoveryErr := s.replay(recoveryCtx, code, acceptorID)
 		if recoveryErr == nil {
 			return recovered, nil
+		}
+		if errors.Is(recoveryErr, derror.ErrInviteNotFound) {
+			slog.ErrorContext(ctx, "Invite closed after match creation failed", "error", txErr)
+			return nil, derror.ErrInviteNotFound
 		}
 	}
 	if errors.Is(txErr, derror.ErrInviteNotFound) {
@@ -346,7 +357,7 @@ func (s *InviteService) resolve(
 }
 
 func (s *InviteService) finish(ctx context.Context, code, matchID string, outcome entity.InviteOutcome) {
-	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), time.Second)
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), invitePublishTimeout)
 	defer cancel()
 	if changed, err := s.deps.Store.Finish(ctx, code, matchID, outcome); err != nil {
 		slog.WarnContext(ctx, "Could not store solo invite result", "error", err)
@@ -356,7 +367,7 @@ func (s *InviteService) finish(ctx context.Context, code, matchID string, outcom
 }
 
 func (s *InviteService) signal(ctx context.Context, code string) {
-	if err := s.deps.Store.PublishInviteEvent(ctx, code, "updated"); err != nil {
+	if err := s.deps.Store.PublishInviteEvent(ctx, code, inviteUpdatedSignal); err != nil {
 		slog.WarnContext(ctx, "Could not notify solo invite watchers", "error", err)
 	}
 }

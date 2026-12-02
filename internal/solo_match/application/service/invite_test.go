@@ -7,13 +7,47 @@ import (
 	"time"
 
 	"github.com/alicebob/miniredis/v2"
+	"github.com/google/uuid"
 	"github.com/redis/go-redis/v9"
 	"github.com/viethung213/gym-companion/internal/solo_match/application/port"
 	"github.com/viethung213/gym-companion/internal/solo_match/application/service"
 	"github.com/viethung213/gym-companion/internal/solo_match/domain/aggregate"
 	"github.com/viethung213/gym-companion/internal/solo_match/domain/derror"
+	"github.com/viethung213/gym-companion/internal/solo_match/domain/entity"
 	"github.com/viethung213/gym-companion/internal/solo_match/infrastructure/matchmaker"
 )
+
+type unavailableStarter struct{}
+
+func (unavailableStarter) StartInvite(context.Context, string, string, string) (*aggregate.SoloMatch, error) {
+	return nil, errors.New("exercise service unavailable")
+}
+
+type testInviteSnapshots struct{}
+
+func (testInviteSnapshots) FindByUserID(_ context.Context, id string) (*entity.UserSnapshot, error) {
+	return entity.NewUserSnapshot(id, "Athlete", "", time.Now())
+}
+
+type testInviteNotifier struct{ recipients []string }
+
+func (n *testInviteNotifier) QueueInviteNotification(_ context.Context, invite *entity.Invite, _ string) error {
+	n.recipients = append(n.recipients, invite.InviteeID)
+	return nil
+}
+
+type collidingInviteStore struct {
+	port.InviteStore
+	attempts int
+}
+
+func (s *collidingInviteStore) Create(ctx context.Context, invite *entity.Invite, force bool) (*entity.Invite, string, error) {
+	s.attempts++
+	if s.attempts == 1 {
+		return nil, "", derror.ErrInviteCodeCollision
+	}
+	return s.InviteStore.Create(ctx, invite, force)
+}
 
 type unavailableInviteSubscription struct{ port.InviteStore }
 
@@ -34,6 +68,78 @@ func (r *memRepo) FindByID(_ context.Context, id string) (*aggregate.SoloMatch, 
 		}
 	}
 	return nil, nil
+}
+
+func TestInviteService_RecipientChangeAndNotification(t *testing.T) {
+	rdb := redis.NewClient(&redis.Options{Addr: miniredis.RunT(t).Addr()})
+	t.Cleanup(func() { _ = rdb.Close() })
+	store := &collidingInviteStore{InviteStore: matchmaker.NewRedisInviteStore(rdb)}
+	notifier := &testInviteNotifier{}
+	repo := newMemRepo()
+	svc := service.NewInviteService(&service.InviteDependencies{
+		Store: store, Matches: repo, Queue: emptyQueue{},
+		Players: &memLock{held: map[string]bool{}}, Snapshots: testInviteSnapshots{}, Notifier: notifier, Now: time.Now,
+	})
+	ctx := t.Context()
+	inviter, oldRecipient, newRecipient := uuid.NewString(), uuid.NewString(), uuid.NewString()
+	if _, err := svc.Create(ctx, inviter, inviter, false); !errors.Is(err, derror.ErrInvalidInvitee) {
+		t.Fatalf("self as recipient: %v", err)
+	}
+	oldLink, err := svc.Create(ctx, inviter, oldRecipient, false)
+	if err != nil || store.attempts != 2 {
+		t.Fatalf("create after collision: %v, attempts %d", err, store.attempts)
+	}
+	if queued, err := svc.Notify(ctx, oldLink, newRecipient); err != nil || queued {
+		t.Fatalf("notification requested for other recipient: queued=%v, err=%v", queued, err)
+	}
+	if _, err := svc.Create(ctx, inviter, newRecipient, false); !errors.Is(err, derror.ErrInviteRecipientChanged) {
+		t.Fatalf("unconfirmed replacement: %v", err)
+	}
+	newLink, err := svc.Create(ctx, inviter, newRecipient, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		queued, err := svc.Notify(ctx, newLink, newRecipient)
+		if err != nil || !queued {
+			t.Fatalf("notification: queued=%v, err=%v", queued, err)
+		}
+	}
+	if len(notifier.recipients) != 2 || notifier.recipients[0] != newRecipient || notifier.recipients[1] != newRecipient {
+		t.Fatalf("unexpected notifications: %v", notifier.recipients)
+	}
+	if err := svc.Cancel(ctx, newLink.Code, inviter); err != nil {
+		t.Fatal(err)
+	}
+	result, err := store.Result(ctx, newLink.Code)
+	if err != nil || result == nil || result.Status != entity.InviteCancelled {
+		t.Fatalf("cancel: %+v, %v", result, err)
+	}
+}
+
+func TestInviteService_PostClaimFailureClosesInvite(t *testing.T) {
+	rdb := redis.NewClient(&redis.Options{Addr: miniredis.RunT(t).Addr()})
+	t.Cleanup(func() { _ = rdb.Close() })
+	store := matchmaker.NewRedisInviteStore(rdb)
+	svc := service.NewInviteService(&service.InviteDependencies{
+		Store: store, Matches: newMemRepo(), Queue: emptyQueue{},
+		Players: &memLock{held: map[string]bool{}}, Starter: unavailableStarter{}, Now: time.Now,
+	})
+	ctx := t.Context()
+	invite, err := svc.Create(ctx, "alice", "", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.Accept(ctx, invite.Code, "bob"); !errors.Is(err, derror.ErrInviteNotFound) {
+		t.Fatalf("terminal accept failure: %v", err)
+	}
+	result, err := store.Result(ctx, invite.Code)
+	if err != nil || result == nil || result.Status != entity.InviteFailed {
+		t.Fatalf("terminal invite: %+v, %v", result, err)
+	}
+	if _, err := svc.Create(ctx, "alice", "", false); err != nil {
+		t.Fatalf("create another invite: %v", err)
+	}
 }
 
 func TestInviteService_AcceptReplayReturnsOnlyClaimantsMatch(t *testing.T) {
