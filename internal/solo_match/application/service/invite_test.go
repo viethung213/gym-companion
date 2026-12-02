@@ -59,6 +59,50 @@ type emptyQueue struct{}
 
 func (emptyQueue) IsUserInQueue(context.Context, string) (bool, error) { return false, nil }
 
+type inviteTestQueue map[string]bool
+
+func (q inviteTestQueue) IsUserInQueue(_ context.Context, userID string) (bool, error) {
+	return q[userID], nil
+}
+
+func TestInviteService_BusyInviterKeepsOpenLink(t *testing.T) {
+	rdb := redis.NewClient(&redis.Options{Addr: miniredis.RunT(t).Addr()})
+	t.Cleanup(func() { _ = rdb.Close() })
+	store := matchmaker.NewRedisInviteStore(rdb)
+	queue := inviteTestQueue{"alice": true}
+	svc := service.NewInviteService(&service.InviteDependencies{
+		Store: store, Matches: newMemRepo(), Queue: queue,
+		Players: &memLock{held: map[string]bool{}}, Snapshots: testInviteSnapshots{}, Now: time.Now,
+	})
+	ctx := t.Context()
+	if _, err := svc.Create(ctx, "alice", "", false); !errors.Is(err, derror.ErrUserAlreadyInQueue) {
+		t.Fatalf("create while queued: %v", err)
+	}
+	delete(queue, "alice")
+	invite, err := svc.Create(ctx, "alice", "", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	queue["alice"] = true
+	if _, err := svc.Accept(ctx, invite.Code, "bob"); !errors.Is(err, derror.ErrInviterBusy) {
+		t.Fatalf("accept while inviter is queued: %v", err)
+	}
+	view, err := store.Get(ctx, invite.Code)
+	if err != nil || view == nil {
+		t.Fatalf("busy inviter lost the open link: %v", err)
+	}
+	public, err := svc.Get(ctx, invite.Code)
+	if err != nil || public == nil || public.DisplayName != "Athlete" || !public.ExpiresAt.Equal(invite.ExpiresAt) {
+		t.Fatalf("public invite details: %+v, %v", public, err)
+	}
+	if err := svc.Cancel(ctx, invite.Code, "bob"); !errors.Is(err, derror.ErrInviteNotFound) {
+		t.Fatalf("cancel by a non-owner: %v", err)
+	}
+	if missing, err := svc.Get(ctx, "ZZZZZZZZ"); err != nil || missing != nil {
+		t.Fatalf("unknown invite details: %+v, %v", missing, err)
+	}
+}
+
 func (r *memRepo) FindByID(_ context.Context, id string) (*aggregate.SoloMatch, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -110,6 +154,12 @@ func TestInviteService_RecipientChangeAndNotification(t *testing.T) {
 	}
 	if err := svc.Cancel(ctx, newLink.Code, inviter); err != nil {
 		t.Fatal(err)
+	}
+	if err := svc.Cancel(ctx, newLink.Code, inviter); err != nil {
+		t.Fatalf("repeat cancellation: %v", err)
+	}
+	if queued, err := svc.Notify(ctx, newLink, newRecipient); queued || !errors.Is(err, derror.ErrInviteNotFound) {
+		t.Fatalf("notification for a cancelled invitation: queued=%v, err=%v", queued, err)
 	}
 	result, err := store.Result(ctx, newLink.Code)
 	if err != nil || result == nil || result.Status != entity.InviteCancelled {
