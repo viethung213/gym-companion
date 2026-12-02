@@ -48,7 +48,7 @@ func (echoTrackingHandler) StreamSoloMatchTracking(ctx context.Context, stream w
 		if value == "invalid" {
 			return connect.NewError(connect.CodeFailedPrecondition, "form invalid")
 		}
-		if err := stream.Send(&workoutmessage.StreamSoloMatchTrackingResponse{AudioCue: value}); err != nil {
+		if err := stream.Send(&workoutmessage.StreamSoloMatchTrackingResponse{RepPhase: value}); err != nil {
 			return err
 		}
 	}
@@ -112,8 +112,8 @@ func testNativeGRPCBidi(t *testing.T, throughProxy bool) {
 		if err := stream.RecvMsg(&response); err != nil {
 			t.Fatal(err)
 		}
-		if response.AudioCue != value {
-			t.Fatalf("got %q, want %q before closing the request stream", response.AudioCue, value)
+		if response.GetRepPhase() != value {
+			t.Fatalf("got %q, want %q before closing the request stream", response.GetRepPhase(), value)
 		}
 	}
 	if err := stream.CloseSend(); err != nil {

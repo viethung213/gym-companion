@@ -88,7 +88,7 @@ func TestFixtureNativeRPCsOverTLSProxy(t *testing.T) {
 			t.Fatal(err)
 		}
 		response, err := stream.Recv()
-		if err != nil || response.GetAudioCue() != value {
+		if err != nil || response.GetRepPhase() != value {
 			t.Fatalf("got response %+v, error %v", response, err)
 		}
 	}

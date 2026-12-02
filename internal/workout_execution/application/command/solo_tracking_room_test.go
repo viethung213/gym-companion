@@ -14,9 +14,10 @@ import (
 func TestSoloTrackingRoom_RoomFull_BlocksThirdParticipant(t *testing.T) {
 	ctx := context.Background()
 	rule := &vo.ExerciseMotionRule{
+		SchemaVersion: "2.0",
 		ExerciseID:    "plank_01",
 		ChallengeType: vo.ChallengeTypeDuration,
-		Rules:         []vo.RuleCriterion{{Name: "body_incline"}},
+		Rules:         []vo.RuleCriterion{{Metric: "body_incline"}},
 	}
 	ruleProv := &mockRuleProvider{rule: rule}
 	liveSync := &mockLiveSyncPort{}
@@ -47,10 +48,11 @@ func TestSoloTrackingRoom_RoomFull_BlocksThirdParticipant(t *testing.T) {
 func TestSoloTrackingRoom_ExerciseMismatch(t *testing.T) {
 	ctx := context.Background()
 	rulePlank := &vo.ExerciseMotionRule{
+		SchemaVersion: "2.0",
 		ExerciseID:    "plank_01",
 		ChallengeType: vo.ChallengeTypeDuration,
-		MinConfidence: 0.5,
-		Rules:         []vo.RuleCriterion{{Name: "body_incline"}},
+		MinConfidence: 0.25,
+		Rules:         []vo.RuleCriterion{{Metric: "body_incline"}},
 	}
 	rulePushup := &vo.ExerciseMotionRule{
 		ExerciseID:    "push_up_01",
@@ -85,17 +87,21 @@ func TestSoloTrackingRoom_ExerciseMismatch(t *testing.T) {
 func TestSoloTrackingRoom_WaitingOpponent_DoesNotCountReps(t *testing.T) {
 	ctx := context.Background()
 	rule := &vo.ExerciseMotionRule{
+		SchemaVersion: "2.0",
 		ExerciseID:    "plank_01",
 		ChallengeType: vo.ChallengeTypeDuration,
-		MinConfidence: 0.5,
+		MinConfidence: 0.25,
 		Rules: []vo.RuleCriterion{
 			{
-				Name:    "spine",
-				Formula: vo.FormulaAngle3D,
-				Joints:  []int{11, 23, 27},
-				ValidRange: vo.ValidAngleRange{
-					Min: 165.0,
-					Max: 195.0,
+				Metric:        "spine",
+				ErrorCode:     "ERR_SPINE",
+				ApplyInPhases: []string{"all"},
+				Compute: vo.ComputeSpec{
+					Formula: "angle3p(P[5], P[11], P[15])",
+				},
+				Ranges: []vo.RuleRange{
+					{Severity: 0, Min: f64Ptr(165.0), Max: f64Ptr(195.0)},
+					{Severity: 2, Min: f64Ptr(0.0), Max: f64Ptr(165.0), ErrorCode: "ERR_SPINE"},
 				},
 			},
 		},
@@ -130,9 +136,6 @@ func TestSoloTrackingRoom_WaitingOpponent_DoesNotCountReps(t *testing.T) {
 	// Must NOT accumulate confirmed value while WAITING
 	if res.MyConfirmedValue != 0 {
 		t.Errorf("expected 0 confirmed value while waiting, got %d", res.MyConfirmedValue)
-	}
-	if res.AudioCue != "Đang chờ đối thủ vào phòng..." {
-		t.Errorf("expected waiting audio cue, got %s", res.AudioCue)
 	}
 
 	// Now opponent joins

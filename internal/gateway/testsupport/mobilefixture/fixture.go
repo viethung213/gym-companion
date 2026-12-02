@@ -242,7 +242,7 @@ func (h *handler) StreamSoloMatchTracking(stream workoutservice.WorkoutExecution
 		if value == "invalid" {
 			return status.Error(codes.FailedPrecondition, "form không hợp lệ")
 		}
-		if err := stream.Send(&workoutmessage.StreamSoloMatchTrackingResponse{AudioCue: value}); err != nil {
+		if err := stream.Send(&workoutmessage.StreamSoloMatchTrackingResponse{RepPhase: value}); err != nil {
 			return err
 		}
 	}

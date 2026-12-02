@@ -26,7 +26,6 @@ type StreamFrameResult struct {
 	OpponentFormScore       float32
 	OpponentStatus          string
 	DetectedErrors          []string
-	AudioCue                string
 	RemainingCeilingSeconds int32
 	MatchEnded              bool
 	CurrentAngle            float32
@@ -257,8 +256,16 @@ func (s *SoloTrackingService) ProcessFrame(
 		referee.SetCameraAngle(activeView)
 	}
 
-	// 1. Evaluate form against declarative rules filtered by camera view
-	evalResult := s.ruleEvaluator.Evaluate(landmarks, rule, activeView)
+	// 1. Update rest baselines / rep travel and evaluate form against v2.0 declarative rules
+	var formulaEngine *service.FormulaEngine
+	if defaultEval, ok := s.ruleEvaluator.(*service.DefaultRuleEvaluator); ok {
+		formulaEngine = defaultEval.Engine()
+	}
+	referee.UpdateLandmarksState(landmarks, formulaEngine)
+
+	evalResult := s.ruleEvaluator.EvaluateFrame(landmarks, rule, activeView, &service.EvaluationContext{
+		BaselinesY: referee.BaselinesY(),
+	})
 
 	wasCompletedBefore := referee.IsCompleted()
 
@@ -316,13 +323,6 @@ func (s *SoloTrackingService) ProcessFrame(
 		}
 	}
 
-	audioCue := referee.ConfirmedAudioCue()
-	if referee.IsWaiting() {
-		if audioCue == "" {
-			audioCue = "Đang chờ đối thủ vào phòng..."
-		}
-	}
-
 	matchEnded := referee.IsCompleted() && (oppStatus == "COMPLETED" || oppStatus == "SPECTATING" || oppStatus == "ABORTED")
 	if matchEnded && referee.IsCompleted() {
 		referee.MarkCompleted(referee.CompletionReason())
@@ -338,7 +338,6 @@ func (s *SoloTrackingService) ProcessFrame(
 		OpponentFormScore:       oppScore,
 		OpponentStatus:          oppStatus,
 		DetectedErrors:          referee.ConfirmedErrors(),
-		AudioCue:                audioCue,
 		RemainingCeilingSeconds: referee.RemainingCeilingSeconds(),
 		MatchEnded:              matchEnded,
 		CurrentAngle:            referee.CurrentAngle(),

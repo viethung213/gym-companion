@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"os"
+	"strings"
 	"sync"
 	"time"
 
@@ -253,6 +255,7 @@ func RegisterWebTransport(
 	}
 	wtServer, err := webtransport.New(webtransport.Config{
 		Addr:           wtAddr,
+		PublicHost:     strings.TrimSpace(os.Getenv("WT_PUBLIC_HOST")),
 		InternalSecret: internalSecret,
 		Validator:      validator,
 		Service:        grpcHandler.SoloTrackingService(),

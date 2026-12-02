@@ -155,19 +155,22 @@ type mockEventRecorder = mockOutboxWriter
 func TestSoloTrackingService(t *testing.T) {
 	ctx := context.Background()
 	rule := &vo.ExerciseMotionRule{
+		SchemaVersion: "2.0",
 		ExerciseID:    "plank_01",
 		ChallengeType: vo.ChallengeTypeDuration,
-		MinConfidence: 0.5,
+		MinConfidence: 0.25,
 		Rules: []vo.RuleCriterion{
 			{
-				Name:    "spine",
-				Formula: vo.FormulaAngle3D,
-				Joints:  []int{11, 23, 27},
-				ValidRange: vo.ValidAngleRange{
-					Min: 165.0,
-					Max: 195.0,
+				Metric:        "spine",
+				ErrorCode:     "ERR_BACK_ARCH",
+				ApplyInPhases: []string{"all"},
+				Compute: vo.ComputeSpec{
+					Formula: "angle3p(P[5], P[11], P[15])",
 				},
-				ErrorCodeAbove: "ERR_BACK_ARCH",
+				Ranges: []vo.RuleRange{
+					{Severity: 0, Min: f64Ptr(165.0), Max: f64Ptr(195.0)},
+					{Severity: 2, Min: f64Ptr(0.0), Max: f64Ptr(165.0), ErrorCode: "ERR_BACK_ARCH"},
+				},
 			},
 		},
 	}
@@ -194,11 +197,11 @@ func TestSoloTrackingService(t *testing.T) {
 		t.Fatal("expected non-nil referee and rule")
 	}
 
-	// Frame 1: Valid
+	// Frame 1: Valid COCO-17 straight body line (5 -> 11 -> 15 = 180 deg)
 	landmarks := []vo.SkeletonPoint{
-		{Index: 11, X: -1, Y: 0, Z: 0, Visibility: 0.9},
-		{Index: 23, X: 0, Y: 0, Z: 0, Visibility: 0.9},
-		{Index: 27, X: 1, Y: 0, Z: 0, Visibility: 0.9},
+		{Index: 5, X: 0.2, Y: 0.5, Z: 0, Visibility: 0.9},
+		{Index: 11, X: 0.5, Y: 0.5, Z: 0, Visibility: 0.9},
+		{Index: 15, X: 0.8, Y: 0.5, Z: 0, Visibility: 0.9},
 	}
 	res, err := svc.ProcessFrame(ctx, referee, r, landmarks, 1*time.Second, "match-1", "user-1", "plank_01", "plan-solo-test", "side")
 	if err != nil {
@@ -299,7 +302,7 @@ func TestSoloTrackingService_SubmitSession(t *testing.T) {
 	rule := &vo.ExerciseMotionRule{
 		ExerciseID:    "plank_01",
 		ChallengeType: vo.ChallengeTypeDuration,
-		Rules:         []vo.RuleCriterion{{Name: "body_incline"}},
+		Rules:         []vo.RuleCriterion{{Metric: "body_incline"}},
 	}
 	ruleProv := &mockRuleProvider{rule: rule}
 	outbox := &mockOutboxWriter{}
@@ -348,7 +351,7 @@ func TestSoloTrackingService_ForceCompleteSessionOnCeiling(t *testing.T) {
 	rule := &vo.ExerciseMotionRule{
 		ExerciseID:    "plank_01",
 		ChallengeType: vo.ChallengeTypeDuration,
-		Rules:         []vo.RuleCriterion{{Name: "body_incline"}},
+		Rules:         []vo.RuleCriterion{{Metric: "body_incline"}},
 	}
 	ruleProv := &mockRuleProvider{rule: rule}
 	outbox := &mockOutboxWriter{}
@@ -380,7 +383,7 @@ func TestSoloTrackingService_ForceCompleteSessionOnCeiling_WhenSpectating(t *tes
 	rule := &vo.ExerciseMotionRule{
 		ExerciseID:    "plank_01",
 		ChallengeType: vo.ChallengeTypeDuration,
-		Rules:         []vo.RuleCriterion{{Name: "body_incline"}},
+		Rules:         []vo.RuleCriterion{{Metric: "body_incline"}},
 	}
 	ruleProv := &mockRuleProvider{rule: rule}
 	outbox := &mockOutboxWriter{}
@@ -443,7 +446,7 @@ func TestSoloTrackingService_DisconnectWhileWaitingUsesCheckInDeadline(t *testin
 	ctx := context.Background()
 	rule := &vo.ExerciseMotionRule{
 		ExerciseID: "plank_01", ChallengeType: vo.ChallengeTypeDuration,
-		Rules: []vo.RuleCriterion{{Name: "spine", ValidRange: vo.ValidAngleRange{Min: 165, Max: 195}}},
+		Rules: []vo.RuleCriterion{{Metric: "spine"}},
 	}
 	svc := NewSoloTrackingService(&mockRuleProvider{rule: rule}, nil, &mockLiveSyncPort{}, nil, nil, nil)
 	referee, _, err := svc.InitializeSession(ctx, "waiting-match", "user-1", "plank_01", "DURATION", 600, "plan-1")
@@ -469,8 +472,7 @@ func TestSoloTrackingService_HandleParticipantDisconnect_GracePeriodExpired(t *t
 		MinConfidence: 0.5,
 		Rules: []vo.RuleCriterion{
 			{
-				Name:       "spine",
-				ValidRange: vo.ValidAngleRange{Min: 165, Max: 195},
+				Metric: "spine",
 			},
 		},
 	}
@@ -525,8 +527,7 @@ func TestSoloTrackingService_HandleParticipantDisconnect_Reconnected(t *testing.
 		MinConfidence: 0.5,
 		Rules: []vo.RuleCriterion{
 			{
-				Name:       "spine",
-				ValidRange: vo.ValidAngleRange{Min: 165, Max: 195},
+				Metric: "spine",
 			},
 		},
 	}

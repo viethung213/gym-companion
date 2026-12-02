@@ -10,26 +10,27 @@ import (
 )
 
 const (
-	defaultPoseURL = "https://lqhhwimtzrcrmyfhlizv.supabase.co/storage/v1/object/public/gym-companion-assets/models/pose/halpe_best.onnx"
-	defaultReidURL = "https://lqhhwimtzrcrmyfhlizv.supabase.co/storage/v1/object/public/gym-companion-assets/models/reid/osnet_x0_25_msmt17.onnx"
+	defaultAssetsBaseURL = "https://lqhhwimtzrcrmyfhlizv.supabase.co/storage/v1/object/public/gym-companion-assets"
+	defaultPoseURL       = defaultAssetsBaseURL + "/models/pose/halpe_best.onnx"
+	defaultReidURL       = defaultAssetsBaseURL + "/models/reid/osnet_x0_25_msmt17.onnx"
 )
 
 // motionCameraAngles is the recommended camera angle per AI motion_slug; every
 // slug in data/ai_motion_map.json must be listed.
 func motionCameraAngles() map[string]string {
 	return map[string]string{
-		"bench_press":    "SIDE",
-		"bicep_curl":     "SIDE",
-		"deadlift":       "SIDE",
-		"lateral_raise":  "FRONT",
-		"lunge":          "SIDE",
-		"plank":          "SIDE",
-		"pull_up":        "FRONT",
-		"push_up":        "SIDE",
-		"shoulder_press": "FRONT",
-		"sit_up":         "SIDE",
-		"squat":          "SIDE",
-		"triceps_dip":    "SIDE",
+		"chair_dips":    "SIDE",
+		"glute_bridge":  "SIDE",
+		"jumping_jacks": "FRONT",
+		"lateral_raise": "FRONT",
+		"leg_raise":     "SIDE",
+		"lunge":         "SIDE",
+		"plank":         "SIDE",
+		"push_up":       "SIDE",
+		"side_plank":    "FRONT",
+		"sit_up":        "SIDE",
+		"squat":         "SIDE",
+		"tree_pose":     "FRONT",
 	}
 }
 
@@ -154,8 +155,8 @@ func upsertMotionSpecifications(ctx context.Context, workoutDB *sql.DB, linked [
 			ex.name,
 			defaultPoseURL,
 			defaultReidURL,
-			"rules/"+ex.motionSlug+"_rule.json",
-			"dialogues/"+ex.motionSlug+"_dialogue.json",
+			defaultAssetsBaseURL+"/rules/"+ex.motionSlug+"_rule.json",
+			defaultAssetsBaseURL+"/dialogues/"+ex.motionSlug+"_dialogue.json",
 			angle,
 		); err != nil {
 			return nil, fmt.Errorf("upsert motion specification for exercise %s: %w", ex.id, err)

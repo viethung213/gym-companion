@@ -63,3 +63,37 @@ func TestProxyEngine_RejectsPlainHTTP1(t *testing.T) {
 
 	assert.Equal(t, http.StatusBadGateway, resp.StatusCode)
 }
+
+func TestProxyEngine_WebSocketUsesHTTP1AndPreservesForwardedHost(t *testing.T) {
+	t.Parallel()
+
+	var gotForwardedHost string
+	var gotProtoMajor int
+	backend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotForwardedHost = r.Header.Get("X-Forwarded-Host")
+		gotProtoMajor = r.ProtoMajor
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer backend.Close()
+
+	engine := NewEngine()
+	targetURL, err := url.Parse(backend.URL)
+	require.NoError(t, err)
+
+	rp := engine.CreateProxy(targetURL)
+	proxyServer := httptest.NewServer(rp)
+	defer proxyServer.Close()
+
+	req, err := http.NewRequest(http.MethodGet, proxyServer.URL+"/api/v1/execution/solo-stream", nil)
+	require.NoError(t, err)
+	req.Header.Set("Connection", "Upgrade")
+	req.Header.Set("Upgrade", "websocket")
+
+	resp, err := http.DefaultClient.Do(req)
+	require.NoError(t, err)
+	defer resp.Body.Close()
+
+	assert.Equal(t, http.StatusOK, resp.StatusCode)
+	assert.Equal(t, 1, gotProtoMajor)
+	assert.NotEmpty(t, gotForwardedHost)
+}

@@ -32553,5 +32553,79 @@
     "secondaryMuscles": [
       "forearms"
     ]
+  },
+  {
+    "category": "cardio",
+    "equipment": "body only",
+    "force": "push",
+    "id": "Jumping_Jacks",
+    "images": [
+      "Jumping_Jacks/0.jpg",
+      "Jumping_Jacks/1.jpg"
+    ],
+    "instructions": {
+      "en": [
+        "Stand upright with your legs together and arms at your sides. This will be your starting position.",
+        "Bend your knees slightly and jump into the air, spreading your legs to about shoulder-width apart while stretching your arms out and over your head.",
+        "Jump back to the starting position with feet together and arms at your sides.",
+        "Repeat for the recommended number of repetitions."
+      ],
+      "vi": [
+        "Đứng thẳng người, hai chân khép sát và hai tay thả lỏng dọc thân người. Đây là vị trí bắt đầu.",
+        "Hơi chùng gối và bật nhảy lên, đồng thời dang rộng hai chân ngang vai và vung hai tay lên cao qua đầu.",
+        "Bật nhảy trở lại tư thế ban đầu với hai chân khép lại và hai tay hạ về hai bên thân.",
+        "Lặp lại theo số lần được khuyến nghị."
+      ]
+    },
+    "level": "beginner",
+    "mechanic": "compound",
+    "name": {
+      "en": "Jumping Jacks",
+      "vi": "Bật nhảy dang tay chân (Jumping Jacks)"
+    },
+    "primaryMuscles": [
+      "quadriceps"
+    ],
+    "secondaryMuscles": [
+      "calves",
+      "shoulders"
+    ]
+  },
+  {
+    "category": "stretching",
+    "equipment": "body only",
+    "force": "static",
+    "id": "Tree_Pose",
+    "images": [
+      "Tree_Pose/0.jpg",
+      "Tree_Pose/1.jpg"
+    ],
+    "instructions": {
+      "en": [
+        "Stand tall with your feet together and your weight evenly distributed across both feet.",
+        "Shift your weight onto your standing leg, bend the opposite knee, and place the sole of your lifted foot against the inner thigh or calf of your standing leg (avoid pressing directly on the knee).",
+        "Keep your torso upright, engage your core, and bring your hands together at your chest or raise them overhead.",
+        "Hold the balance steadily for the target duration, then switch sides."
+      ],
+      "vi": [
+        "Đứng thẳng người, hai chân khép lại và phân bổ đều trọng lượng lên cả hai bàn chân.",
+        "Dồn trọng tâm sang chân trụ, co gối chân còn lại và đặt lòng bàn chân lên mặt trong đùi hoặc bắp chân của chân trụ (tránh tỳ trực tiếp vào khớp gối).",
+        "Giữ thân người thẳng đứng, siết nhẹ cơ bụng và chắp hai tay trước ngực hoặc vươn lên cao qua đầu.",
+        "Giữ thăng bằng ổn định trong thời gian mục tiêu, sau đó đổi bên."
+      ]
+    },
+    "level": "beginner",
+    "mechanic": "isolation",
+    "name": {
+      "en": "Tree Pose",
+      "vi": "Tư thế cái cây (Tree Pose)"
+    },
+    "primaryMuscles": [
+      "quadriceps"
+    ],
+    "secondaryMuscles": [
+      "abdominals",
+      "glutes"
+    ]
   }
 ]

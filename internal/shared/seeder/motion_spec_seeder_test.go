@@ -89,27 +89,23 @@ func TestSeedAIMotionSpecifications_SuccessAndIdempotent(t *testing.T) {
 	db := setupMotionSpecTestDB(t, "success_test")
 	defer db.Close()
 
-	// The 16 source exercises of data/ai_motion_map.json (12 motion slugs).
+	// The 12 source exercises of data/ai_motion_map.json (12 v2.0 motion slugs).
 	exercises := []struct {
 		id         string
 		motionSlug string
 	}{
-		{"Barbell_Bench_Press_-_Medium_Grip", "bench_press"},
-		{"Dumbbell_Bicep_Curl", "bicep_curl"},
-		{"Barbell_Deadlift", "deadlift"},
+		{"Bench_Dips", "chair_dips"},
+		{"Butt_Lift_Bridge", "glute_bridge"},
+		{"Jumping_Jacks", "jumping_jacks"},
 		{"Side_Lateral_Raise", "lateral_raise"},
+		{"Flat_Bench_Lying_Leg_Raise", "leg_raise"},
 		{"Dumbbell_Lunges", "lunge"},
-		{"Barbell_Lunge", "lunge"},
 		{"Plank", "plank"},
-		{"Pullups", "pull_up"},
 		{"Pushups", "push_up"},
-		{"Dumbbell_Shoulder_Press", "shoulder_press"},
+		{"Side_Bridge", "side_plank"},
 		{"Sit-Up", "sit_up"},
-		{"3_4_Sit-Up", "sit_up"},
-		{"Barbell_Squat", "squat"},
 		{"Bodyweight_Squat", "squat"},
-		{"Dips_-_Triceps_Version", "triceps_dip"},
-		{"Bench_Dips", "triceps_dip"},
+		{"Tree_Pose", "tree_pose"},
 	}
 	for _, ex := range exercises {
 		_, err := db.Exec(`INSERT INTO exercise.exercises (id, name, motion_slug) VALUES ($1, $1, $2)`, ex.id, ex.motionSlug)
@@ -131,23 +127,27 @@ func TestSeedAIMotionSpecifications_SuccessAndIdempotent(t *testing.T) {
 		assert.Equal(t, 12, slugCount, "run %d", run)
 	}
 
-	var camAngle, ruleURL string
+	const baseURL = "https://lqhhwimtzrcrmyfhlizv.supabase.co/storage/v1/object/public/gym-companion-assets"
+
+	var camAngle, ruleURL, dialogueURL string
 	var isReady bool
-	err = db.QueryRow(`SELECT recommended_camera_angle, local_rules_url, is_ready FROM workout_execution.motion_specifications
-		WHERE exercise_id = 'Pullups'`).Scan(&camAngle, &ruleURL, &isReady)
+	err = db.QueryRow(`SELECT recommended_camera_angle, local_rules_url, dialogue_engine_url, is_ready
+		FROM workout_execution.motion_specifications WHERE exercise_id = 'Jumping_Jacks'`).Scan(&camAngle, &ruleURL, &dialogueURL, &isReady)
 	require.NoError(t, err)
 	assert.Equal(t, "FRONT", camAngle)
-	assert.Equal(t, "rules/pull_up_rule.json", ruleURL)
+	assert.Equal(t, baseURL+"/rules/jumping_jacks_rule.json", ruleURL)
+	assert.Equal(t, baseURL+"/dialogues/jumping_jacks_dialogue.json", dialogueURL)
 	assert.True(t, isReady)
 
-	err = db.QueryRow(`SELECT local_rules_url FROM workout_execution.motion_specifications
-		WHERE exercise_id = '3_4_Sit-Up'`).Scan(&ruleURL)
+	err = db.QueryRow(`SELECT local_rules_url, dialogue_engine_url FROM workout_execution.motion_specifications
+		WHERE exercise_id = 'Sit-Up'`).Scan(&ruleURL, &dialogueURL)
 	require.NoError(t, err)
-	assert.Equal(t, "rules/sit_up_rule.json", ruleURL)
+	assert.Equal(t, baseURL+"/rules/sit_up_rule.json", ruleURL)
+	assert.Equal(t, baseURL+"/dialogues/sit_up_dialogue.json", dialogueURL)
 
 	var romanianAI int
 	require.NoError(t, db.QueryRow(`SELECT has_ai_supported FROM exercise.exercises WHERE id = 'Romanian_Deadlift'`).Scan(&romanianAI))
-	assert.Equal(t, 0, romanianAI, "Romanian deadlift is not linked to the deadlift rule (Q2)")
+	assert.Equal(t, 0, romanianAI, "unlinked exercise must not be marked has_ai_supported")
 }
 
 func TestSeedAIMotionSpecifications_UnknownMotionSlugSkipped(t *testing.T) {

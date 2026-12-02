@@ -20,10 +20,10 @@ import (
 
 const (
 	upstreamPath           = "data/upstream/free-exercise-db/exercises.json"
-	upstreamExerciseCount  = 876
+	upstreamExerciseCount  = 878
 	upstreamWithoutImages  = 3
 	aiMotionSlugCount      = 12
-	aiMotionExerciseCount  = 16
+	aiMotionExerciseCount  = 12
 	nullEquipmentExercises = 77
 )
 
@@ -197,8 +197,11 @@ func TestSeedExercises_AIMotionSlugs(t *testing.T) {
 	if total != aiMotionExerciseCount {
 		t.Errorf("got %d AI exercises, want %d", total, aiMotionExerciseCount)
 	}
-	if got := bySlug["deadlift"]; len(got) != 1 || got[0] != "Barbell_Deadlift" {
-		t.Errorf("deadlift covers %v, want only Barbell_Deadlift (Q2)", got)
+	if got := bySlug["jumping_jacks"]; len(got) != 1 || got[0] != "Jumping_Jacks" {
+		t.Errorf("jumping_jacks covers %v, want only Jumping_Jacks", got)
+	}
+	if got := bySlug["tree_pose"]; len(got) != 1 || got[0] != "Tree_Pose" {
+		t.Errorf("tree_pose covers %v, want only Tree_Pose", got)
 	}
 }
 
