@@ -99,7 +99,7 @@ func TestSoloMatchModel_KeepsSource(t *testing.T) {
 	if model.Source != "INVITE" {
 		t.Fatalf("model source = %q", model.Source)
 	}
-	back, err := model.ToDomain()
+	back, err := model.ToDomain(i18n.LocaleEN)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -107,7 +107,7 @@ func TestSoloMatchModel_KeepsSource(t *testing.T) {
 		t.Fatalf("domain source = %s", back.Source())
 	}
 	model.Source = ""
-	legacy, err := model.ToDomain()
+	legacy, err := model.ToDomain(i18n.LocaleEN)
 	if err != nil || legacy.Source() != valueobject.MatchSourceQueue {
 		t.Fatalf("legacy row: source=%v err=%v", legacy, err)
 	}
