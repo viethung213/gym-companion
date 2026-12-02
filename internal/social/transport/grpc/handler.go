@@ -2,7 +2,7 @@ package grpc
 
 import (
 	"context"
-	"errors"
+	"strings"
 
 	"connectrpc.com/connect/v2"
 	socialv1message "github.com/viethung213/gym-companion/internal/gen/go/contracts/supporting/social/v1/message"
@@ -10,7 +10,6 @@ import (
 	"github.com/viethung213/gym-companion/internal/shared/middleware"
 	"github.com/viethung213/gym-companion/internal/social/application/command"
 	"github.com/viethung213/gym-companion/internal/social/application/query"
-	"github.com/viethung213/gym-companion/internal/social/domain/derror"
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
 
@@ -54,11 +53,8 @@ func (h *GRPCHandler) GetFeedItem(
 		return nil, connect.NewError(connect.CodeUnimplemented, "not available")
 	}
 	item, err := h.getFeedItemHandler.Handle(ctx, actor.UserID, req.GetFeedItemId())
-	if errors.Is(err, derror.ErrPostNotFound) {
-		return nil, connect.NewError(connect.CodeNotFound, "post not found")
-	}
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, "read post failed").WithCause(err)
+		return nil, socialError(err)
 	}
 	return &socialv1message.GetFeedItemResponse{Item: mapFeedItemDTOToProto(item)}, nil
 }
@@ -567,12 +563,11 @@ func (h *GRPCHandler) ListReactions(
 	ctx context.Context,
 	req *socialv1message.ListReactionsRequest,
 ) (*socialv1message.ListReactionsResponse, error) {
+	if strings.TrimSpace(req.GetFeedItemId()) == "" {
+		return nil, connect.NewError(connect.CodeInvalidArgument, "feed_item_id required")
+	}
 	if _, accessErr := h.GetFeedItem(ctx, &socialv1message.GetFeedItemRequest{FeedItemId: req.GetFeedItemId()}); accessErr != nil {
 		return nil, accessErr
-	}
-
-	if req.GetFeedItemId() == "" {
-		return nil, connect.NewError(connect.CodeInvalidArgument, "feed_item_id required")
 	}
 
 	res, err := h.listReactionsHandler.Handle(ctx, query.ListReactionsQuery{

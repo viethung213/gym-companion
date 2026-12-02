@@ -227,6 +227,8 @@ message GetWorkoutSessionDetailResponse {
   optional float average_rpe = 11;
   repeated WorkoutSetDetail sets = 12;
   repeated ErrorLog errors = 13;
+  // Whether execution history permits another attempt on this plan.
+  bool retry_allowed = 14;
 }
 
 message GetWorkoutHistoryRequest {

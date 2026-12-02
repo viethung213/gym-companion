@@ -11,6 +11,7 @@ import (
 	"github.com/viethung213/gym-companion/internal/shared/middleware"
 	"github.com/viethung213/gym-companion/internal/workout_execution/application/apperror"
 	"github.com/viethung213/gym-companion/internal/workout_execution/application/command"
+	"github.com/viethung213/gym-companion/internal/workout_execution/application/port"
 	"github.com/viethung213/gym-companion/internal/workout_execution/application/query"
 	"github.com/viethung213/gym-companion/internal/workout_execution/domain/aggregate"
 	"github.com/viethung213/gym-companion/internal/workout_execution/domain/derror"
@@ -56,14 +57,14 @@ func (m *mockSessionRepo) FindActiveSessionByUserID(ctx context.Context, userID 
 
 func (m *mockSessionRepo) LockUserStart(context.Context, string) error { return m.err }
 
-func (m *mockSessionRepo) FindFirstSessionByPlan(context.Context, string, string) (*aggregate.WorkoutSession, error) {
+func (m *mockSessionRepo) FindPlanStartHistory(context.Context, string, string) ([]*aggregate.WorkoutSession, error) {
 	return nil, m.err
 }
 
 type validPlanClient struct{}
 
-func (validPlanClient) ValidatePlanExists(context.Context, string, string) (bool, error) {
-	return true, nil
+func (validPlanClient) GetPlanStartStatus(context.Context, string, string) (port.PlanStartStatus, error) {
+	return port.PlanPending, nil
 }
 
 func (m *mockSessionRepo) FindTimedOutSessions(ctx context.Context, maxDurationMinutes int) ([]*aggregate.WorkoutSession, error) {

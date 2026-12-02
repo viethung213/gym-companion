@@ -143,6 +143,29 @@ func (h *GetWorkoutSessionDetailQueryHandler) Handle(ctx context.Context, sessio
 	return session, nil
 }
 
+// CanRetryPlan reports current workout history eligibility for a new attempt.
+func (h *GetWorkoutSessionDetailQueryHandler) CanRetryPlan(ctx context.Context, session *aggregate.WorkoutSession) bool {
+	if !session.CanRetryPlan() {
+		return false
+	}
+	repo, ok := h.sessionRepo.(interface {
+		FindPlanStartHistory(context.Context, string, string) ([]*aggregate.WorkoutSession, error)
+	})
+	if !ok {
+		return false
+	}
+	history, err := repo.FindPlanStartHistory(ctx, session.UserID(), session.PlanID())
+	if err != nil || len(history) == 0 {
+		return false
+	}
+	for _, previous := range history {
+		if previous.Status() != aggregate.StatusScheduled && !previous.CanRetryPlan() {
+			return false
+		}
+	}
+	return true
+}
+
 // GetWorkoutHistoryQueryHandler handles fetching session history.
 type GetWorkoutHistoryQueryHandler struct {
 	sessionRepo repository.WorkoutSessionRepository

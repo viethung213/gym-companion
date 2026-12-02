@@ -2,9 +2,17 @@ package port
 
 import "context"
 
+type PlanStartStatus uint8
+
+const (
+	PlanCannotStart PlanStartStatus = iota
+	PlanPending
+	PlanAborted
+)
+
 // DailyWorkoutPlanClient provides integration with the Workout Plan context (UC-03.1).
 type DailyWorkoutPlanClient interface {
-	ValidatePlanExists(ctx context.Context, userID, planID string) (bool, error)
+	GetPlanStartStatus(ctx context.Context, userID, planID string) (PlanStartStatus, error)
 }
 
 // ExerciseCatalogClient provides integration with Exercise Catalog context.

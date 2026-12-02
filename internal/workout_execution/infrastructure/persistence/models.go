@@ -17,6 +17,7 @@ type WorkoutSessionModel struct {
 	UserID           string               `gorm:"column:user_id"`
 	PlanID           string               `gorm:"column:plan_id"`
 	Status           string               `gorm:"column:status"`
+	AbortCategory    string               `gorm:"column:abort_category;default:''"`
 	TotalSets        int                  `gorm:"column:total_sets"`
 	TotalVolume      float32              `gorm:"column:total_volume"`
 	AverageFormScore *float32             `gorm:"column:average_form_score"`
@@ -179,6 +180,7 @@ func SessionToPersistence(session *aggregate.WorkoutSession) *WorkoutSessionMode
 		UserID:           session.UserID(),
 		PlanID:           session.PlanID(),
 		Status:           session.Status().String(),
+		AbortCategory:    session.AbortCategory(),
 		TotalSets:        summary.TotalSets,
 		TotalVolume:      summary.TotalVolume,
 		AverageFormScore: summary.AverageFormScore,
@@ -299,6 +301,7 @@ func SessionToDomain(m *WorkoutSessionModel) *aggregate.WorkoutSession {
 		m.ScheduledAt, m.StartedAt, m.EndedAt, m.CreatedAt, m.UpdatedAt,
 		m.IsShared, m.Version,
 	)
+	sess.WithAbortCategory(m.AbortCategory)
 	sess.WithSummary(vo.NewSessionSummary(m.TotalSets, m.TotalVolume, m.AverageFormScore, m.AverageRPE))
 	return sess
 }

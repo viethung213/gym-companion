@@ -50,6 +50,30 @@ func TestStartWorkoutSessionHandler(t *testing.T) {
 			t.Fatalf("got %v and %d writes, want already used without a write", err, repo.saveCalls)
 		}
 	})
+	for _, reason := range []string{"user_cancelled", "out-of-time", "timeout", "pain: private note", ""} {
+		t.Run("retry after "+reason, func(t *testing.T) {
+			existing, err := aggregate.NewWorkoutSession("previous", "u1", "p1")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := existing.Abort(reason); err != nil {
+				t.Fatal(err)
+			}
+			repo := &mockSessionRepo{planSession: existing}
+			handler := command.NewStartWorkoutSessionHandler(repo, &mockPlanClient{exists: true}, nil, &mockTxManager{})
+			result, err := handler.Handle(context.Background(), command.StartWorkoutSessionCommand{UserID: "u1", PlanID: "p1"})
+			switch reason {
+			case "user_cancelled", "out-of-time", "timeout":
+				if err != nil || result.SessionID == "previous" || repo.saveCalls != 1 || existing.Status() != aggregate.StatusAborted {
+					t.Fatalf("expected an independent attempt: %+v, %v, %d writes", result, err, repo.saveCalls)
+				}
+			default:
+				if !errors.Is(err, apperror.ErrPlanAlreadyUsed) || repo.saveCalls != 0 {
+					t.Fatalf("expected plan to remain closed: %v, %d writes", err, repo.saveCalls)
+				}
+			}
+		})
+	}
 	t.Run("scheduled execution is started in place", func(t *testing.T) {
 		existing, err := aggregate.NewScheduledWorkoutSession("s1", "u1", "p1", time.Now())
 		if err != nil {

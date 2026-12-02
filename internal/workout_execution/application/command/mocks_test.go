@@ -5,6 +5,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/viethung213/gym-companion/internal/workout_execution/application/port"
 	"github.com/viethung213/gym-companion/internal/workout_execution/domain/aggregate"
 	"github.com/viethung213/gym-companion/internal/workout_execution/domain/repository"
 )
@@ -74,8 +75,11 @@ func (m *mockSessionRepo) FindActiveSessionByUserID(ctx context.Context, userID 
 
 func (m *mockSessionRepo) LockUserStart(context.Context, string) error { return m.lockErr }
 
-func (m *mockSessionRepo) FindFirstSessionByPlan(context.Context, string, string) (*aggregate.WorkoutSession, error) {
-	return m.planSession, m.historyErr
+func (m *mockSessionRepo) FindPlanStartHistory(context.Context, string, string) ([]*aggregate.WorkoutSession, error) {
+	if m.planSession != nil {
+		return []*aggregate.WorkoutSession{m.planSession}, m.historyErr
+	}
+	return nil, m.historyErr
 }
 
 func (m *mockSessionRepo) FindTimedOutSessions(ctx context.Context, maxDurationMinutes int) ([]*aggregate.WorkoutSession, error) {
@@ -153,8 +157,11 @@ type mockPlanClient struct {
 	err    error
 }
 
-func (m *mockPlanClient) ValidatePlanExists(ctx context.Context, userID, planID string) (bool, error) {
-	return m.exists, m.err
+func (m *mockPlanClient) GetPlanStartStatus(ctx context.Context, userID, planID string) (port.PlanStartStatus, error) {
+	if m.exists {
+		return port.PlanPending, m.err
+	}
+	return port.PlanCannotStart, m.err
 }
 
 type mockExerciseClient struct {

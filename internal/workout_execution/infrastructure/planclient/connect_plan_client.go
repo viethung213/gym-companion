@@ -40,15 +40,15 @@ func NewConnectPlanClient(gatewayURL, secret string, httpClient *http.Client) *C
 	}
 }
 
-func (c *ConnectPlanClient) ValidatePlanExists(
+func (c *ConnectPlanClient) GetPlanStartStatus(
 	ctx context.Context, userID, planID string,
-) (bool, error) {
+) (port.PlanStartStatus, error) {
 	if userID == "" || planID == "" {
-		return false, nil
+		return port.PlanCannotStart, nil
 	}
 	token, err := internaltoken.Generate(userID, "User", "core-workout-start", time.Minute, c.secret)
 	if err != nil {
-		return false, fmt.Errorf("sign workout plan request: %w", err)
+		return port.PlanCannotStart, fmt.Errorf("sign workout plan request: %w", err)
 	}
 	ctx, info := connect.NewClientContext(ctx)
 	info.RequestHeader().Set(middleware.HeaderInternalToken, token)
@@ -57,11 +57,20 @@ func (c *ConnectPlanClient) ValidatePlanExists(
 	})
 	if err != nil {
 		if connect.CodeOf(err) == connect.CodeNotFound || connect.CodeOf(err) == connect.CodePermissionDenied {
-			return false, nil
+			return port.PlanCannotStart, nil
 		}
-		return false, fmt.Errorf("read coaching session plan: %w", err)
+		return port.PlanCannotStart, fmt.Errorf("read coaching session plan: %w", err)
 	}
 	plan := response.GetSessionPlan()
-	return plan != nil && plan.GetSessionPlanId() == planID && plan.GetUserId() == userID &&
-		plan.GetStatus() == coachingmsg.SessionPlanStatus_SESSION_PLAN_STATUS_PENDING, nil
+	if plan == nil || plan.GetSessionPlanId() != planID || plan.GetUserId() != userID {
+		return port.PlanCannotStart, nil
+	}
+	switch plan.GetStatus() {
+	case coachingmsg.SessionPlanStatus_SESSION_PLAN_STATUS_PENDING:
+		return port.PlanPending, nil
+	case coachingmsg.SessionPlanStatus_SESSION_PLAN_STATUS_ABORTED:
+		return port.PlanAborted, nil
+	default:
+		return port.PlanCannotStart, nil
+	}
 }

@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/viethung213/gym-companion/internal/social/domain/aggregate"
 	"github.com/viethung213/gym-companion/internal/social/domain/repository"
 	"github.com/viethung213/gym-companion/internal/social/domain/vo"
@@ -101,22 +102,29 @@ func (r *GormFeedItemRepository) GetByUserID(ctx context.Context, userID string,
 	return res, nextCursor, nil
 }
 
-func (r *GormFeedItemRepository) GetByAuthorIDs(ctx context.Context, authorIDs []string, limit int, cursor string) ([]*aggregate.FeedItem, string, error) {
-	if len(authorIDs) == 0 {
+func (r *GormFeedItemRepository) GetByAuthorIDs(
+	ctx context.Context, viewerID string, authorIDs []string, limit int, cursor string,
+) ([]*aggregate.FeedItem, string, error) {
+	if len(authorIDs) == 0 || limit <= 0 {
 		return nil, "", nil
 	}
 
 	var models []FeedItemModel
 	query := GetDB(ctx, r.db).Where("user_id IN ?", authorIDs)
-
-	if cursor != "" {
-		if t, err := time.Parse("2006-01-02T15:04:05.000000Z07:00", cursor); err == nil {
-			query = query.Where("created_at < ?", t)
-		}
+	if viewerID == "" {
+		query = query.Where("visibility = ?", vo.VisibilityPublic.String())
+	} else {
+		query = query.Where("visibility IN ? OR user_id = ?", []string{
+			vo.VisibilityPublic.String(), vo.VisibilityFollowersOnly.String(),
+		}, viewerID)
 	}
-
-	if err := query.Order("created_at DESC").Limit(limit).Find(&models).Error; err != nil {
+	if err := applyFeedCursor(query, cursor).Order("created_at DESC, id DESC").Limit(limit + 1).Find(&models).Error; err != nil {
 		return nil, "", fmt.Errorf("find feed items by author ids: %w", err)
+	}
+	nextCursor := ""
+	if len(models) > limit {
+		models = models[:limit]
+		nextCursor = repository.FeedCursor(models[limit-1].CreatedAt, models[limit-1].ID)
 	}
 
 	var res []*aggregate.FeedItem
@@ -127,12 +135,21 @@ func (r *GormFeedItemRepository) GetByAuthorIDs(ctx context.Context, authorIDs [
 		}
 	}
 
-	nextCursor := ""
-	if len(models) == limit {
-		nextCursor = models[len(models)-1].CreatedAt.Format("2006-01-02T15:04:05.000000Z07:00")
-	}
-
 	return res, nextCursor, nil
+}
+
+func applyFeedCursor(query *gorm.DB, cursor string) *gorm.DB {
+	if cursor == "" {
+		return query
+	}
+	at, id, err := repository.ParseFeedCursor(cursor)
+	if err != nil || (id != "" && uuid.Validate(id) != nil) {
+		return query.Where("1 = 0")
+	}
+	if id == "" {
+		return query.Where("created_at < ?", at)
+	}
+	return query.Where("(created_at, id) < (?, ?)", at, id)
 }
 
 func (r *GormFeedItemRepository) GetTrendingCandidateIDs(ctx context.Context, limit, hours int) ([]string, error) {
@@ -164,15 +181,14 @@ func (r *GormFeedItemRepository) GetPublicFeedItems(ctx context.Context, limit i
 
 	// Ads reach feeds through their own slots, never as public posts.
 	query := GetDB(ctx, r.db).Where("visibility = ? AND item_type <> ?", "PUBLIC", string(vo.ItemTypeSponsored))
-	if cursor != "" {
-		if t, err := time.Parse("2006-01-02T15:04:05.000000Z07:00", cursor); err == nil {
-			query = query.Where("created_at < ?", t)
-		}
-	}
-
 	var models []FeedItemModel
-	if err := query.Order("created_at DESC").Limit(limit).Find(&models).Error; err != nil {
+	if err := applyFeedCursor(query, cursor).Order("created_at DESC, id DESC").Limit(limit + 1).Find(&models).Error; err != nil {
 		return nil, "", fmt.Errorf("find public feed items: %w", err)
+	}
+	nextCursor := ""
+	if len(models) > limit {
+		models = models[:limit]
+		nextCursor = repository.FeedCursor(models[limit-1].CreatedAt, models[limit-1].ID)
 	}
 
 	res := make([]*aggregate.FeedItem, 0, len(models))
@@ -181,11 +197,6 @@ func (r *GormFeedItemRepository) GetPublicFeedItems(ctx context.Context, limit i
 		if err == nil {
 			res = append(res, domainItem)
 		}
-	}
-
-	nextCursor := ""
-	if len(models) == limit {
-		nextCursor = models[len(models)-1].CreatedAt.Format("2006-01-02T15:04:05.000000Z07:00")
 	}
 
 	return res, nextCursor, nil

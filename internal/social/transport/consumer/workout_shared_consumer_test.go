@@ -64,7 +64,7 @@ func (m *mockFeedRepoForConsumer) GetByUserID(ctx context.Context, userID string
 	return nil, "", nil
 }
 
-func (m *mockFeedRepoForConsumer) GetByAuthorIDs(ctx context.Context, authorIDs []string, limit int, cursor string) ([]*aggregate.FeedItem, string, error) {
+func (m *mockFeedRepoForConsumer) GetByAuthorIDs(ctx context.Context, viewerID string, authorIDs []string, limit int, cursor string) ([]*aggregate.FeedItem, string, error) {
 	return nil, "", nil
 }
 

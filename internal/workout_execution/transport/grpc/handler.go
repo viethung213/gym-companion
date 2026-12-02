@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 
+	"connectrpc.com/connect/v2"
 	workoutexecutionv1message "github.com/viethung213/gym-companion/internal/gen/go/contracts/core/workout_execution/v1/message"
 	workoutexecutionv1service "github.com/viethung213/gym-companion/internal/gen/go/contracts/core/workout_execution/v1/service"
 	"github.com/viethung213/gym-companion/internal/gen/go/contracts/core/workout_execution/v1/service/workoutexecutionv1serviceconnect"
@@ -15,7 +16,9 @@ import (
 	"github.com/viethung213/gym-companion/internal/workout_execution/application/query"
 	"github.com/viethung213/gym-companion/internal/workout_execution/domain/derror"
 	"github.com/viethung213/gym-companion/internal/workout_execution/domain/vo"
+	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
@@ -317,6 +320,14 @@ func (h *GRPCHandler) CompleteWorkoutSession(ctx context.Context, req *workoutex
 
 	res, err := h.completeSessionHandler.Handle(ctx, cmd)
 	if err != nil {
+		if errors.Is(err, derror.ErrOverloadConfirmationRequired) {
+			const key, reason = "fitai-error-reason", "overload-confirmation-required"
+			if info, ok := connect.CallInfoForServerContext(ctx); ok {
+				info.ResponseTrailer().Set(key, reason)
+			} else {
+				_ = grpc.SetTrailer(ctx, metadata.Pairs(key, reason))
+			}
+		}
 		return nil, toGRPCError("failed to complete workout session", err)
 	}
 
@@ -586,6 +597,7 @@ func (h *GRPCHandler) GetWorkoutSessionDetail(ctx context.Context, req *workoute
 	}
 
 	return &workoutexecutionv1message.GetWorkoutSessionDetailResponse{
+		RetryAllowed:     h.getSessionDetailQuery.CanRetryPlan(ctx, session),
 		SessionId:        session.ID(),
 		UserId:           session.UserID(),
 		PlanId:           session.PlanID(),

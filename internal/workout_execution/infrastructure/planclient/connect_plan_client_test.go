@@ -12,6 +12,7 @@ import (
 	"github.com/viethung213/gym-companion/internal/gen/go/contracts/core/coaching/v1/service/coachingv1serviceconnect"
 	"github.com/viethung213/gym-companion/internal/shared/internaltoken"
 	"github.com/viethung213/gym-companion/internal/shared/middleware"
+	"github.com/viethung213/gym-companion/internal/workout_execution/application/port"
 	"github.com/viethung213/gym-companion/internal/workout_execution/infrastructure/planclient"
 )
 
@@ -33,10 +34,11 @@ func TestConnectPlanClient(t *testing.T) {
 		plan    string
 		status  coachingmsg.SessionPlanStatus
 		errCode connect.Code
-		want    bool
+		want    port.PlanStartStatus
 		wantErr bool
 	}{
-		{name: "owned pending", user: "u1", plan: "p1", status: coachingmsg.SessionPlanStatus_SESSION_PLAN_STATUS_PENDING, want: true},
+		{name: "owned pending", user: "u1", plan: "p1", status: coachingmsg.SessionPlanStatus_SESSION_PLAN_STATUS_PENDING, want: port.PlanPending},
+		{name: "owned aborted", user: "u1", plan: "p1", status: coachingmsg.SessionPlanStatus_SESSION_PLAN_STATUS_ABORTED, want: port.PlanAborted},
 		{name: "foreign", user: "u2", plan: "p1", status: coachingmsg.SessionPlanStatus_SESSION_PLAN_STATUS_PENDING},
 		{name: "wrong plan", user: "u1", plan: "p2", status: coachingmsg.SessionPlanStatus_SESSION_PLAN_STATUS_PENDING},
 		{name: "completed", user: "u1", plan: "p1", status: coachingmsg.SessionPlanStatus_SESSION_PLAN_STATUS_COMPLETED},
@@ -71,7 +73,7 @@ func TestConnectPlanClient(t *testing.T) {
 			httpServer := httptest.NewServer(mux)
 			t.Cleanup(httpServer.Close)
 			client := planclient.NewConnectPlanClient(httpServer.URL, secret, httpServer.Client())
-			got, err := client.ValidatePlanExists(t.Context(), "u1", "p1")
+			got, err := client.GetPlanStartStatus(t.Context(), "u1", "p1")
 			if got != tt.want || (err != nil) != tt.wantErr {
 				t.Fatalf("got %v, %v; want %v, error=%v", got, err, tt.want, tt.wantErr)
 			}
@@ -82,8 +84,8 @@ func TestConnectPlanClient(t *testing.T) {
 func TestConnectPlanClient_MissingSecret(t *testing.T) {
 	t.Parallel()
 	client := planclient.NewConnectPlanClient("http://127.0.0.1:1", "", nil)
-	got, err := client.ValidatePlanExists(t.Context(), "u1", "p1")
-	if got || err == nil {
+	got, err := client.GetPlanStartStatus(t.Context(), "u1", "p1")
+	if got != port.PlanCannotStart || err == nil {
 		t.Fatalf("got %v, %v; want missing-secret failure", got, err)
 	}
 }

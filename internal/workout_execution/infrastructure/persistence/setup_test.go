@@ -30,6 +30,7 @@ func ensureTablesExist(db *gorm.DB) {
 		version INT NOT NULL DEFAULT 1,
 		is_shared BOOLEAN NOT NULL DEFAULT FALSE
 	);`)
+	db.Exec(`ALTER TABLE workout_execution.workout_sessions ADD COLUMN IF NOT EXISTS abort_category TEXT NOT NULL DEFAULT '';`)
 	db.Exec(`ALTER TABLE workout_execution.workout_sessions ADD COLUMN IF NOT EXISTS version INT NOT NULL DEFAULT 1;`)
 	db.Exec(`ALTER TABLE workout_execution.workout_sessions ADD COLUMN IF NOT EXISTS is_shared BOOLEAN NOT NULL DEFAULT FALSE;`)
 	db.Exec(`CREATE UNIQUE INDEX IF NOT EXISTS uq_workout_sessions_active_user ON workout_execution.workout_sessions(user_id) WHERE status = 'IN_PROGRESS';`)

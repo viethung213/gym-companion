@@ -52,6 +52,7 @@ func (r *PostgresWorkoutSessionRepository) Save(ctx context.Context, session *ag
 			Where("id = ? AND version = ?", model.ID, oldVersion).
 			Updates(map[string]interface{}{
 				"status":             model.Status,
+				"abort_category":     model.AbortCategory,
 				"total_sets":         model.TotalSets,
 				"total_volume":       model.TotalVolume,
 				"average_form_score": model.AverageFormScore,
@@ -154,19 +155,20 @@ func (r *PostgresWorkoutSessionRepository) LockUserStart(ctx context.Context, us
 	return nil
 }
 
-func (r *PostgresWorkoutSessionRepository) FindFirstSessionByPlan(
+func (r *PostgresWorkoutSessionRepository) FindPlanStartHistory(
 	ctx context.Context, userID, planID string,
-) (*aggregate.WorkoutSession, error) {
-	var model WorkoutSessionModel
+) ([]*aggregate.WorkoutSession, error) {
+	var models []WorkoutSessionModel
 	err := GetDB(ctx, r.db).Where("user_id = ? AND plan_id = ?", userID, planID).
-		Order("created_at ASC, id ASC").First(&model).Error
-	if errors.Is(err, gorm.ErrRecordNotFound) {
-		return nil, nil
-	}
+		Order("created_at ASC, id ASC").Find(&models).Error
 	if err != nil {
-		return nil, fmt.Errorf("find first workout by plan: %w", err)
+		return nil, fmt.Errorf("find workout sessions by plan: %w", err)
 	}
-	return SessionToDomain(&model), nil
+	history := make([]*aggregate.WorkoutSession, 0, len(models))
+	for i := range models {
+		history = append(history, SessionToDomain(&models[i]))
+	}
+	return history, nil
 }
 
 func (r *PostgresWorkoutSessionRepository) FindTimedOutSessions(ctx context.Context, maxDurationMinutes int) ([]*aggregate.WorkoutSession, error) {

@@ -71,11 +71,11 @@ func (h *StartWorkoutSessionHandler) Handle(
 	if h.txManager == nil {
 		return nil, apperror.ErrTransactionFailed
 	}
-	exists, planErr := h.planClient.ValidatePlanExists(ctx, cmd.UserID, cmd.PlanID)
+	planStatus, planErr := h.planClient.GetPlanStartStatus(ctx, cmd.UserID, cmd.PlanID)
 	if planErr != nil {
 		return nil, fmt.Errorf("%w: %w", apperror.ErrDailyPlanUnavailable, planErr)
 	}
-	if !exists {
+	if planStatus == port.PlanCannotStart {
 		return nil, apperror.ErrDailyPlanNotFound
 	}
 
@@ -102,18 +102,32 @@ func (h *StartWorkoutSessionHandler) Handle(
 			}
 			return derror.ErrActiveSessionAlreadyExists
 		}
-		existing, err := h.sessionRepo.FindFirstSessionByPlan(txCtx, cmd.UserID, cmd.PlanID)
+		history, err := h.sessionRepo.FindPlanStartHistory(txCtx, cmd.UserID, cmd.PlanID)
 		if err != nil {
 			return fmt.Errorf("query workout plan history: %w", err)
 		}
-		if existing != nil {
-			if existing.Status() != aggregate.StatusScheduled {
+		var scheduled *aggregate.WorkoutSession
+		retryAllowed := false
+		for _, previous := range history {
+			switch {
+			case previous.CanRetryPlan():
+				retryAllowed = true
+			case previous.Status() == aggregate.StatusScheduled:
+				if scheduled == nil {
+					scheduled = previous
+				}
+			default:
 				return apperror.ErrPlanAlreadyUsed
 			}
-			if err := existing.Start(); err != nil {
+		}
+		if planStatus == port.PlanAborted && !retryAllowed {
+			return apperror.ErrPlanAlreadyUsed
+		}
+		if scheduled != nil {
+			if err := scheduled.Start(); err != nil {
 				return err
 			}
-			session = existing
+			session = scheduled
 		}
 
 		if err := h.sessionRepo.Save(txCtx, session); err != nil {

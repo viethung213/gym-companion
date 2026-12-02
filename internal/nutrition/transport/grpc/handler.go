@@ -260,6 +260,8 @@ func (h *GRPCHandler) ApproveFoodItem(ctx context.Context, req *nutritionv1msg.A
 	}, nil
 }
 
+const maxNutritionHistoryDays = 90
+
 func (h *GRPCHandler) GetNutritionHistory(
 	ctx context.Context,
 	req *nutritionv1msg.GetNutritionHistoryRequest,
@@ -284,8 +286,13 @@ func (h *GRPCHandler) GetNutritionHistory(
 			return nil, status.Error(codes.InvalidArgument, "start_date must be YYYY-MM-DD")
 		}
 	}
-	if start.Format(time.DateOnly) > end.Format(time.DateOnly) {
+	startDay, endDay := start.Format(time.DateOnly), end.Format(time.DateOnly)
+	if startDay > endDay {
 		return nil, status.Error(codes.InvalidArgument, "start_date must not follow end_date")
+	}
+
+	if startDay < end.AddDate(0, 0, 1-maxNutritionHistoryDays).Format(time.DateOnly) {
+		return nil, status.Error(codes.InvalidArgument, "nutrition history is limited to 90 days")
 	}
 
 	history, err := h.getNutritionHistoryHdlr.Handle(ctx, query.GetNutritionHistoryQuery{

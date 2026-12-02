@@ -28,7 +28,7 @@ func (m *mockFeedItemRepoForWorker) Delete(ctx context.Context, id, userID strin
 func (m *mockFeedItemRepoForWorker) GetByUserID(ctx context.Context, userID string, limit int, cursor string) ([]*aggregate.FeedItem, string, error) {
 	return nil, "", nil
 }
-func (m *mockFeedItemRepoForWorker) GetByAuthorIDs(ctx context.Context, authorIDs []string, limit int, cursor string) ([]*aggregate.FeedItem, string, error) {
+func (m *mockFeedItemRepoForWorker) GetByAuthorIDs(ctx context.Context, viewerID string, authorIDs []string, limit int, cursor string) ([]*aggregate.FeedItem, string, error) {
 	return nil, "", nil
 }
 func (m *mockFeedItemRepoForWorker) GetTrendingCandidateIDs(ctx context.Context, limit, hours int) ([]string, error) {

@@ -38,7 +38,7 @@ func (m *searchTestMockFeedRepo) Delete(ctx context.Context, id, userID string) 
 func (m *searchTestMockFeedRepo) GetByUserID(ctx context.Context, userID string, limit int, cursor string) ([]*aggregate.FeedItem, string, error) {
 	return nil, "", nil
 }
-func (m *searchTestMockFeedRepo) GetByAuthorIDs(ctx context.Context, authorIDs []string, limit int, cursor string) ([]*aggregate.FeedItem, string, error) {
+func (m *searchTestMockFeedRepo) GetByAuthorIDs(ctx context.Context, viewerID string, authorIDs []string, limit int, cursor string) ([]*aggregate.FeedItem, string, error) {
 	return nil, "", nil
 }
 func (m *searchTestMockFeedRepo) CountByUserID(ctx context.Context, userID string) (int32, error) {

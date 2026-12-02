@@ -117,7 +117,7 @@ func (r *testFeedItemRepo) GetByUserID(ctx context.Context, userID string, limit
 	}
 	return list, "", nil
 }
-func (r *testFeedItemRepo) GetByAuthorIDs(ctx context.Context, authorIDs []string, limit int, cursor string) ([]*aggregate.FeedItem, string, error) {
+func (r *testFeedItemRepo) GetByAuthorIDs(ctx context.Context, viewerID string, authorIDs []string, limit int, cursor string) ([]*aggregate.FeedItem, string, error) {
 	return nil, "", nil
 }
 func (r *testFeedItemRepo) CountByUserID(ctx context.Context, userID string) (int32, error) {

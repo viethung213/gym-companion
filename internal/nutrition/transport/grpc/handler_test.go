@@ -351,6 +351,17 @@ func TestGRPCHandler_GetNutritionHistory(t *testing.T) {
 	}
 
 	userCtx := middleware.WithActor(ctx, "hist-user-1", "User")
+	for _, check := range []struct {
+		end  string
+		code codes.Code
+	}{{"2026-03-31", codes.OK}, {"2026-04-01", codes.InvalidArgument}} {
+		_, err := handler.GetNutritionHistory(userCtx, &nutritionv1msg.GetNutritionHistoryRequest{
+			StartDate: "2026-01-01", EndDate: check.end,
+		})
+		if got := status.Code(err); got != check.code {
+			t.Errorf("end %s: got %v, want %v", check.end, got, check.code)
+		}
+	}
 
 	// Happy path: no history yet → returns empty meals list
 	resp, err := handler.GetNutritionHistory(userCtx, &nutritionv1msg.GetNutritionHistoryRequest{})

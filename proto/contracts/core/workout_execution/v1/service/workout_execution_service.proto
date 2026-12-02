@@ -39,7 +39,7 @@ service WorkoutExecutionService {
     description: "API dành cho người dùng thực thi và lưu vết buổi tập"
   };
 
-  // Bắt đầu một buổi tập bộc phát mới
+  // Starts an owned workout plan or resumes its active session.
   rpc StartWorkoutSession (contracts.core.workout_execution.v1.message.StartWorkoutSessionRequest) returns (contracts.core.workout_execution.v1.message.StartWorkoutSessionResponse) {
     option (google.api.http) = {
       post: "/api/v1/execution/sessions/start"

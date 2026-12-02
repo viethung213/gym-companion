@@ -107,21 +107,22 @@ type SessionError struct {
 
 // WorkoutSession is the aggregate root controlling a workout execution lifecycle.
 type WorkoutSession struct {
-	id           string
-	userID       string
-	planID       string
-	status       SessionStatus
-	sets         []WorkoutSetLog
-	errors       []SessionError
-	summary      *vo.SessionSummary
-	scheduledAt  *time.Time
-	startedAt    *time.Time
-	endedAt      *time.Time
-	createdAt    time.Time
-	updatedAt    time.Time
-	version      int
-	isShared     bool
-	domainEvents []interface{}
+	id            string
+	userID        string
+	planID        string
+	status        SessionStatus
+	abortCategory string
+	sets          []WorkoutSetLog
+	errors        []SessionError
+	summary       *vo.SessionSummary
+	scheduledAt   *time.Time
+	startedAt     *time.Time
+	endedAt       *time.Time
+	createdAt     time.Time
+	updatedAt     time.Time
+	version       int
+	isShared      bool
+	domainEvents  []interface{}
 }
 
 // NewWorkoutSession initializes a new WorkoutSession immediately in IN_PROGRESS state (JIT).
@@ -556,6 +557,27 @@ func reasonCategory(reason string) string {
 	return "other"
 }
 
+func (s *WorkoutSession) AbortCategory() string { return s.abortCategory }
+
+// WithAbortCategory restores the stored category without accepting free-form notes.
+func (s *WorkoutSession) WithAbortCategory(category string) {
+	if knownAbortCategory(category) || category == "other" {
+		s.abortCategory = category
+	}
+}
+
+func (s *WorkoutSession) CanRetryPlan() bool {
+	if s.status != StatusAborted {
+		return false
+	}
+	switch s.abortCategory {
+	case "user_cancelled", "out-of-time", "timeout":
+		return true
+	default:
+		return false
+	}
+}
+
 // Abort transitions status to ABORTED.
 func (s *WorkoutSession) Abort(reason string) error {
 	if s.status == StatusCompleted || s.status == StatusAborted || s.status == StatusAnomalous {
@@ -564,6 +586,7 @@ func (s *WorkoutSession) Abort(reason string) error {
 
 	now := time.Now().UTC()
 	s.status = StatusAborted
+	s.abortCategory = reasonCategory(reason)
 	s.endedAt = &now
 	s.updatedAt = now
 
@@ -571,7 +594,7 @@ func (s *WorkoutSession) Abort(reason string) error {
 		SessionID:   s.id,
 		UserID:      s.userID,
 		PlanID:      s.planID,
-		Reason:      reasonCategory(reason),
+		Reason:      s.abortCategory,
 		IsAnomalous: false,
 		AbortedAt:   now,
 	})

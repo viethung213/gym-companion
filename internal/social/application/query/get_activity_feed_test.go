@@ -354,7 +354,7 @@ func TestGetActivityFeedHandler_CursorDoesNotSkewOnTrending(t *testing.T) {
 
 	// The last item in res1 is a trending post from yesterday!
 	// But NextCursor MUST be the timestamp of f-8 (friend post today), NOT yesterday!
-	expectedCursor := friendPosts[7].CreatedAt().Format("2006-01-02T15:04:05.000000Z07:00")
+	expectedCursor := friendPosts[7].CreatedAt().Format(time.RFC3339Nano) + "~" + friendPosts[7].ID()
 	if res1.NextCursor != expectedCursor {
 		t.Fatalf("expected NextCursor to be friend post f-8 (%s), but got %s", expectedCursor, res1.NextCursor)
 	}
