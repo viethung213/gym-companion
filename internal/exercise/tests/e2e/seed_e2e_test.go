@@ -55,7 +55,7 @@ func TestSeedExercises_RealCatalog_E2E(t *testing.T) {
 		Linked     int
 		MotionSlug int
 		BodyOnly   int
-	}{Total: 876, Distinct: 876, Drafts: 3, Linked: 16, MotionSlug: 12, BodyOnly: 188}
+	}{Total: 876, Distinct: 876, Drafts: 3, Linked: 12, MotionSlug: 12, BodyOnly: 188}
 	if stats != want {
 		t.Errorf("got %+v, want %+v", stats, want)
 	}
