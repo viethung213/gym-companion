@@ -250,7 +250,11 @@ func (s *Server) ConfigHandler() http.Handler {
 		}
 		host := s.cfg.PublicHost
 		if host == "" {
-			host = r.Host
+			if fwd := strings.TrimSpace(r.Header.Get("X-Forwarded-Host")); fwd != "" {
+				host = strings.TrimSpace(strings.Split(fwd, ",")[0])
+			} else {
+				host = r.Host
+			}
 			if h, _, err := net.SplitHostPort(host); err == nil {
 				host = h
 			}
