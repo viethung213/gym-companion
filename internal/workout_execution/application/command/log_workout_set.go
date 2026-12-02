@@ -16,18 +16,20 @@ import (
 
 // LogWorkoutSetCommand contains parameters to log a completed set.
 type LogWorkoutSetCommand struct {
-	SessionID       string
-	UserID          string
-	SetNumber       int
-	ExerciseID      string
-	TargetReps      int
-	ActualReps      int
-	Weight          float32
-	FormScore       *float32
-	RPE             float32
-	CameraAngle     string
-	Reps            []vo.RepLog
-	ExpectedVersion *int64
+	TargetDurationSeconds int
+	ActualDurationSeconds int
+	SessionID             string
+	UserID                string
+	SetNumber             int
+	ExerciseID            string
+	TargetReps            int
+	ActualReps            int
+	Weight                float32
+	FormScore             *float32
+	RPE                   float32
+	CameraAngle           string
+	Reps                  []vo.RepLog
+	ExpectedVersion       *int64
 }
 
 // LogWorkoutSetResult returns result of set logging.
@@ -64,18 +66,20 @@ func (h *LogWorkoutSetHandler) Handle(ctx context.Context, cmd LogWorkoutSetComm
 
 	setLogID := fmt.Sprintf("set-%s-%s-%d", cmd.SessionID, cmd.ExerciseID, cmd.SetNumber)
 	setLog := aggregate.WorkoutSetLog{
-		ID:          setLogID,
-		SessionID:   cmd.SessionID,
-		SetNumber:   cmd.SetNumber,
-		ExerciseID:  cmd.ExerciseID,
-		TargetReps:  cmd.TargetReps,
-		ActualReps:  cmd.ActualReps,
-		Weight:      cmd.Weight,
-		FormScore:   cmd.FormScore,
-		RPE:         cmd.RPE,
-		CameraAngle: cmd.CameraAngle,
-		Reps:        cmd.Reps,
-		CreatedAt:   time.Now().UTC(),
+		TargetDurationSeconds: cmd.TargetDurationSeconds,
+		ActualDurationSeconds: cmd.ActualDurationSeconds,
+		ID:                    setLogID,
+		SessionID:             cmd.SessionID,
+		SetNumber:             cmd.SetNumber,
+		ExerciseID:            cmd.ExerciseID,
+		TargetReps:            cmd.TargetReps,
+		ActualReps:            cmd.ActualReps,
+		Weight:                cmd.Weight,
+		FormScore:             cmd.FormScore,
+		RPE:                   cmd.RPE,
+		CameraAngle:           cmd.CameraAngle,
+		Reps:                  cmd.Reps,
+		CreatedAt:             time.Now().UTC(),
 	}
 
 	var isTimeout bool
