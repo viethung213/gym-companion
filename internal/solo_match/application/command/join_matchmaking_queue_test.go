@@ -19,6 +19,32 @@ type joinQueuePortMock struct {
 	inQueue  bool
 }
 
+type directPlayerTransaction struct{}
+
+func (directPlayerTransaction) WithPlayers(
+	ctx context.Context, _ []string, fn func(context.Context) error,
+) error {
+	return fn(ctx)
+}
+
+type openInviteReader struct {
+	invite *entity.Invite
+}
+
+func (r openInviteReader) OpenByInviter(context.Context, string) (*entity.Invite, error) {
+	return r.invite, nil
+}
+
+func TestJoinMatchmakingQueue_RejectsOpenInvite(t *testing.T) {
+	queue := &joinQueuePortMock{}
+	invites := openInviteReader{invite: &entity.Invite{Code: "K7Q2M9XA"}}
+	handler := command.NewJoinMatchmakingQueueHandler(queue, &joinMatchRepoMock{}, directPlayerTransaction{}, invites)
+	_, err := handler.Handle(context.Background(), command.JoinMatchmakingQueueCommand{UserID: "alice"})
+	if !errors.Is(err, derror.ErrInviteOpen) || len(queue.enqueued) != 0 {
+		t.Fatalf("join with open invite: got %v, enqueues %d, want ErrInviteOpen and no enqueue", err, len(queue.enqueued))
+	}
+}
+
 func (q *joinQueuePortMock) Enqueue(ctx context.Context, ticket *aggregate.MatchmakingTicket) error {
 	q.enqueued = append(q.enqueued, ticket)
 	return nil
@@ -82,7 +108,7 @@ func TestJoinMatchmakingQueueHandler(t *testing.T) {
 	t.Run("successfully enqueues user when no active match exists", func(t *testing.T) {
 		queuePort := &joinQueuePortMock{enqueued: make([]*aggregate.MatchmakingTicket, 0)}
 		matchRepo := &joinMatchRepoMock{}
-		handler := command.NewJoinMatchmakingQueueHandler(queuePort, matchRepo)
+		handler := command.NewJoinMatchmakingQueueHandler(queuePort, matchRepo, directPlayerTransaction{}, openInviteReader{})
 
 		cmd := command.JoinMatchmakingQueueCommand{
 			UserID: "user_player_1",
@@ -106,11 +132,11 @@ func TestJoinMatchmakingQueueHandler(t *testing.T) {
 	t.Run("fails when user already has an active match", func(t *testing.T) {
 		p1, _ := entity.NewMatchParticipant("p_1", "m_1", "user_player_1")
 		p2, _ := entity.NewMatchParticipant("p_2", "m_1", "user_player_2")
-		activeMatch, _ := aggregate.NewSoloMatch("m_1", "ex_1", "Push Up", valueobject.ChallengeTypeReps, []*entity.MatchParticipant{p1, p2}, time.Now().UTC())
+		activeMatch, _ := aggregate.NewSoloMatchWithSource("m_1", "ex_1", "Push Up", valueobject.ChallengeTypeReps, []*entity.MatchParticipant{p1, p2}, valueobject.MatchSourceQueue, time.Now().UTC())
 
 		queuePort := &joinQueuePortMock{enqueued: make([]*aggregate.MatchmakingTicket, 0)}
 		matchRepo := &joinMatchRepoMock{activeMatch: activeMatch}
-		handler := command.NewJoinMatchmakingQueueHandler(queuePort, matchRepo)
+		handler := command.NewJoinMatchmakingQueueHandler(queuePort, matchRepo, directPlayerTransaction{}, openInviteReader{})
 
 		cmd := command.JoinMatchmakingQueueCommand{
 			UserID: "user_player_1",
@@ -128,7 +154,7 @@ func TestJoinMatchmakingQueueHandler(t *testing.T) {
 	t.Run("fails when checking active match returns error", func(t *testing.T) {
 		queuePort := &joinQueuePortMock{enqueued: make([]*aggregate.MatchmakingTicket, 0)}
 		matchRepo := &joinMatchRepoMock{err: errors.New("db error")}
-		handler := command.NewJoinMatchmakingQueueHandler(queuePort, matchRepo)
+		handler := command.NewJoinMatchmakingQueueHandler(queuePort, matchRepo, directPlayerTransaction{}, openInviteReader{})
 
 		cmd := command.JoinMatchmakingQueueCommand{
 			UserID: "user_player_1",
@@ -143,7 +169,7 @@ func TestJoinMatchmakingQueueHandler(t *testing.T) {
 	t.Run("fails when user ID is empty", func(t *testing.T) {
 		queuePort := &joinQueuePortMock{enqueued: make([]*aggregate.MatchmakingTicket, 0)}
 		matchRepo := &joinMatchRepoMock{}
-		handler := command.NewJoinMatchmakingQueueHandler(queuePort, matchRepo)
+		handler := command.NewJoinMatchmakingQueueHandler(queuePort, matchRepo, directPlayerTransaction{}, openInviteReader{})
 
 		cmd := command.JoinMatchmakingQueueCommand{
 			UserID: "",
@@ -161,7 +187,7 @@ func TestJoinMatchmakingQueueHandler(t *testing.T) {
 			inQueue:  true,
 		}
 		matchRepo := &joinMatchRepoMock{}
-		handler := command.NewJoinMatchmakingQueueHandler(queuePort, matchRepo)
+		handler := command.NewJoinMatchmakingQueueHandler(queuePort, matchRepo, directPlayerTransaction{}, openInviteReader{})
 
 		cmd := command.JoinMatchmakingQueueCommand{
 			UserID: "user_player_1",

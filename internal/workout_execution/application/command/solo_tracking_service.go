@@ -365,6 +365,15 @@ func (s *SoloTrackingService) HandleParticipantDisconnect(
 		if err := s.liveSync.UnregisterParticipant(ctx, matchID, userID); err != nil {
 			return fmt.Errorf("unregister participant on disconnect: %w", err)
 		}
+		if referee.IsWaiting() {
+			started, err := s.liveSync.IsMatchReady(ctx, matchID)
+			if err != nil {
+				return fmt.Errorf("check room start on disconnect: %w", err)
+			}
+			if !started {
+				return nil
+			}
+		}
 	}
 
 	gracePeriod := s.disconnectGracePeriod

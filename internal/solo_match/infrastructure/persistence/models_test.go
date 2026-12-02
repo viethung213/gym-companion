@@ -53,9 +53,9 @@ func TestModels_Mapping(t *testing.T) {
 	part2, _ := entity.NewMatchParticipant("p_2", "m_1", "u_2")
 	_ = part2.RecordResult(20, now)
 
-	match, err := aggregate.NewSoloMatch(
+	match, err := aggregate.NewSoloMatchWithSource(
 		"m_1", "ex_1", "Push Up", valueobject.ChallengeTypeReps,
-		[]*entity.MatchParticipant{part, part2}, now,
+		[]*entity.MatchParticipant{part, part2}, valueobject.MatchSourceQueue, now,
 	)
 	if err != nil {
 		t.Fatalf("NewSoloMatch err: %v", err)
@@ -84,5 +84,31 @@ func TestModels_Mapping(t *testing.T) {
 	}
 	if botModel.UserSnapshot.DisplayName != "Nguyen Van A" {
 		t.Errorf("UserSnapshot mapping mismatch")
+	}
+}
+
+func TestSoloMatchModel_KeepsSource(t *testing.T) {
+	p1, _ := entity.NewMatchParticipant("p1", "m1", "u1")
+	p2, _ := entity.NewMatchParticipant("p2", "m1", "u2")
+	m, err := aggregate.NewSoloMatchWithSource("m1", "ex", "Squat", valueobject.ChallengeTypeReps,
+		[]*entity.MatchParticipant{p1, p2}, valueobject.MatchSourceInvite, time.Now().UTC())
+	if err != nil {
+		t.Fatal(err)
+	}
+	model := persistence.FromDomainSoloMatch(m)
+	if model.Source != "INVITE" {
+		t.Fatalf("model source = %q", model.Source)
+	}
+	back, err := model.ToDomain(i18n.LocaleEN)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if back.Source() != valueobject.MatchSourceInvite {
+		t.Fatalf("domain source = %s", back.Source())
+	}
+	model.Source = ""
+	legacy, err := model.ToDomain(i18n.LocaleEN)
+	if err != nil || legacy.Source() != valueobject.MatchSourceQueue {
+		t.Fatalf("legacy row: source=%v err=%v", legacy, err)
 	}
 }

@@ -25,6 +25,18 @@ type mockMatchRepo struct {
 	activeMatch *aggregate.SoloMatch
 }
 
+type testPlayers struct{}
+
+func (testPlayers) WithPlayers(ctx context.Context, _ []string, fn func(context.Context) error) error {
+	return fn(ctx)
+}
+
+type noOpenInvites struct{}
+
+func (noOpenInvites) OpenByInviter(context.Context, string) (*entity.Invite, error) {
+	return nil, nil
+}
+
 func (m *mockMatchRepo) Save(ctx context.Context, match *aggregate.SoloMatch) error {
 	m.matches[match.ID()] = match
 	return nil
@@ -141,7 +153,7 @@ func TestGRPCHandler(t *testing.T) {
 	eventCh := make(chan *port.MatchFoundEvent, 1)
 	queuePort := &mockQueuePort{eventCh: eventCh}
 
-	joinQueueHandler := command.NewJoinMatchmakingQueueHandler(queuePort, matchRepo)
+	joinQueueHandler := command.NewJoinMatchmakingQueueHandler(queuePort, matchRepo, testPlayers{}, noOpenInvites{})
 	cancelQueueHandler := command.NewCancelMatchmakingHandler(queuePort)
 	getMatchHandler := query.NewGetSoloMatchByIDHandler(matchRepo, snapshotRepo)
 	getHistoryHandler := query.NewGetUserMatchHistoryHandler(matchRepo, snapshotRepo)
@@ -154,12 +166,13 @@ func TestGRPCHandler(t *testing.T) {
 		getHistoryHandler,
 		snapshotRepo,
 		getActiveMatchHandler,
+		nil,
 	)
 
 	// 0. JoinQueue rejects when active match exists
 	pActive1, _ := entity.NewMatchParticipant("p_active_1", "m_active", "user_1")
 	pActive2, _ := entity.NewMatchParticipant("p_active_2", "m_active", "user_2")
-	activeMatch, _ := aggregate.NewSoloMatch("m_active", "ex_1", "Push Up", valueobject.ChallengeTypeReps, []*entity.MatchParticipant{pActive1, pActive2}, now)
+	activeMatch, _ := aggregate.NewSoloMatchWithSource("m_active", "ex_1", "Push Up", valueobject.ChallengeTypeReps, []*entity.MatchParticipant{pActive1, pActive2}, valueobject.MatchSourceQueue, now)
 	matchRepo.activeMatch = activeMatch
 
 	activeErr := handler.JoinQueue(&solomatchv1message.JoinQueueRequest{}, &mockStreamServer{ctx: ctx})
@@ -176,7 +189,7 @@ func TestGRPCHandler(t *testing.T) {
 
 	p1, _ := entity.NewMatchParticipant("p_1", "m_1", "user_1")
 	p2, _ := entity.NewMatchParticipant("p_2", "m_1", "user_2")
-	match, _ := aggregate.NewSoloMatch("m_1", "ex_1", "Push Up", valueobject.ChallengeTypeReps, []*entity.MatchParticipant{p1, p2}, now)
+	match, _ := aggregate.NewSoloMatchWithSource("m_1", "ex_1", "Push Up", valueobject.ChallengeTypeReps, []*entity.MatchParticipant{p1, p2}, valueobject.MatchSourceQueue, now)
 	_ = matchRepo.Save(ctx, match)
 
 	// Bắn sự kiện match found sau 100ms
@@ -205,8 +218,8 @@ func TestGRPCHandler(t *testing.T) {
 	errStream := &mockStreamServer{ctx: ctx}
 	errEventCh := make(chan *port.MatchFoundEvent, 1)
 	errQueuePort := &mockQueuePort{eventCh: errEventCh}
-	errJoinHandler := command.NewJoinMatchmakingQueueHandler(errQueuePort, matchRepo)
-	errHandler := transportgrpc.NewHandler(errJoinHandler, cancelQueueHandler, getMatchHandler, getHistoryHandler, snapshotRepo, getActiveMatchHandler)
+	errJoinHandler := command.NewJoinMatchmakingQueueHandler(errQueuePort, matchRepo, testPlayers{}, noOpenInvites{})
+	errHandler := transportgrpc.NewHandler(errJoinHandler, cancelQueueHandler, getMatchHandler, getHistoryHandler, snapshotRepo, getActiveMatchHandler, nil)
 	go func() {
 		time.Sleep(50 * time.Millisecond)
 		errEventCh <- &port.MatchFoundEvent{

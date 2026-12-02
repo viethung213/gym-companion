@@ -12,7 +12,7 @@ import (
 
 func TestPublisher_PublishBatch_Empty(t *testing.T) {
 	writer := &kafka.Writer{}
-	pub := soloMatchKafka.NewPublisher(writer)
+	pub := soloMatchKafka.NewPublisher(writer, nil)
 
 	err := pub.PublishBatch(context.Background(), nil)
 	if err != nil {
@@ -34,7 +34,7 @@ func TestPublisher_PublishBatch_ErrorHandling(t *testing.T) {
 	writer := &kafka.Writer{
 		Addr: kafka.TCP("127.0.0.1:9092"),
 	}
-	pub := soloMatchKafka.NewPublisher(writer)
+	pub := soloMatchKafka.NewPublisher(writer, nil)
 
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()

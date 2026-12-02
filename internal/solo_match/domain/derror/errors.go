@@ -30,6 +30,16 @@ var (
 	// Value Object Errors
 	ErrNegativeScore        = errors.New("score cannot be negative")
 	ErrInvalidMatchStatus   = errors.New("invalid match status")
+	ErrInvalidMatchSource   = errors.New("invalid match source")
+	ErrUserBusy             = errors.New("user is being placed into another match")
+	ErrInviteNotFound       = errors.New("invite not found or no longer open")
+	ErrInviteSelf           = errors.New("cannot accept your own invite")
+	ErrInviterBusy          = errors.New("the inviter is in another match")
+	ErrInviteRateLimited    = errors.New("too many invites, try again later")
+	ErrInviteOpen           = errors.New("you have an open invite")
+	ErrInviteCodeCollision  = errors.New("invite code already exists")
+	ErrInvalidInvitee       = errors.New("invalid invitee")
+	ErrInvalidInviteCode    = errors.New("invalid invite code")
 	ErrInvalidMatchResult   = errors.New("invalid match result")
 	ErrInvalidChallengeType = errors.New("invalid challenge type")
 

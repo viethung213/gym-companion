@@ -27,6 +27,15 @@ if existingEx and existingEx ~= false and existingEx ~= '' and ARGV[4] ~= '' and
 end
 local isMember = redis.call('SISMEMBER', KEYS[1], ARGV[1])
 if isMember == 1 then
+    local payload = redis.call('HGET', KEYS[2], ARGV[1])
+    if payload then
+        local progress = cjson.decode(payload)
+        if progress.status == 'DISCONNECTED' then
+            progress.status = 'WAITING'
+            progress.disconnected_at = nil
+            redis.call('HSET', KEYS[2], ARGV[1], cjson.encode(progress))
+        end
+    end
     return 0
 end
 local count = redis.call('SCARD', KEYS[1])
@@ -45,6 +54,19 @@ if ARGV[3] ~= '' then
     redis.call('EXPIRE', KEYS[2], ARGV[2])
 end
 return 0
+`
+	readyScript = `
+if redis.call('EXISTS', KEYS[3]) == 1 then return 1 end
+local members = redis.call('SMEMBERS', KEYS[1])
+if #members < 2 then return 0 end
+for _, member in ipairs(members) do
+    local payload = redis.call('HGET', KEYS[2], member)
+    if not payload then return 0 end
+    local status = cjson.decode(payload).status
+    if status ~= 'WAITING' and status ~= 'ACTIVE' then return 0 end
+end
+redis.call('SET', KEYS[3], '1', 'EX', ARGV[1])
+return 1
 `
 )
 
@@ -215,7 +237,7 @@ func (h *RedisLiveSyncHub) UnregisterParticipant(ctx context.Context, matchID, u
 		for _, mUID := range members {
 			_ = h.client.Del(ctx, "solo:user:"+mUID+":active_match").Err()
 		}
-		if err := h.client.Del(ctx, partKey, progKey, metaKey).Err(); err != nil {
+		if err := h.client.Del(ctx, partKey, progKey, metaKey, "solo_match:"+matchID+":ready").Err(); err != nil {
 			return fmt.Errorf("redis del match room on completion: %w", err)
 		}
 	}
@@ -223,14 +245,15 @@ func (h *RedisLiveSyncHub) UnregisterParticipant(ctx context.Context, matchID, u
 	return nil
 }
 
-// IsMatchReady checks whether at least 2 participants have joined the match room.
+// IsMatchReady opens the room once both players are connected and remembers that it started.
 func (h *RedisLiveSyncHub) IsMatchReady(ctx context.Context, matchID string) (bool, error) {
-	partKey := "solo_match:" + matchID + ":participants"
-	count, err := h.client.SCard(ctx, partKey).Result()
+	prefix := "solo_match:" + matchID
+	keys := []string{prefix + ":participants", prefix + ":progress", prefix + ":ready"}
+	ready, err := h.client.Eval(ctx, readyScript, keys, int(h.ttl.Seconds())).Int()
 	if err != nil {
-		return false, fmt.Errorf("redis scard participants: %w", err)
+		return false, fmt.Errorf("redis check match readiness: %w", err)
 	}
-	return count >= 2, nil
+	return ready == 1, nil
 }
 
 // ParticipantCount returns the number of participants currently registered in the room.
@@ -375,7 +398,7 @@ func (h *RedisLiveSyncHub) DelRoom(ctx context.Context, matchID string) error {
 		}
 	}
 
-	return h.client.Del(ctx, partKey, progKey, metaKey).Err()
+	return h.client.Del(ctx, partKey, progKey, metaKey, "solo_match:"+matchID+":ready").Err()
 }
 
 // SetActiveUserMatch stores the active match config for a user with TTL.

@@ -81,12 +81,13 @@ func TestGetActiveMatchHandler(t *testing.T) {
 	t.Run("successfully retrieves active match for user", func(t *testing.T) {
 		p1, _ := entity.NewMatchParticipant("p_1", "m_active", "user_1")
 		p2, _ := entity.NewMatchParticipant("p_2", "m_active", "user_2")
-		match, _ := aggregate.NewSoloMatch(
+		match, _ := aggregate.NewSoloMatchWithSource(
 			"m_active",
 			"ex_squat",
 			"Bodyweight Squat",
 			valueobject.ChallengeTypeReps,
 			[]*entity.MatchParticipant{p1, p2},
+			valueobject.MatchSourceQueue,
 			now,
 		)
 		_ = match.ActivateRoom(now)

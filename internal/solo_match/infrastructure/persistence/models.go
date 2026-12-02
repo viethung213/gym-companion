@@ -21,6 +21,7 @@ type SoloMatchModel struct {
 	IsDraw        bool               `gorm:"column:is_draw;default:false"`
 	StartedAt     *time.Time         `gorm:"column:started_at"`
 	ReadyDeadline time.Time          `gorm:"column:ready_deadline;not null"`
+	Source        string             `gorm:"column:source;not null;default:QUEUE"`
 	EndedAt       *time.Time         `gorm:"column:ended_at"`
 	CreatedAt     time.Time          `gorm:"column:created_at"`
 	UpdatedAt     time.Time          `gorm:"column:updated_at"`
@@ -42,6 +43,11 @@ func (m *SoloMatchModel) ToDomain(locale i18n.Locale) (*aggregate.SoloMatch, err
 		return nil, fmt.Errorf("invalid match status %q: %w", m.Status, err)
 	}
 
+	source, err := valueobject.NewMatchSource(m.Source)
+	if err != nil {
+		return nil, fmt.Errorf("invalid match source %q: %w", m.Source, err)
+	}
+
 	participants := make([]*entity.MatchParticipant, 0, len(m.Participants))
 	for i := range m.Participants {
 		pDomain, err := m.Participants[i].ToDomain()
@@ -51,7 +57,7 @@ func (m *SoloMatchModel) ToDomain(locale i18n.Locale) (*aggregate.SoloMatch, err
 		participants = append(participants, pDomain)
 	}
 
-	return aggregate.Reconstitute(
+	return aggregate.ReconstituteWithSource(
 		m.ID,
 		m.ExerciseID,
 		i18n.ParseLocalizedText(m.ExerciseName).Resolve(locale),
@@ -63,6 +69,7 @@ func (m *SoloMatchModel) ToDomain(locale i18n.Locale) (*aggregate.SoloMatch, err
 		m.StartedAt,
 		m.ReadyDeadline,
 		m.EndedAt,
+		source,
 	), nil
 }
 
@@ -83,6 +90,7 @@ func FromDomainSoloMatch(m *aggregate.SoloMatch) *SoloMatchModel {
 		IsDraw:        m.IsDraw(),
 		StartedAt:     m.StartedAt(),
 		ReadyDeadline: m.ReadyDeadline(),
+		Source:        m.Source().String(),
 		EndedAt:       m.EndedAt(),
 		Participants:  participants,
 	}

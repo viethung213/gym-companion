@@ -59,12 +59,13 @@ func buildPendingReadyMatch(matchID string) *aggregate.SoloMatch {
 	p1, _ := entity.NewMatchParticipant("p1", matchID, "user-1")
 	p2, _ := entity.NewMatchParticipant("p2", matchID, "user-2")
 	now := time.Now().UTC()
-	match, _ := aggregate.NewSoloMatch(
+	match, _ := aggregate.NewSoloMatchWithSource(
 		matchID,
 		"ex-1",
 		"Push-up",
 		valueobject.ChallengeTypeReps,
 		[]*entity.MatchParticipant{p1, p2},
+		valueobject.MatchSourceQueue,
 		now,
 	)
 	return match

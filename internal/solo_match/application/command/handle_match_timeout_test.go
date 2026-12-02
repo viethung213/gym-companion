@@ -101,12 +101,13 @@ func TestHandleMatchTimeoutHandler(t *testing.T) {
 
 		p1, _ := entity.NewMatchParticipant("p_1", "m_timeout_1", "user_1")
 		p2, _ := entity.NewMatchParticipant("p_2", "m_timeout_1", "user_2")
-		match, _ := aggregate.NewSoloMatch(
+		match, _ := aggregate.NewSoloMatchWithSource(
 			"m_timeout_1",
 			"ex_pushup",
 			"Push-Up",
 			valueobject.ChallengeTypeReps,
 			[]*entity.MatchParticipant{p1, p2},
+			valueobject.MatchSourceQueue,
 			now,
 		)
 		_ = match.ActivateRoom(now)
@@ -137,12 +138,13 @@ func TestHandleMatchTimeoutHandler(t *testing.T) {
 
 		p1, _ := entity.NewMatchParticipant("p_1", "m_timeout_3", "user_1")
 		p2, _ := entity.NewMatchParticipant("p_2", "m_timeout_3", "user_2")
-		match, _ := aggregate.NewSoloMatch(
+		match, _ := aggregate.NewSoloMatchWithSource(
 			"m_timeout_3",
 			"ex_pushup",
 			"Push-Up",
 			valueobject.ChallengeTypeReps,
 			[]*entity.MatchParticipant{p1, p2},
+			valueobject.MatchSourceQueue,
 			now,
 		)
 		_ = match.ActivateRoom(now)
@@ -167,12 +169,13 @@ func TestHandleMatchTimeoutHandler(t *testing.T) {
 
 		p1, _ := entity.NewMatchParticipant("p_1", "m_unready", "user_1")
 		p2, _ := entity.NewMatchParticipant("p_2", "m_unready", "user_2")
-		match, _ := aggregate.NewSoloMatch(
+		match, _ := aggregate.NewSoloMatchWithSource(
 			"m_unready",
 			"ex_pushup",
 			"Push-Up",
 			valueobject.ChallengeTypeReps,
 			[]*entity.MatchParticipant{p1, p2},
+			valueobject.MatchSourceQueue,
 			now,
 		)
 		// Match stays in PENDING_READY, deadline is now + 60s
@@ -203,12 +206,13 @@ func TestHandleMatchTimeoutHandler(t *testing.T) {
 
 		p1, _ := entity.NewMatchParticipant("p_1", "m_fail", "user_1")
 		p2, _ := entity.NewMatchParticipant("p_2", "m_fail", "user_2")
-		match, _ := aggregate.NewSoloMatch(
+		match, _ := aggregate.NewSoloMatchWithSource(
 			"m_fail",
 			"ex_pushup",
 			"Push-Up",
 			valueobject.ChallengeTypeReps,
 			[]*entity.MatchParticipant{p1, p2},
+			valueobject.MatchSourceQueue,
 			now,
 		)
 		_ = matchRepo.Save(ctx, match)
@@ -233,12 +237,13 @@ func TestHandleMatchTimeoutHandler(t *testing.T) {
 
 		p1, _ := entity.NewMatchParticipant("p_1", "m_inprog_p1", "user_1")
 		p2, _ := entity.NewMatchParticipant("p_2", "m_inprog_p1", "user_2")
-		match, _ := aggregate.NewSoloMatch(
+		match, _ := aggregate.NewSoloMatchWithSource(
 			"m_inprog_p1",
 			"ex_pushup",
 			"Push-Up",
 			valueobject.ChallengeTypeReps,
 			[]*entity.MatchParticipant{p1, p2},
+			valueobject.MatchSourceQueue,
 			now,
 		)
 		_ = match.ActivateRoom(now)
@@ -277,12 +282,13 @@ func TestHandleMatchTimeoutHandler(t *testing.T) {
 
 		p1, _ := entity.NewMatchParticipant("p_1", "m_inprog_both", "user_1")
 		p2, _ := entity.NewMatchParticipant("p_2", "m_inprog_both", "user_2")
-		match, _ := aggregate.NewSoloMatch(
+		match, _ := aggregate.NewSoloMatchWithSource(
 			"m_inprog_both",
 			"ex_pushup",
 			"Push-Up",
 			valueobject.ChallengeTypeReps,
 			[]*entity.MatchParticipant{p1, p2},
+			valueobject.MatchSourceQueue,
 			now,
 		)
 		_ = match.ActivateRoom(now)
@@ -320,12 +326,13 @@ func TestHandleMatchTimeoutHandler(t *testing.T) {
 
 		p1, _ := entity.NewMatchParticipant("p_1", "m_inprog_active", "user_1")
 		p2, _ := entity.NewMatchParticipant("p_2", "m_inprog_active", "user_2")
-		match, _ := aggregate.NewSoloMatch(
+		match, _ := aggregate.NewSoloMatchWithSource(
 			"m_inprog_active",
 			"ex_pushup",
 			"Push-Up",
 			valueobject.ChallengeTypeReps,
 			[]*entity.MatchParticipant{p1, p2},
+			valueobject.MatchSourceQueue,
 			now,
 		)
 		_ = match.ActivateRoom(now)

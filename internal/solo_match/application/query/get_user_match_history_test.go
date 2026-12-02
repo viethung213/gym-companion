@@ -81,12 +81,13 @@ func TestGetUserMatchHistoryHandler(t *testing.T) {
 	t.Run("successfully retrieves user match history with pagination", func(t *testing.T) {
 		p1, _ := entity.NewMatchParticipant("p_1", "m_hist_1", "user_1")
 		p2, _ := entity.NewMatchParticipant("p_2", "m_hist_1", "user_2")
-		match1, _ := aggregate.NewSoloMatch(
+		match1, _ := aggregate.NewSoloMatchWithSource(
 			"m_hist_1",
 			"ex_pushup",
 			"Push-Up",
 			valueobject.ChallengeTypeReps,
 			[]*entity.MatchParticipant{p1, p2},
+			valueobject.MatchSourceQueue,
 			now,
 		)
 

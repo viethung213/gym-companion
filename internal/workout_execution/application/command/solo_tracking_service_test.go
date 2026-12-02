@@ -439,6 +439,28 @@ func TestSoloTrackingService_SubscribeAndOpponentProgress(t *testing.T) {
 	}
 }
 
+func TestSoloTrackingService_DisconnectWhileWaitingUsesCheckInDeadline(t *testing.T) {
+	ctx := context.Background()
+	rule := &vo.ExerciseMotionRule{
+		ExerciseID: "plank_01", ChallengeType: vo.ChallengeTypeDuration,
+		Rules: []vo.RuleCriterion{{Name: "spine", ValidRange: vo.ValidAngleRange{Min: 165, Max: 195}}},
+	}
+	svc := NewSoloTrackingService(&mockRuleProvider{rule: rule}, nil, &mockLiveSyncPort{}, nil, nil, nil)
+	referee, _, err := svc.InitializeSession(ctx, "waiting-match", "user-1", "plank_01", "DURATION", 600, "plan-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !referee.IsWaiting() {
+		t.Fatal("referee should be waiting for the opponent")
+	}
+	if err := svc.HandleParticipantDisconnect(ctx, referee, "waiting-match", "user-1", "plank_01", "plan-1"); err != nil {
+		t.Fatal(err)
+	}
+	if _, scheduled := svc.disconnectCancelers.LoadAndDelete("waiting-match:user-1"); scheduled {
+		t.Fatal("live disconnect grace period must not shorten check-in")
+	}
+}
+
 func TestSoloTrackingService_HandleParticipantDisconnect_GracePeriodExpired(t *testing.T) {
 	ctx := context.Background()
 	rule := &vo.ExerciseMotionRule{
@@ -463,6 +485,7 @@ func TestSoloTrackingService_HandleParticipantDisconnect_GracePeriodExpired(t *t
 	if err != nil {
 		t.Fatalf("failed to initialize session: %v", err)
 	}
+	referee.Activate()
 
 	outbox.events = nil
 
@@ -518,6 +541,7 @@ func TestSoloTrackingService_HandleParticipantDisconnect_Reconnected(t *testing.
 	if err != nil {
 		t.Fatalf("failed to initialize session: %v", err)
 	}
+	referee.Activate()
 
 	// Disconnect triggers grace period
 	err = svc.HandleParticipantDisconnect(ctx, referee, "match-rec-1", "user-rec-1", "plank_01", "plan-rec-1")
