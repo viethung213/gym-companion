@@ -10,6 +10,8 @@ import (
 	"connectrpc.com/connect/v2/connecthttp"
 	exercisemsg "github.com/viethung213/gym-companion/internal/gen/go/contracts/supporting/exercise/v1/message"
 	"github.com/viethung213/gym-companion/internal/gen/go/contracts/supporting/exercise/v1/service/exercisev1serviceconnect"
+	"github.com/viethung213/gym-companion/internal/shared/internaltoken"
+	"github.com/viethung213/gym-companion/internal/shared/middleware"
 	"github.com/viethung213/gym-companion/internal/workout_execution/infrastructure/catalogclient"
 )
 
@@ -20,7 +22,17 @@ type exerciseHandler struct {
 	failure connect.Code
 }
 
-func (h *exerciseHandler) GetExercise(_ context.Context, req *exercisemsg.GetExerciseRequest) (*exercisemsg.GetExerciseResponse, error) {
+const secret = "synthetic-catalog-client-test-secret"
+
+func (h *exerciseHandler) GetExercise(ctx context.Context, req *exercisemsg.GetExerciseRequest) (*exercisemsg.GetExerciseResponse, error) {
+	// Like the internal gateway listener, refuse a call without a valid internal token.
+	call, ok := connect.CallInfoForServerContext(ctx)
+	if !ok || call == nil {
+		return nil, connect.NewError(connect.CodeUnauthenticated, "request metadata missing")
+	}
+	if _, err := internaltoken.Validate(call.RequestHeader().Get(middleware.HeaderInternalToken), secret); err != nil {
+		return nil, connect.NewError(connect.CodeUnauthenticated, "missing X-Internal-Token for internal gateway call")
+	}
 	if h.failure != 0 {
 		return nil, connect.NewError(h.failure, "synthetic upstream failure")
 	}
@@ -39,7 +51,7 @@ func newClient(t *testing.T, h *exerciseHandler) *catalogclient.ConnectCatalogCl
 	connecthttp.Mount(mux, server)
 	httpServer := httptest.NewServer(mux)
 	t.Cleanup(httpServer.Close)
-	return catalogclient.NewConnectCatalogClient(httpServer.URL, httpServer.Client())
+	return catalogclient.NewConnectCatalogClient(httpServer.URL, secret, httpServer.Client())
 }
 
 func TestConnectCatalogClient_TimedExercises(t *testing.T) {
@@ -74,5 +86,13 @@ func TestConnectCatalogClient_MuscleGroup(t *testing.T) {
 	got, err := client.GetExerciseMuscleGroup(t.Context(), "squat")
 	if err != nil || got != exercisemsg.MuscleGroup_MUSCLE_GROUP_QUADRICEPS.String() {
 		t.Fatalf("got %q, %v; want the primary muscle", got, err)
+	}
+}
+
+func TestConnectCatalogClient_MissingSecret(t *testing.T) {
+	t.Parallel()
+	client := catalogclient.NewConnectCatalogClient("http://127.0.0.1:1", "", nil)
+	if _, err := client.TimedExercises(t.Context(), []string{"plank"}); err == nil {
+		t.Fatal("got nil, want a signing failure")
 	}
 }

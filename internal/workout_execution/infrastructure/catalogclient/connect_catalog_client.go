@@ -10,6 +10,8 @@ import (
 	"connectrpc.com/connect/v2/connecthttp"
 	exercisemsg "github.com/viethung213/gym-companion/internal/gen/go/contracts/supporting/exercise/v1/message"
 	"github.com/viethung213/gym-companion/internal/gen/go/contracts/supporting/exercise/v1/service/exercisev1serviceconnect"
+	"github.com/viethung213/gym-companion/internal/shared/internaltoken"
+	"github.com/viethung213/gym-companion/internal/shared/middleware"
 	"github.com/viethung213/gym-companion/internal/shared/telemetry"
 	"github.com/viethung213/gym-companion/internal/workout_execution/application/port"
 	"github.com/viethung213/gym-companion/internal/workout_execution/domain/vo"
@@ -17,13 +19,14 @@ import (
 
 var _ port.ExerciseCatalogClient = (*ConnectCatalogClient)(nil)
 
-// ConnectCatalogClient reads exercises from the catalog through the API Gateway.
+// ConnectCatalogClient reads exercises from the catalog through the internal API Gateway.
 type ConnectCatalogClient struct {
 	client exercisev1serviceconnect.ExerciseServiceClient
+	secret string
 }
 
 // NewConnectCatalogClient creates a ConnectCatalogClient for the gateway at gatewayURL.
-func NewConnectCatalogClient(gatewayURL string, httpClient *http.Client) *ConnectCatalogClient {
+func NewConnectCatalogClient(gatewayURL, secret string, httpClient *http.Client) *ConnectCatalogClient {
 	if httpClient == nil {
 		httpClient = &http.Client{
 			Timeout: 3 * time.Second,
@@ -36,6 +39,7 @@ func NewConnectCatalogClient(gatewayURL string, httpClient *http.Client) *Connec
 	transport := connecthttp.NewTransport(httpClient, gatewayURL)
 	return &ConnectCatalogClient{
 		client: exercisev1serviceconnect.NewExerciseServiceClient(connect.NewClient(transport)),
+		secret: secret,
 	}
 }
 
@@ -68,6 +72,14 @@ func (c *ConnectCatalogClient) TimedExercises(ctx context.Context, exerciseIDs [
 }
 
 func (c *ConnectCatalogClient) exercise(ctx context.Context, exerciseID string) (*exercisemsg.ExerciseInfo, error) {
+	// The internal gateway listener refuses any call without an internal token,
+	// even to a procedure that is public on the public listener.
+	token, err := internaltoken.Generate("system", "User", "core-workout-units", time.Minute, c.secret)
+	if err != nil {
+		return nil, fmt.Errorf("sign catalog request: %w", err)
+	}
+	ctx, info := connect.NewClientContext(ctx)
+	info.RequestHeader().Set(middleware.HeaderInternalToken, token)
 	response, err := c.client.GetExercise(ctx, &exercisemsg.GetExerciseRequest{Id: exerciseID})
 	if err != nil {
 		return nil, fmt.Errorf("read catalog exercise %s: %w", exerciseID, err)
