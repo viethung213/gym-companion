@@ -10,8 +10,8 @@ import (
 	"github.com/viethung213/gym-companion/internal/social/domain/repository"
 )
 
-// coverImageExt is the file extension of an accepted cover image type.
-func coverImageExt(contentType string) (string, bool) {
+// imageExt is the file extension of an accepted image type (ad covers, post photos).
+func imageExt(contentType string) (string, bool) {
 	switch contentType {
 	case "image/jpeg":
 		return ".jpg", true
@@ -42,7 +42,7 @@ func (h *CreateSponsoredImageUploadHandler) Handle(
 	if _, _, err := brand(ctx, h.users, userID); err != nil {
 		return "", "", err
 	}
-	ext, ok := coverImageExt(contentType)
+	ext, ok := imageExt(contentType)
 	if !ok {
 		return "", "", fmt.Errorf("%w: cover image must be JPEG, PNG or WebP", derror.ErrInvalidSponsoredContent)
 	}

@@ -155,7 +155,10 @@ func Initialize(ctx context.Context, deps ModuleDeps) (*socialGRPC.GRPCHandler, 
 			sharedStorage.NewS3Presigner(sharedStorage.S3ConfigFromEnv()).WithPrefix("social"),
 			userSnapshotRepo,
 		),
-	}).WithGetFeedItem(query.NewGetFeedItemHandler(feedAccess, interactionRepo, userSnapshotRepo))
+	}).WithGetFeedItem(query.NewGetFeedItemHandler(feedAccess, interactionRepo, userSnapshotRepo)).
+		WithPostImageUpload(command.NewCreatePostImageUploadHandler(
+			sharedStorage.NewS3Presigner(sharedStorage.S3ConfigFromEnv()).WithPrefix("social"),
+		))
 
 	// Background workers (Kafka publisher & consumers)
 	var kafkaPub *socialKafka.Publisher
