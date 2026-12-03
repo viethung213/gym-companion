@@ -159,7 +159,12 @@ func Initialize(ctx context.Context, deps ModuleDeps) (*authGRPC.GRPCHandler, fu
 		slog.Warn("Failed to get high-priority notification kafka writer", slog.String("error", hpErr.Error()))
 	}
 
-	kafkaPub := authKafka.NewPublisher(writer, highPriorityWriter)
+	normalPriorityWriter, npErr := deps.KafkaRegistry.GetWriter("notification.events.normal-priority")
+	if npErr != nil {
+		slog.Warn("Failed to get normal-priority notification kafka writer", slog.String("error", npErr.Error()))
+	}
+
+	kafkaPub := authKafka.NewPublisher(writer, highPriorityWriter, normalPriorityWriter)
 	outboxWorker := worker.NewOutboxWorker(outboxRepo, kafkaPub, 1*time.Second)
 
 	wg.Add(1)
@@ -202,7 +207,7 @@ func Initialize(ctx context.Context, deps ModuleDeps) (*authGRPC.GRPCHandler, fu
 	brandRepo := persistence.NewBrandRequestRepository(gormDB)
 	registerBrandHandler := command.NewRegisterBrandHandler(brandRepo, userRepo)
 	approveBrandHandler := command.NewApproveBrandHandler(brandRepo, userRepo, txManager, eventRecorder)
-	rejectBrandHandler := command.NewRejectBrandHandler(brandRepo)
+	rejectBrandHandler := command.NewRejectBrandHandler(brandRepo, txManager, eventRecorder)
 	listBrandRequestsHandler := query.NewListBrandRequestsHandler(brandRepo)
 	listUsersHandler := query.NewListUsersHandler(userRepo)
 	lockUserHandler := command.NewLockUserHandler(userRepo, sessRepo)

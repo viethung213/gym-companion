@@ -95,6 +95,15 @@ func (h *ApproveBrandHandler) Handle(
 			if err := h.eventRecorder.Write(txCtx, ev); err != nil {
 				return fmt.Errorf("write user role updated outbox event: %w", err)
 			}
+			reviewed := event.BrandRequestReviewedEvent{
+				UserID:     user.ID(),
+				BrandName:  brandReq.BrandName(),
+				Approved:   true,
+				ReviewedAt: now,
+			}
+			if err := h.eventRecorder.Write(txCtx, reviewed); err != nil {
+				return fmt.Errorf("write brand approved notification: %w", err)
+			}
 		}
 		return nil
 	})

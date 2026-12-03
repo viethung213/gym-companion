@@ -143,6 +143,17 @@ func PackCloudEvent(ev domainEvent.DomainEvent) (*OutboxRecordData, error) {
 		partitionKey = e.UserID
 		occurredAt = e.UpdatedAt
 
+	case domainEvent.BrandRequestReviewedEvent:
+		payloadBytes, err = protojson.Marshal(brandReviewNotification(e))
+		if err != nil {
+			return nil, fmt.Errorf("marshal brand review notification proto: %w", err)
+		}
+		aggregateType = "BrandRequest"
+		aggregateID = e.UserID
+		eventType = e.EventName()
+		partitionKey = e.UserID
+		occurredAt = e.ReviewedAt
+
 	default:
 		return nil, fmt.Errorf("unsupported domain event: %T", ev)
 	}
@@ -176,4 +187,30 @@ func PackCloudEvent(ev domainEvent.DomainEvent) (*OutboxRecordData, error) {
 		OccurredAt:    occurredAt,
 		Payload:       envelopeBytes,
 	}, nil
+}
+
+// brandReviewNotification is the push the applicant receives once an admin reviews their brand request.
+func brandReviewNotification(e domainEvent.BrandRequestReviewedEvent) *notificationv1event.NormalPriorityNotificationRequested {
+	title := "Your Brand Partner application was approved"
+	body := fmt.Sprintf("%s is now a FITAI Brand Partner. Sign in again to open your Brand Dashboard.", e.BrandName)
+	data := map[string]string{"type": "BRAND_REQUEST_APPROVED", "url": "/partner/login"}
+	if !e.Approved {
+		title = "Your Brand Partner application was not approved"
+		body = fmt.Sprintf("We could not approve %s.", e.BrandName)
+		if e.Reason != "" {
+			body = fmt.Sprintf("We could not approve %s: %s", e.BrandName, e.Reason)
+		}
+		body += " You can update the details and apply again."
+		data = map[string]string{"type": "BRAND_REQUEST_REJECTED", "url": "/partner#register"}
+	}
+	return &notificationv1event.NormalPriorityNotificationRequested{
+		Target: &notificationv1event.NotificationTarget{
+			Recipient: &notificationv1event.NotificationTarget_UserId{UserId: e.UserID},
+		},
+		Title:       title,
+		Body:        body,
+		Data:        data,
+		Channels:    []string{"IN_APP", "PUSH"},
+		RequestedAt: timestamppb.New(e.ReviewedAt),
+	}
 }

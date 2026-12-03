@@ -208,8 +208,12 @@ func TestApproveBrandHandler(t *testing.T) {
 			t.Fatalf("unexpected error: %v", err)
 		}
 
-		if len(outbox.events) != 1 {
-			t.Fatalf("expected 1 outbox event, got %d", len(outbox.events))
+		if len(outbox.events) != 2 {
+			t.Fatalf("expected role update and applicant notification, got %d events", len(outbox.events))
+		}
+		reviewed, ok := outbox.events[1].(event.BrandRequestReviewedEvent)
+		if !ok || !reviewed.Approved || reviewed.UserID != "user-event" || reviewed.BrandName != "Event Brand" {
+			t.Fatalf("expected approved BrandRequestReviewedEvent, got %#v", outbox.events[1])
 		}
 		roleEvent, ok := outbox.events[0].(event.UserRoleUpdatedEvent)
 		if !ok {
@@ -224,7 +228,8 @@ func TestApproveBrandHandler(t *testing.T) {
 func TestRejectBrandHandler(t *testing.T) {
 	ctx := context.Background()
 	brandRepo := newMockBrandRequestRepo()
-	handler := NewRejectBrandHandler(brandRepo)
+	outbox := &mockEventRecorder{}
+	handler := NewRejectBrandHandler(brandRepo, &mockTxManager{}, outbox)
 
 	brandReq, _ := entity.NewBrandRequest("req-3", "user-3", "Gym 3", "Desc", "0912345678", "Street", time.Now())
 	_ = brandRepo.Create(ctx, brandReq)
@@ -245,6 +250,13 @@ func TestRejectBrandHandler(t *testing.T) {
 		}
 		if updatedReq.RejectionReason() != "Incomplete registration details" {
 			t.Errorf("got reason %s, want 'Incomplete registration details'", updatedReq.RejectionReason())
+		}
+		if len(outbox.events) != 1 {
+			t.Fatalf("expected the applicant to be notified, got %d events", len(outbox.events))
+		}
+		reviewed, ok := outbox.events[0].(event.BrandRequestReviewedEvent)
+		if !ok || reviewed.Approved || reviewed.UserID != "user-3" || reviewed.Reason != "Incomplete registration details" {
+			t.Fatalf("expected rejected BrandRequestReviewedEvent with reason, got %#v", outbox.events[0])
 		}
 	})
 

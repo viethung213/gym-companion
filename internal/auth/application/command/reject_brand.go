@@ -5,7 +5,9 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/viethung213/gym-companion/internal/auth/application/port"
 	"github.com/viethung213/gym-companion/internal/auth/domain/derror"
+	"github.com/viethung213/gym-companion/internal/auth/domain/event"
 	"github.com/viethung213/gym-companion/internal/auth/domain/repository"
 )
 
@@ -18,13 +20,21 @@ type RejectBrandCommand struct {
 
 // RejectBrandHandler processes the administrative rejection of a brand request.
 type RejectBrandHandler struct {
-	brandRepo repository.BrandRequestRepository
+	brandRepo     repository.BrandRequestRepository
+	txManager     port.TransactionManager
+	eventRecorder port.EventRecorder
 }
 
 // NewRejectBrandHandler creates a new instance of RejectBrandHandler.
-func NewRejectBrandHandler(brandRepo repository.BrandRequestRepository) *RejectBrandHandler {
+func NewRejectBrandHandler(
+	brandRepo repository.BrandRequestRepository,
+	txManager port.TransactionManager,
+	eventRecorder port.EventRecorder,
+) *RejectBrandHandler {
 	return &RejectBrandHandler{
-		brandRepo: brandRepo,
+		brandRepo:     brandRepo,
+		txManager:     txManager,
+		eventRecorder: eventRecorder,
 	}
 }
 
@@ -50,9 +60,19 @@ func (h *RejectBrandHandler) Handle(
 		return err
 	}
 
-	if err := h.brandRepo.Update(ctx, brandReq); err != nil {
-		return fmt.Errorf("update brand request: %w", err)
-	}
-
-	return nil
+	return h.txManager.WithTransaction(ctx, func(txCtx context.Context) error {
+		if err := h.brandRepo.Update(txCtx, brandReq); err != nil {
+			return fmt.Errorf("update brand request: %w", err)
+		}
+		reviewed := event.BrandRequestReviewedEvent{
+			UserID:     brandReq.UserID(),
+			BrandName:  brandReq.BrandName(),
+			Reason:     brandReq.RejectionReason(),
+			ReviewedAt: now,
+		}
+		if err := h.eventRecorder.Write(txCtx, reviewed); err != nil {
+			return fmt.Errorf("write brand rejected notification: %w", err)
+		}
+		return nil
+	})
 }

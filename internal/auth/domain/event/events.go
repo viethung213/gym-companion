@@ -71,3 +71,22 @@ func (e UserRoleUpdatedEvent) OccurredAt() time.Time {
 func (e UserRoleUpdatedEvent) EventName() string {
 	return "contracts.generic.auth.v1.userRoleUpdated"
 }
+
+// BrandRequestReviewedEvent tells the applicant that an admin approved or rejected their brand request.
+type BrandRequestReviewedEvent struct {
+	UserID     string
+	BrandName  string
+	Approved   bool
+	Reason     string
+	ReviewedAt time.Time
+}
+
+// OccurredAt returns the time the event happened.
+func (e BrandRequestReviewedEvent) OccurredAt() time.Time {
+	return e.ReviewedAt
+}
+
+// EventName returns the name identifier of the event.
+func (e BrandRequestReviewedEvent) EventName() string {
+	return "contracts.generic.notification.v1.event.NormalPriorityNotificationRequested"
+}
