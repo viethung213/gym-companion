@@ -49,8 +49,6 @@ func ensureTablesExist(db *gorm.DB) {
 	);`)
 
 	db.Exec(`ALTER TABLE workout_execution.workout_set_logs ADD COLUMN IF NOT EXISTS version BIGINT NOT NULL DEFAULT 1;`)
-	db.Exec(`ALTER TABLE workout_execution.workout_set_logs ADD COLUMN IF NOT EXISTS target_duration_seconds INTEGER NOT NULL DEFAULT 0;`)
-	db.Exec(`ALTER TABLE workout_execution.workout_set_logs ADD COLUMN IF NOT EXISTS actual_duration_seconds INTEGER NOT NULL DEFAULT 0;`)
 
 	db.Exec(`CREATE TABLE IF NOT EXISTS workout_execution.rep_logs (
 		id VARCHAR(255) PRIMARY KEY,

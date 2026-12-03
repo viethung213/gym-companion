@@ -329,32 +329,3 @@ func TestPostgresWorkoutSessionRepository_CanceledContext(t *testing.T) {
 		t.Error("expected error on canceled context FindByExerciseID")
 	}
 }
-
-func TestPostgresWorkoutSessionRepository_TimedSet(t *testing.T) {
-	db := getTestDB(t)
-	truncateTables(db)
-	defer truncateTables(db)
-	repo := infraPostgres.NewPostgresWorkoutSessionRepository(db)
-	session, err := aggregate.NewWorkoutSession(uuid.NewString(), uuid.NewString(), uuid.NewString())
-	if err != nil {
-		t.Fatal(err)
-	}
-	set := aggregate.WorkoutSetLog{ID: uuid.NewString(), ExerciseID: "plank", SetNumber: 1, TargetDurationSeconds: 30, ActualDurationSeconds: 27}
-	if err := session.LogSetAtVersion(set, 0); err != nil {
-		t.Fatal(err)
-	}
-	if err := repo.Save(context.Background(), session); err != nil {
-		t.Fatal(err)
-	}
-	found, err := repo.FindByID(context.Background(), session.ID())
-	if err != nil {
-		t.Fatal(err)
-	}
-	if found == nil || len(found.Sets()) != 1 {
-		t.Fatal("saved timed set missing")
-	}
-	got := found.Sets()[0]
-	if got.TargetDurationSeconds != 30 || got.ActualDurationSeconds != 27 || got.ActualReps != 0 || got.Version != 1 {
-		t.Fatalf("duration roundtrip: %+v", got)
-	}
-}

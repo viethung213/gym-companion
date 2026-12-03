@@ -10,7 +10,6 @@ import (
 	"github.com/viethung213/gym-companion/internal/workout_execution/domain/derror"
 	domainEvent "github.com/viethung213/gym-companion/internal/workout_execution/domain/event"
 	"github.com/viethung213/gym-companion/internal/workout_execution/domain/service"
-	"github.com/viethung213/gym-companion/internal/workout_execution/domain/vo"
 )
 
 // initWorkoutSessionInDB creates and persists a WorkoutSession aggregate in DB in IN_PROGRESS state.
@@ -226,20 +225,15 @@ func buildSoloWorkoutSetLog(
 ) aggregate.WorkoutSetLog {
 	confirmedValue := int(referee.ConfirmedValue())
 	avgScore := referee.AverageFormScore()
-	set := aggregate.WorkoutSetLog{
+	// A timed challenge stores its seconds as repetitions too; the plan line gives the unit.
+	return aggregate.WorkoutSetLog{
 		ID:         uuid.NewString(),
 		SessionID:  sessionID,
 		SetNumber:  1,
 		ExerciseID: exerciseID,
+		TargetReps: confirmedValue,
+		ActualReps: confirmedValue,
 		FormScore:  &avgScore,
 		CreatedAt:  time.Now().UTC(),
 	}
-	if referee.ChallengeType() == vo.ChallengeTypeDuration {
-		set.TargetDurationSeconds = confirmedValue
-		set.ActualDurationSeconds = confirmedValue
-		return set
-	}
-	set.TargetReps = confirmedValue
-	set.ActualReps = confirmedValue
-	return set
 }

@@ -191,20 +191,18 @@ func (h *GRPCHandler) logWorkoutSet(
 	}
 
 	cmd := command.LogWorkoutSetCommand{
-		TargetDurationSeconds: int(req.GetTargetDurationSeconds()),
-		ActualDurationSeconds: int(req.GetActualDurationSeconds()),
-		SessionID:             req.GetSessionId(),
-		UserID:                userID,
-		SetNumber:             int(req.GetSetNumber()),
-		ExerciseID:            req.GetExerciseId(),
-		TargetReps:            int(req.GetTargetReps()),
-		ActualReps:            int(req.GetActualReps()),
-		Weight:                req.GetWeight(),
-		FormScore:             req.FormScore,
-		RPE:                   req.GetRpe(),
-		CameraAngle:           req.GetCameraAngle(),
-		Reps:                  reps,
-		ExpectedVersion:       expectedVersion,
+		SessionID:       req.GetSessionId(),
+		UserID:          userID,
+		SetNumber:       int(req.GetSetNumber()),
+		ExerciseID:      req.GetExerciseId(),
+		TargetReps:      int(req.GetTargetReps()),
+		ActualReps:      int(req.GetActualReps()),
+		Weight:          req.GetWeight(),
+		FormScore:       req.FormScore,
+		RPE:             req.GetRpe(),
+		CameraAngle:     req.GetCameraAngle(),
+		Reps:            reps,
+		ExpectedVersion: expectedVersion,
 	}
 
 	res, err := h.logSetHandler.Handle(ctx, cmd)
@@ -235,20 +233,6 @@ func (h *GRPCHandler) LogWorkoutSetVersioned(
 	return &workoutexecutionv1message.LogWorkoutSetVersionedResponse{
 		SetLogId: result.GetSetLogId(), Version: result.GetVersion(),
 	}, nil
-}
-
-func (h *GRPCHandler) LogTimedWorkoutSetVersioned(ctx context.Context, req *workoutexecutionv1message.LogTimedWorkoutSetVersionedRequest) (*workoutexecutionv1message.LogTimedWorkoutSetVersionedResponse, error) {
-	if _, err := extractUserID(ctx); err != nil {
-		return nil, err
-	}
-	if req.GetSet() == nil || req.GetSet().GetTargetDurationSeconds() <= 0 || req.GetSet().GetActualDurationSeconds() <= 0 {
-		return nil, status.Error(codes.InvalidArgument, "positive duration is required")
-	}
-	result, err := h.LogWorkoutSetVersioned(ctx, &workoutexecutionv1message.LogWorkoutSetVersionedRequest{Set: req.GetSet(), ExpectedVersion: req.GetExpectedVersion()})
-	if err != nil {
-		return nil, err
-	}
-	return &workoutexecutionv1message.LogTimedWorkoutSetVersionedResponse{SetLogId: result.GetSetLogId(), Version: result.GetVersion()}, nil
 }
 
 func (h *GRPCHandler) GetActiveWorkoutSession(ctx context.Context, _ *workoutexecutionv1message.GetActiveWorkoutSessionRequest) (*workoutexecutionv1message.GetActiveWorkoutSessionResponse, error) {
@@ -551,19 +535,17 @@ func (h *GRPCHandler) GetWorkoutSessionDetail(ctx context.Context, req *workoute
 		}
 
 		pbSets[i] = &workoutexecutionv1message.WorkoutSetDetail{
-			TargetDurationSeconds: int32(set.TargetDurationSeconds),
-			ActualDurationSeconds: int32(set.ActualDurationSeconds),
-			Id:                    set.ID,
-			SetNumber:             int32(set.SetNumber),
-			ExerciseId:            set.ExerciseID,
-			TargetReps:            int32(set.TargetReps),
-			ActualReps:            int32(set.ActualReps),
-			Weight:                set.Weight,
-			FormScore:             set.FormScore,
-			Rpe:                   set.RPE,
-			CameraAngle:           set.CameraAngle,
-			Reps:                  pbReps,
-			Version:               set.Version,
+			Id:          set.ID,
+			SetNumber:   int32(set.SetNumber),
+			ExerciseId:  set.ExerciseID,
+			TargetReps:  int32(set.TargetReps),
+			ActualReps:  int32(set.ActualReps),
+			Weight:      set.Weight,
+			FormScore:   set.FormScore,
+			Rpe:         set.RPE,
+			CameraAngle: set.CameraAngle,
+			Reps:        pbReps,
+			Version:     set.Version,
 		}
 	}
 
@@ -977,10 +959,6 @@ func (c *ConnectWorkoutExecutionHandler) LogWorkoutSet(ctx context.Context, req 
 		return nil, err
 	}
 	return res, nil
-}
-
-func (c *ConnectWorkoutExecutionHandler) LogTimedWorkoutSetVersioned(ctx context.Context, req *workoutexecutionv1message.LogTimedWorkoutSetVersionedRequest) (*workoutexecutionv1message.LogTimedWorkoutSetVersionedResponse, error) {
-	return c.grpcHandler.LogTimedWorkoutSetVersioned(ctx, req)
 }
 
 func (c *ConnectWorkoutExecutionHandler) LogWorkoutSetVersioned(

@@ -90,25 +90,3 @@ func TestLogWorkoutSetHandler(t *testing.T) {
 		}
 	})
 }
-
-func TestLogWorkoutSetHandler_Timed(t *testing.T) {
-	session, err := aggregate.NewWorkoutSession("timed", "athlete", "plan")
-	if err != nil {
-		t.Fatal(err)
-	}
-	h := command.NewLogWorkoutSetHandler(&mockSessionRepo{session: session}, newMockOutboxWriter(t), newMockTxManager(t))
-	version := int64(0)
-	cmd := command.LogWorkoutSetCommand{SessionID: "timed", UserID: "athlete", ExerciseID: "plank", SetNumber: 1, TargetDurationSeconds: 30, ActualDurationSeconds: 26, ExpectedVersion: &version}
-	result, err := h.Handle(context.Background(), cmd)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if result.Version != 1 || session.Sets()[0].ActualDurationSeconds != 26 {
-		t.Fatalf("duration was lost: %+v", session.Sets())
-	}
-	cmd.SetNumber = 2
-	cmd.ActualReps = 26
-	if _, err := h.Handle(context.Background(), cmd); !errors.Is(err, derror.ErrInvalidInput) {
-		t.Fatalf("mixed units: %v", err)
-	}
-}

@@ -58,21 +58,19 @@ func ParseSessionStatus(str string) SessionStatus {
 
 // WorkoutSetLog represents a set performed in a session.
 type WorkoutSetLog struct {
-	TargetDurationSeconds int
-	ActualDurationSeconds int
-	ID                    string
-	SessionID             string
-	SetNumber             int
-	ExerciseID            string
-	TargetReps            int
-	ActualReps            int
-	Weight                float32
-	FormScore             *float32 // nil if non-AI
-	RPE                   float32
-	CameraAngle           string
-	Reps                  []vo.RepLog
-	CreatedAt             time.Time
-	Version               int64
+	ID          string
+	SessionID   string
+	SetNumber   int
+	ExerciseID  string
+	TargetReps  int
+	ActualReps  int
+	Weight      float32
+	FormScore   *float32 // nil if non-AI
+	RPE         float32
+	CameraAngle string
+	Reps        []vo.RepLog
+	CreatedAt   time.Time
+	Version     int64
 }
 
 // DeepCopy returns a deep copy of WorkoutSetLog, cloning pointer and slice fields.
@@ -371,12 +369,6 @@ func (s *WorkoutSession) logSet(setLog WorkoutSetLog, expectedVersion *int64) er
 		return derror.ErrInvalidSetNumber
 	}
 
-	if setLog.TargetDurationSeconds != 0 || setLog.ActualDurationSeconds != 0 {
-		if setLog.TargetDurationSeconds < 1 || setLog.TargetDurationSeconds > 14400 || setLog.ActualDurationSeconds < 1 || setLog.ActualDurationSeconds > 14400 || setLog.TargetReps != 0 || setLog.ActualReps != 0 || len(setLog.Reps) != 0 {
-			return derror.ErrInvalidInput
-		}
-	}
-
 	setLog.SessionID = s.id
 	if setLog.CreatedAt.IsZero() {
 		setLog.CreatedAt = time.Now().UTC()
@@ -386,9 +378,6 @@ func (s *WorkoutSession) logSet(setLog WorkoutSetLog, expectedVersion *int64) er
 		if existingSet.SetNumber == setLog.SetNumber && existingSet.ExerciseID == setLog.ExerciseID {
 			if expectedVersion != nil && *expectedVersion != existingSet.Version {
 				return derror.ErrSetVersionConflict
-			}
-			if (existingSet.TargetDurationSeconds > 0) != (setLog.TargetDurationSeconds > 0) {
-				return derror.ErrInvalidInput
 			}
 			if setLog.ID == "" {
 				setLog.ID = existingSet.ID

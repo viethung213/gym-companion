@@ -71,14 +71,6 @@ service WorkoutExecutionService {
     };
   }
 
-  // A distinct RPC prevents old servers from silently discarding duration fields.
-  rpc LogTimedWorkoutSetVersioned (contracts.core.workout_execution.v1.message.LogTimedWorkoutSetVersionedRequest) returns (contracts.core.workout_execution.v1.message.LogTimedWorkoutSetVersionedResponse) {
-    option (google.api.http) = {
-      post: "/api/v1/execution/timed-sets:log-versioned"
-      body: "*"
-    };
-  }
-
   // Hủy/Dừng đột xuất buổi tập (Anomalous Session)
   rpc AbortWorkoutSession (contracts.core.workout_execution.v1.message.AbortWorkoutSessionRequest) returns (contracts.core.workout_execution.v1.message.AbortWorkoutSessionResponse) {
     option (google.api.http) = {

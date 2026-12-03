@@ -160,7 +160,7 @@ func TestSoloTrackingPersistence_WorkoutSessionLifecycle(t *testing.T) {
 	}
 }
 
-func TestSoloTrackingPersistence_MeasurementUnits(t *testing.T) {
+func TestSoloTrackingPersistence_StoresConfirmedValueAsReps(t *testing.T) {
 	for _, challenge := range []vo.ChallengeType{vo.ChallengeTypeReps, vo.ChallengeTypeDuration} {
 		for _, aborted := range []bool{false, true} {
 			t.Run(fmt.Sprintf("%s/abort=%t", challenge, aborted), func(t *testing.T) {
@@ -187,13 +187,9 @@ func TestSoloTrackingPersistence_MeasurementUnits(t *testing.T) {
 				if len(sets) != 1 {
 					t.Fatalf("got %d sets; want 1", len(sets))
 				}
-				set := sets[0]
-				if challenge == vo.ChallengeTypeDuration {
-					if set.ActualDurationSeconds != 27 || set.TargetDurationSeconds != 27 || set.ActualReps != 0 || set.TargetReps != 0 {
-						t.Fatalf("duration stored with wrong units: %+v", set)
-					}
-				} else if set.ActualReps != 27 || set.TargetReps != 27 || set.ActualDurationSeconds != 0 {
-					t.Fatalf("repetitions stored with wrong units: %+v", set)
+				// Seconds of a timed challenge share the repetition columns; the plan line gives the unit.
+				if set := sets[0]; set.ActualReps != 27 || set.TargetReps != 27 {
+					t.Fatalf("confirmed value not stored in the repetition columns: %+v", set)
 				}
 			})
 		}
