@@ -67,6 +67,19 @@ func (h *GRPCHandler) CreateImageUpload(
 	return &socialv1message.CreateImageUploadResponse{UploadUrl: upload, PublicUrl: public}, nil
 }
 
+// CreateSponsoredImageUpload is the deprecated name of CreateImageUpload.
+func (h *GRPCHandler) CreateSponsoredImageUpload(
+	ctx context.Context, req *socialv1message.CreateSponsoredImageUploadRequest,
+) (*socialv1message.CreateSponsoredImageUploadResponse, error) {
+	res, err := h.CreateImageUpload(ctx, &socialv1message.CreateImageUploadRequest{
+		FileName: req.GetFileName(), ContentType: req.GetContentType(),
+	})
+	if err != nil {
+		return nil, err
+	}
+	return &socialv1message.CreateSponsoredImageUploadResponse{UploadUrl: res.GetUploadUrl(), PublicUrl: res.GetPublicUrl()}, nil
+}
+
 // WithGetFeedItem enables reading one post by id.
 func (h *GRPCHandler) WithGetFeedItem(handler *query.GetFeedItemHandler) *GRPCHandler {
 	h.getFeedItemHandler = handler

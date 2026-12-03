@@ -158,6 +158,10 @@ func TestSponsoredRPC_ErrorCodes(t *testing.T) {
 			t.Errorf("upload = %v, %v", up, err)
 		}
 	}
+	old, err := h.CreateSponsoredImageUpload(userCtx, &socialv1message.CreateSponsoredImageUploadRequest{FileName: "a.png", ContentType: "image/png"})
+	if err != nil || old.GetUploadUrl() == "" || old.GetPublicUrl() == "" {
+		t.Errorf("deprecated upload = %v, %v", old, err)
+	}
 	if _, err := h.CreateImageUpload(context.Background(), &socialv1message.CreateImageUploadRequest{FileName: "a.png", ContentType: "image/png"}); connectCode(err) != connect.CodeUnauthenticated {
 		t.Errorf("anonymous upload: %v, want Unauthenticated", err)
 	}
