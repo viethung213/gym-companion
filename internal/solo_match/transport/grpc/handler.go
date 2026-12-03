@@ -76,8 +76,10 @@ func (h *Handler) handleJoinQueue(
 		UserID: userID,
 	})
 	if err != nil {
-		if errors.Is(err, derror.ErrInviteOpen) || errors.Is(err, derror.ErrActiveMatchAlreadyExists) ||
-			errors.Is(err, derror.ErrUserAlreadyInQueue) {
+		if errors.Is(err, derror.ErrInviteOpen) {
+			return status.Error(codes.AlreadyExists, err.Error())
+		}
+		if errors.Is(err, derror.ErrActiveMatchAlreadyExists) || errors.Is(err, derror.ErrUserAlreadyInQueue) {
 			return status.Error(codes.FailedPrecondition, err.Error())
 		}
 		return status.Errorf(codes.Internal, "join matchmaking queue: %v", err)
