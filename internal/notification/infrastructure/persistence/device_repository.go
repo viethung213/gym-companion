@@ -23,15 +23,32 @@ func NewDeviceRepository(db *gorm.DB) *DeviceRepository {
 
 func (r *DeviceRepository) Save(ctx context.Context, device *aggregate.Device) error {
 	model := ToDeviceModel(device)
-	err := GetDB(ctx, r.db).Clauses(clause.OnConflict{
-		Columns: []clause.Column{{Name: "user_id"}, {Name: "device_token"}},
-		DoUpdates: clause.AssignmentColumns([]string{
-			"is_active",
-			"device_type",
-			"updated_at",
-			"last_used_at",
-		}),
-	}).Create(model).Error
+	if !model.IsActive {
+		result := GetDB(ctx, r.db).Model(&DeviceModel{}).
+			Where("user_id = ? AND device_token = ?", model.UserID, model.DeviceToken).
+			Updates(map[string]interface{}{"is_active": false, "updated_at": model.UpdatedAt})
+		if result.Error != nil {
+			return fmt.Errorf("deactivate owned push token: %w", result.Error)
+		}
+		return nil
+	}
+	err := GetDB(ctx, r.db).Transaction(func(tx *gorm.DB) error {
+		if tx.Dialector.Name() == "postgres" {
+			if err := tx.Exec("SELECT pg_advisory_xact_lock(hashtextextended(?, 0))", model.DeviceToken).Error; err != nil {
+				return fmt.Errorf("lock push token ownership: %w", err)
+			}
+		}
+		result := tx.Model(&DeviceModel{}).
+			Where("device_token = ? AND user_id <> ? AND is_active = ?", model.DeviceToken, model.UserID, true).
+			Updates(map[string]interface{}{"is_active": false, "updated_at": time.Now().UTC()})
+		if result.Error != nil {
+			return fmt.Errorf("release previous push token owner: %w", result.Error)
+		}
+		return tx.Clauses(clause.OnConflict{
+			Columns:   []clause.Column{{Name: "user_id"}, {Name: "device_token"}},
+			DoUpdates: clause.AssignmentColumns([]string{"is_active", "device_type", "updated_at", "last_used_at"}),
+		}).Create(model).Error
+	})
 	if err != nil {
 		return fmt.Errorf("upsert user device token: %w", err)
 	}

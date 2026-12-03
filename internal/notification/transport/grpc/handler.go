@@ -22,26 +22,29 @@ var _ notificationv1service.NotificationServiceServer = (*GRPCHandler)(nil)
 //nolint:revive // GRPCHandler name is consistent across bounded contexts
 type GRPCHandler struct {
 	notificationv1service.UnimplementedNotificationServiceServer
-	registerDeviceHandler *command.RegisterDeviceTokenHandler
-	updateSettingsHandler *command.UpdateNotificationSettingsHandler
-	markAsReadHandler     *command.MarkNotificationAsReadHandler
-	getSettingsHandler    *query.GetNotificationSettingsHandler
-	listNotifsHandler     *query.ListNotificationsHandler
+	registerDeviceHandler   *command.RegisterDeviceTokenHandler
+	unregisterDeviceHandler *command.UnregisterDeviceTokenHandler
+	updateSettingsHandler   *command.UpdateNotificationSettingsHandler
+	markAsReadHandler       *command.MarkNotificationAsReadHandler
+	getSettingsHandler      *query.GetNotificationSettingsHandler
+	listNotifsHandler       *query.ListNotificationsHandler
 }
 
 func NewGRPCHandler(
 	registerDeviceHandler *command.RegisterDeviceTokenHandler,
+	unregisterDeviceHandler *command.UnregisterDeviceTokenHandler,
 	updateSettingsHandler *command.UpdateNotificationSettingsHandler,
 	markAsReadHandler *command.MarkNotificationAsReadHandler,
 	getSettingsHandler *query.GetNotificationSettingsHandler,
 	listNotifsHandler *query.ListNotificationsHandler,
 ) *GRPCHandler {
 	return &GRPCHandler{
-		registerDeviceHandler: registerDeviceHandler,
-		updateSettingsHandler: updateSettingsHandler,
-		markAsReadHandler:     markAsReadHandler,
-		getSettingsHandler:    getSettingsHandler,
-		listNotifsHandler:     listNotifsHandler,
+		registerDeviceHandler:   registerDeviceHandler,
+		unregisterDeviceHandler: unregisterDeviceHandler,
+		updateSettingsHandler:   updateSettingsHandler,
+		markAsReadHandler:       markAsReadHandler,
+		getSettingsHandler:      getSettingsHandler,
+		listNotifsHandler:       listNotifsHandler,
 	}
 }
 
@@ -89,6 +92,20 @@ func (h *GRPCHandler) RegisterDeviceToken(
 		Success: true,
 		Message: "Device token registered successfully",
 	}, nil
+}
+
+func (h *GRPCHandler) UnregisterDeviceToken(
+	ctx context.Context,
+	req *notificationv1message.UnregisterDeviceTokenRequest,
+) (*notificationv1message.UnregisterDeviceTokenResponse, error) {
+	actor, err := middleware.RequireAuthenticated(ctx)
+	if err != nil {
+		return nil, status.Error(codes.Unauthenticated, "authentication required")
+	}
+	if err := h.unregisterDeviceHandler.Handle(ctx, command.UnregisterDeviceTokenCommand{UserID: actor.UserID, DeviceToken: req.GetDeviceToken()}); err != nil {
+		return nil, toGRPCError(err)
+	}
+	return &notificationv1message.UnregisterDeviceTokenResponse{Success: true}, nil
 }
 
 func (h *GRPCHandler) GetNotificationSettings(
@@ -284,4 +301,11 @@ func (c *ConnectNotificationHandler) MarkNotificationAsRead(
 		return nil, err
 	}
 	return res, nil
+}
+
+func (c *ConnectNotificationHandler) UnregisterDeviceToken(
+	ctx context.Context,
+	req *notificationv1message.UnregisterDeviceTokenRequest,
+) (*notificationv1message.UnregisterDeviceTokenResponse, error) {
+	return c.grpcHandler.UnregisterDeviceToken(ctx, req)
 }

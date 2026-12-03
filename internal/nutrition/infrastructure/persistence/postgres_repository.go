@@ -351,20 +351,12 @@ func (r *PostgresNutritionPlanRepository) GetUserMealSchedules(ctx context.Conte
 		return nil, fmt.Errorf("postgres nutrition plan repo get user meal schedules: %w", err)
 	}
 
-	// Tự động khởi tạo dữ liệu mặc định trong bảng user_meal_schedules bằng SQL khi người dùng mới chưa có bản ghi
-	if len(records) == 0 && userID != "" {
-		defaultSchedules := map[string]string{
-			"BREAKFAST": "07:00",
-			"LUNCH":     "12:00",
-			"SNACK":     "15:30",
-			"DINNER":    "19:00",
-		}
-		if saveErr := r.SaveUserMealSchedules(ctx, userID, defaultSchedules); saveErr == nil {
-			_ = db.Where("user_id = ?", userID).Find(&records).Error
-		}
+	result := map[string]string{
+		"BREAKFAST": "07:00",
+		"LUNCH":     "12:00",
+		"DINNER":    "19:00",
+		"SNACK":     "15:30",
 	}
-
-	result := make(map[string]string)
 	for _, rec := range records {
 		result[rec.MealType] = rec.ScheduledTime
 	}
