@@ -5,10 +5,8 @@ import (
 	"errors"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/viethung213/gym-companion/internal/social/domain/derror"
-	"github.com/viethung213/gym-companion/internal/social/domain/entity"
 )
 
 type fakeSigner struct{ keys []string }
@@ -20,20 +18,16 @@ func (s *fakeSigner) PresignImageUpload(_ context.Context, key, _ string) (strin
 
 func uploadHandler() (*CreateSponsoredImageUploadHandler, *fakeSigner) {
 	signer := &fakeSigner{}
-	users := &mockUserSnapshotRepo{users: map[string]*entity.UserSnapshot{
-		"brand-1": entity.NewUserSnapshot("brand-1", "Gym Brand", "", "brand", time.Time{}),
-		"user-1":  entity.NewUserSnapshot("user-1", "Athlete", "", "user", time.Time{}),
-	}}
-	return NewCreateSponsoredImageUploadHandler(signer, users), signer
+	return NewCreateSponsoredImageUploadHandler(signer), signer
 }
 
-func TestImageUpload_RefusesNonBrand(t *testing.T) {
+func TestImageUpload_AnyUserCanUpload(t *testing.T) {
 	h, signer := uploadHandler()
-	if _, _, err := h.Handle(context.Background(), "user-1", "a.png", "image/png"); !errors.Is(err, derror.ErrUnauthorized) {
-		t.Fatalf("err = %v, want ErrUnauthorized", err)
+	if _, _, err := h.Handle(context.Background(), "user-1", "a.png", "image/png"); err != nil {
+		t.Fatalf("err = %v, want nil for a regular user", err)
 	}
-	if len(signer.keys) != 0 {
-		t.Fatal("nothing may be signed for a non-partner")
+	if len(signer.keys) != 1 || !strings.HasPrefix(signer.keys[0], "user-1/") {
+		t.Fatalf("keys = %v, want one key under user-1/", signer.keys)
 	}
 }
 

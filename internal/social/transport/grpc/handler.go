@@ -33,7 +33,6 @@ type GRPCHandler struct {
 	searchPostsHandler        *query.SearchPostsHandler
 	sponsored                 SponsoredHandlers
 	getFeedItemHandler        *query.GetFeedItemHandler
-	postImageUploadHandler    *command.CreatePostImageUploadHandler
 }
 
 // optionalViewerID returns the signed-in user's id, or "" for a guest.
@@ -42,30 +41,6 @@ func optionalViewerID(ctx context.Context) string {
 		return actor.UserID
 	}
 	return ""
-}
-
-// WithPostImageUpload enables uploading photos for posts.
-func (h *GRPCHandler) WithPostImageUpload(handler *command.CreatePostImageUploadHandler) *GRPCHandler {
-	h.postImageUploadHandler = handler
-	return h
-}
-
-func (h *GRPCHandler) CreatePostImageUpload(
-	ctx context.Context,
-	req *socialv1message.CreatePostImageUploadRequest,
-) (*socialv1message.CreatePostImageUploadResponse, error) {
-	actor, err := middleware.RequireAuthenticated(ctx)
-	if err != nil {
-		return nil, connect.NewError(connect.CodeUnauthenticated, "authentication required")
-	}
-	if h.postImageUploadHandler == nil {
-		return nil, connect.NewError(connect.CodeUnimplemented, "not available")
-	}
-	upload, public, err := h.postImageUploadHandler.Handle(ctx, actor.UserID, req.GetContentType())
-	if err != nil {
-		return nil, socialError(err)
-	}
-	return &socialv1message.CreatePostImageUploadResponse{UploadUrl: upload, PublicUrl: public}, nil
 }
 
 // WithGetFeedItem enables reading one post by id.

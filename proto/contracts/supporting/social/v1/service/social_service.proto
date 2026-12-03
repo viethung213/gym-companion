@@ -142,14 +142,6 @@ service SocialService {
     };
   }
 
-  // Presigned URL để người dùng upload ảnh cho bài viết trực tiếp lên storage
-  rpc CreatePostImageUpload (contracts.supporting.social.v1.message.CreatePostImageUploadRequest) returns (contracts.supporting.social.v1.message.CreatePostImageUploadResponse) {
-    option (google.api.http) = {
-      post: "/api/v1/social/posts/image-uploads"
-      body: "*"
-    };
-  }
-
   // Xóa bài viết / hoạt động
   rpc DeleteFeedItem (contracts.supporting.social.v1.message.DeleteFeedItemRequest) returns (contracts.supporting.social.v1.message.DeleteFeedItemResponse) {
     option (google.api.http) = {
