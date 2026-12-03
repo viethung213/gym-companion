@@ -6,9 +6,11 @@ import (
 
 	"github.com/viethung213/gym-companion/internal/social/domain/entity"
 	"github.com/viethung213/gym-companion/internal/social/domain/repository"
+	"github.com/viethung213/gym-companion/internal/social/domain/service"
 )
 
 type ListReactionsQuery struct {
+	ViewerID   string
 	FeedItemID string
 }
 
@@ -19,20 +21,26 @@ type ListReactionsResult struct {
 
 type ListReactionsHandler struct {
 	interactionRepo  repository.InteractionRepository
+	access           *service.FeedAccess
 	userSnapshotRepo repository.UserSnapshotRepository
 }
 
 func NewListReactionsHandler(
 	interactionRepo repository.InteractionRepository,
+	access *service.FeedAccess,
 	userSnapshotRepo repository.UserSnapshotRepository,
 ) *ListReactionsHandler {
 	return &ListReactionsHandler{
 		interactionRepo:  interactionRepo,
+		access:           access,
 		userSnapshotRepo: userSnapshotRepo,
 	}
 }
 
 func (h *ListReactionsHandler) Handle(ctx context.Context, q ListReactionsQuery) (*ListReactionsResult, error) {
+	if _, err := h.access.Load(ctx, q.ViewerID, q.FeedItemID); err != nil {
+		return nil, err
+	}
 	reactions, err := h.interactionRepo.GetReactionsByFeedItem(ctx, q.FeedItemID)
 	if err != nil {
 		return nil, fmt.Errorf("list reactions: %w", err)

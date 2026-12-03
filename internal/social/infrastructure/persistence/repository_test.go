@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/viethung213/gym-companion/internal/social/application/port"
 	"github.com/viethung213/gym-companion/internal/social/domain/aggregate"
 	"github.com/viethung213/gym-companion/internal/social/domain/entity"
@@ -14,6 +15,73 @@ import (
 	"github.com/viethung213/gym-companion/internal/social/infrastructure/persistence"
 	"github.com/viethung213/gym-companion/internal/social/test/testutil"
 )
+
+func TestFeedPaginationFiltersPrivatePostsBeforeLimit(t *testing.T) {
+	_, repos := testutil.NewTestDB(t)
+	ctx := t.Context()
+	at := time.Now().UTC().Truncate(time.Microsecond)
+	first := uuid.NewString()
+	second := uuid.NewString()
+	if first < second {
+		first, second = second, first
+	}
+	for _, row := range []struct {
+		id         string
+		visibility vo.Visibility
+		createdAt  time.Time
+	}{
+		{uuid.NewString(), vo.VisibilityPrivate, at.Add(time.Second)},
+		{first, vo.VisibilityPublic, at},
+		{second, vo.VisibilityFollowersOnly, at},
+	} {
+		post, err := aggregate.NewPostItem(row.id, "author", "Workout", nil, row.visibility, 0, 0, row.createdAt, row.createdAt)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := repos.FeedItemRepo.Create(ctx, post); err != nil {
+			t.Fatal(err)
+		}
+	}
+	page, next, err := repos.FeedItemRepo.GetByAuthorIDs(ctx, "viewer", []string{"author"}, 1, "")
+	if err != nil || next == "" || len(page) != 1 || page[0].ID() != first {
+		t.Fatalf("first page = %v, cursor %q, error %v", page, next, err)
+	}
+	page, next, err = repos.FeedItemRepo.GetByAuthorIDs(ctx, "viewer", []string{"author"}, 1, next)
+	if err != nil || next != "" || len(page) != 1 || page[0].ID() != second {
+		t.Fatalf("second page = %v, cursor %q, error %v", page, next, err)
+	}
+	_, _, err = repos.FeedItemRepo.GetByAuthorIDs(ctx, "viewer", []string{"author"}, 1, at.Add(time.Second).Format("2006-01-02T15:04:05.000000Z07:00"))
+	if err != nil {
+		t.Fatalf("legacy cursor: %v", err)
+	}
+}
+
+func TestGetByUserID_SkipsHiddenPostsBeforePaging(t *testing.T) {
+	_, repos := testutil.NewTestDB(t)
+	ctx := t.Context()
+	at := time.Now().UTC().Truncate(time.Microsecond)
+	var public []string
+	for i, visibility := range []vo.Visibility{
+		vo.VisibilityPrivate, vo.VisibilityPrivate, vo.VisibilityPrivate, vo.VisibilityPublic, vo.VisibilityPublic,
+	} {
+		id := uuid.NewString()
+		createdAt := at.Add(-time.Duration(i) * time.Second)
+		post, err := aggregate.NewPostItem(id, "author", "Workout", nil, visibility, 0, 0, createdAt, createdAt)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := repos.FeedItemRepo.Create(ctx, post); err != nil {
+			t.Fatal(err)
+		}
+		if visibility == vo.VisibilityPublic {
+			public = append(public, id)
+		}
+	}
+	page, next, err := repos.FeedItemRepo.GetByUserID(ctx, "author", []vo.Visibility{vo.VisibilityPublic}, 2, "")
+	if err != nil || next != "" || len(page) != 2 || page[0].ID() != public[0] || page[1].ID() != public[1] {
+		t.Fatalf("stranger page = %v, cursor %q, error %v; want both public posts", page, next, err)
+	}
+}
 
 func TestRepositories_FollowAndFeed(t *testing.T) {
 	_, repos := testutil.NewTestDB(t)
@@ -59,7 +127,7 @@ func TestRepositories_FollowAndFeed(t *testing.T) {
 	_ = repos.FeedItemRepo.UpdateCommentCount(ctx, "p-1", 1)
 
 	// Feed By Author IDs
-	items, _, err := repos.FeedItemRepo.GetByAuthorIDs(ctx, []string{"user-2"}, 10, "")
+	items, _, err := repos.FeedItemRepo.GetByAuthorIDs(ctx, "", []string{"user-2"}, 10, "")
 	if err != nil || len(items) != 1 {
 		t.Fatalf("GetByAuthorIDs failed: items=%d, err=%v", len(items), err)
 	}

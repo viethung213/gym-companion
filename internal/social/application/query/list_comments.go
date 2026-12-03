@@ -6,9 +6,11 @@ import (
 
 	"github.com/viethung213/gym-companion/internal/social/domain/entity"
 	"github.com/viethung213/gym-companion/internal/social/domain/repository"
+	"github.com/viethung213/gym-companion/internal/social/domain/service"
 )
 
 type ListCommentsQuery struct {
+	ViewerID   string
 	FeedItemID string
 	PageSize   int
 	Cursor     string
@@ -22,20 +24,26 @@ type ListCommentsResult struct {
 
 type ListCommentsHandler struct {
 	interactionRepo  repository.InteractionRepository
+	access           *service.FeedAccess
 	userSnapshotRepo repository.UserSnapshotRepository
 }
 
 func NewListCommentsHandler(
 	interactionRepo repository.InteractionRepository,
+	access *service.FeedAccess,
 	userSnapshotRepo repository.UserSnapshotRepository,
 ) *ListCommentsHandler {
 	return &ListCommentsHandler{
 		interactionRepo:  interactionRepo,
+		access:           access,
 		userSnapshotRepo: userSnapshotRepo,
 	}
 }
 
 func (h *ListCommentsHandler) Handle(ctx context.Context, q ListCommentsQuery) (*ListCommentsResult, error) {
+	if _, err := h.access.Load(ctx, q.ViewerID, q.FeedItemID); err != nil {
+		return nil, err
+	}
 	if q.PageSize <= 0 {
 		q.PageSize = 20
 	}

@@ -7,6 +7,7 @@ import (
 
 	"github.com/viethung213/gym-companion/internal/social/domain/entity"
 	"github.com/viethung213/gym-companion/internal/social/domain/repository"
+	"github.com/viethung213/gym-companion/internal/social/domain/vo"
 )
 
 type GetUserProfileFeedQuery struct {
@@ -24,15 +25,18 @@ type GetUserProfileFeedResult struct {
 type GetUserProfileFeedHandler struct {
 	feedItemRepo     repository.FeedItemRepository
 	userSnapshotRepo repository.UserSnapshotRepository
+	followRepo       repository.FollowRepository
 }
 
 func NewGetUserProfileFeedHandler(
 	feedItemRepo repository.FeedItemRepository,
 	userSnapshotRepo repository.UserSnapshotRepository,
+	followRepo repository.FollowRepository,
 ) *GetUserProfileFeedHandler {
 	return &GetUserProfileFeedHandler{
 		feedItemRepo:     feedItemRepo,
 		userSnapshotRepo: userSnapshotRepo,
+		followRepo:       followRepo,
 	}
 }
 
@@ -41,7 +45,17 @@ func (h *GetUserProfileFeedHandler) Handle(ctx context.Context, q GetUserProfile
 		q.PageSize = 20
 	}
 
-	feedItems, nextCursor, err := h.feedItemRepo.GetByUserID(ctx, q.TargetUserID, q.PageSize, q.Cursor)
+	follows := false
+	if q.CurrentUserID != "" && q.CurrentUserID != q.TargetUserID {
+		var followErr error
+		follows, followErr = h.followRepo.IsFollowing(ctx, q.CurrentUserID, q.TargetUserID)
+		if followErr != nil {
+			return nil, fmt.Errorf("check profile visibility: %w", followErr)
+		}
+	}
+	isOwner := q.CurrentUserID != "" && q.CurrentUserID == q.TargetUserID
+	visibilities := vo.ViewableVisibilities(isOwner, follows)
+	feedItems, nextCursor, err := h.feedItemRepo.GetByUserID(ctx, q.TargetUserID, visibilities, q.PageSize, q.Cursor)
 	if err != nil {
 		return nil, fmt.Errorf("fetch user feed items: %w", err)
 	}

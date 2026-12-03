@@ -18,6 +18,7 @@ import (
 	"github.com/viethung213/gym-companion/internal/social/application/command"
 	"github.com/viethung213/gym-companion/internal/social/application/port"
 	"github.com/viethung213/gym-companion/internal/social/application/query"
+	"github.com/viethung213/gym-companion/internal/social/domain/service"
 	socialEvent "github.com/viethung213/gym-companion/internal/social/infrastructure/event"
 	socialKafka "github.com/viethung213/gym-companion/internal/social/infrastructure/kafka"
 	"github.com/viethung213/gym-companion/internal/social/infrastructure/persistence"
@@ -98,8 +99,9 @@ func Initialize(ctx context.Context, deps ModuleDeps) (*socialGRPC.GRPCHandler, 
 		command.WithCreatePostUserSnapshotRepo(userSnapshotRepo),
 	)
 	deleteFeedItemHandler := command.NewDeleteFeedItemHandler(feedItemRepo, txManager)
-	reactTargetHandler := command.NewReactTargetHandler(interactionRepo, feedItemRepo, userSnapshotRepo, eventRecorder, txManager, reactOpts...)
-	addCommentHandler := command.NewAddCommentHandler(interactionRepo, feedItemRepo, userSnapshotRepo, eventRecorder, txManager)
+	feedAccess := service.NewFeedAccess(feedItemRepo, followRepo)
+	reactTargetHandler := command.NewReactTargetHandler(interactionRepo, feedItemRepo, feedAccess, userSnapshotRepo, eventRecorder, txManager, reactOpts...)
+	addCommentHandler := command.NewAddCommentHandler(interactionRepo, feedItemRepo, feedAccess, userSnapshotRepo, eventRecorder, txManager)
 	deleteCommentHandler := command.NewDeleteCommentHandler(interactionRepo, feedItemRepo, txManager)
 	ingestWorkoutActivityHandler := command.NewIngestWorkoutActivityHandler(feedItemRepo, txManager)
 	syncUserSnapshotHandler := command.NewSyncUserSnapshotHandler(userSnapshotRepo, txManager)
@@ -117,12 +119,12 @@ func Initialize(ctx context.Context, deps ModuleDeps) (*socialGRPC.GRPCHandler, 
 	getActivityFeedHandler := query.NewGetActivityFeedHandler(
 		followRepo, feedItemRepo, interactionRepo, userSnapshotRepo, feedOpts...,
 	)
-	getUserProfileFeedHandler := query.NewGetUserProfileFeedHandler(feedItemRepo, userSnapshotRepo)
+	getUserProfileFeedHandler := query.NewGetUserProfileFeedHandler(feedItemRepo, userSnapshotRepo, followRepo)
 	getSocialSummaryHandler := query.NewGetSocialSummaryHandler(followRepo, feedItemRepo, userSnapshotRepo)
 	getFollowersHandler := query.NewGetFollowersHandler(followRepo, userSnapshotRepo)
 	getFollowingHandler := query.NewGetFollowingHandler(followRepo, userSnapshotRepo)
-	listCommentsHandler := query.NewListCommentsHandler(interactionRepo, userSnapshotRepo)
-	listReactionsHandler := query.NewListReactionsHandler(interactionRepo, userSnapshotRepo)
+	listCommentsHandler := query.NewListCommentsHandler(interactionRepo, feedAccess, userSnapshotRepo)
+	listReactionsHandler := query.NewListReactionsHandler(interactionRepo, feedAccess, userSnapshotRepo)
 	searchUsersHandler := query.NewSearchUsersHandler(userSnapshotRepo, followRepo)
 	searchPostsHandler := query.NewSearchPostsHandler(feedItemRepo, interactionRepo, userSnapshotRepo)
 
@@ -153,7 +155,7 @@ func Initialize(ctx context.Context, deps ModuleDeps) (*socialGRPC.GRPCHandler, 
 			sharedStorage.NewS3Presigner(sharedStorage.S3ConfigFromEnv()).WithPrefix("social"),
 			userSnapshotRepo,
 		),
-	}).WithGetFeedItem(query.NewGetFeedItemHandler(feedItemRepo, followRepo, interactionRepo, userSnapshotRepo))
+	}).WithGetFeedItem(query.NewGetFeedItemHandler(feedAccess, interactionRepo, userSnapshotRepo))
 
 	// Background workers (Kafka publisher & consumers)
 	var kafkaPub *socialKafka.Publisher

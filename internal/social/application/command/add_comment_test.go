@@ -30,7 +30,7 @@ func TestAddCommentHandler(t *testing.T) {
 		},
 	}
 
-	handler := NewAddCommentHandler(interactionRepo, feedItemRepo, uInfo, pub, tx)
+	handler := NewAddCommentHandler(interactionRepo, feedItemRepo, publicAccess(feedItemRepo), uInfo, pub, tx)
 
 	res, err := handler.Handle(context.Background(), AddCommentCommand{
 		UserID:     "u-viewer",

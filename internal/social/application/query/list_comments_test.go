@@ -18,7 +18,7 @@ func TestListCommentsHandler(t *testing.T) {
 		},
 	}
 
-	handler := NewListCommentsHandler(interactionRepo, userSnapshotRepo)
+	handler := NewListCommentsHandler(interactionRepo, publicPostAccess(t, "feed-1"), userSnapshotRepo)
 	res, err := handler.Handle(context.Background(), ListCommentsQuery{
 		FeedItemID: "feed-1",
 		PageSize:   10,

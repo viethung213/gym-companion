@@ -354,7 +354,7 @@ func TestGetActivityFeedHandler_CursorDoesNotSkewOnTrending(t *testing.T) {
 
 	// The last item in res1 is a trending post from yesterday!
 	// But NextCursor MUST be the timestamp of f-8 (friend post today), NOT yesterday!
-	expectedCursor := friendPosts[7].CreatedAt().Format("2006-01-02T15:04:05.000000Z07:00")
+	expectedCursor := friendPosts[7].CreatedAt().Format(time.RFC3339Nano) + "~" + friendPosts[7].ID()
 	if res1.NextCursor != expectedCursor {
 		t.Fatalf("expected NextCursor to be friend post f-8 (%s), but got %s", expectedCursor, res1.NextCursor)
 	}
@@ -493,5 +493,29 @@ func TestGetActivityFeed_FollowingModeEmptyWhenNoFollowing(t *testing.T) {
 	}
 	if len(res.Items) != 0 {
 		t.Fatalf("expected 0 items when not following anyone, got %d", len(res.Items))
+	}
+}
+
+func TestActivityFeedHidesFollowedAuthorsPrivatePosts(t *testing.T) {
+	for _, mode := range []string{"all", "following"} {
+		t.Run(mode, func(t *testing.T) {
+			handler := NewGetActivityFeedHandler(
+				&queryMockFollowRepo{followingIDs: []string{"author"}},
+				&queryMockFeedItemRepo{items: []*aggregate.FeedItem{postWith(t, "public", vo.VisibilityPublic), postWith(t, "followers", vo.VisibilityFollowersOnly), postWith(t, "private", vo.VisibilityPrivate)}},
+				&queryMockInteractionRepo{}, &mockUserSnapshotRepo{},
+			)
+			result, err := handler.Handle(context.Background(), GetActivityFeedQuery{CurrentUserID: "fan", FeedMode: mode})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(result.Items) == 0 {
+				t.Fatal("expected visible posts")
+			}
+			for _, item := range result.Items {
+				if item.Visibility == "PRIVATE" {
+					t.Fatal("private post leaked to follower")
+				}
+			}
+		})
 	}
 }

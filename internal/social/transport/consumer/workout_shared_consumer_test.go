@@ -11,6 +11,7 @@ import (
 	"github.com/viethung213/gym-companion/internal/social/application/command"
 	"github.com/viethung213/gym-companion/internal/social/domain/aggregate"
 	"github.com/viethung213/gym-companion/internal/social/domain/repository"
+	"github.com/viethung213/gym-companion/internal/social/domain/vo"
 	socialConsumer "github.com/viethung213/gym-companion/internal/social/transport/consumer"
 	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/types/known/timestamppb"
@@ -60,11 +61,11 @@ func (m *mockFeedRepoForConsumer) Delete(ctx context.Context, id, userID string)
 	return nil
 }
 
-func (m *mockFeedRepoForConsumer) GetByUserID(ctx context.Context, userID string, limit int, cursor string) ([]*aggregate.FeedItem, string, error) {
+func (m *mockFeedRepoForConsumer) GetByUserID(ctx context.Context, userID string, visibilities []vo.Visibility, limit int, cursor string) ([]*aggregate.FeedItem, string, error) {
 	return nil, "", nil
 }
 
-func (m *mockFeedRepoForConsumer) GetByAuthorIDs(ctx context.Context, authorIDs []string, limit int, cursor string) ([]*aggregate.FeedItem, string, error) {
+func (m *mockFeedRepoForConsumer) GetByAuthorIDs(ctx context.Context, viewerID string, authorIDs []string, limit int, cursor string) ([]*aggregate.FeedItem, string, error) {
 	return nil, "", nil
 }
 

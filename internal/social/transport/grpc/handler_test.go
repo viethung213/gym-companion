@@ -13,6 +13,8 @@ import (
 	"github.com/viethung213/gym-companion/internal/social/domain/aggregate"
 	"github.com/viethung213/gym-companion/internal/social/domain/entity"
 	"github.com/viethung213/gym-companion/internal/social/domain/repository"
+	"github.com/viethung213/gym-companion/internal/social/domain/service"
+	"github.com/viethung213/gym-companion/internal/social/domain/vo"
 	socialGRPC "github.com/viethung213/gym-companion/internal/social/transport/grpc"
 )
 
@@ -108,7 +110,7 @@ func (r *testFeedItemRepo) Delete(ctx context.Context, id, userID string) error 
 	delete(r.items, id)
 	return nil
 }
-func (r *testFeedItemRepo) GetByUserID(ctx context.Context, userID string, limit int, cursor string) ([]*aggregate.FeedItem, string, error) {
+func (r *testFeedItemRepo) GetByUserID(ctx context.Context, userID string, visibilities []vo.Visibility, limit int, cursor string) ([]*aggregate.FeedItem, string, error) {
 	var list []*aggregate.FeedItem
 	for _, item := range r.items {
 		if item.UserID() == userID {
@@ -117,7 +119,7 @@ func (r *testFeedItemRepo) GetByUserID(ctx context.Context, userID string, limit
 	}
 	return list, "", nil
 }
-func (r *testFeedItemRepo) GetByAuthorIDs(ctx context.Context, authorIDs []string, limit int, cursor string) ([]*aggregate.FeedItem, string, error) {
+func (r *testFeedItemRepo) GetByAuthorIDs(ctx context.Context, viewerID string, authorIDs []string, limit int, cursor string) ([]*aggregate.FeedItem, string, error) {
 	return nil, "", nil
 }
 func (r *testFeedItemRepo) CountByUserID(ctx context.Context, userID string) (int32, error) {
@@ -234,25 +236,26 @@ func setupTestHandler() *socialGRPC.GRPCHandler {
 	uRepo := &testUserSnapshotRepo{}
 	tx := &mockTx{}
 	pub := &mockPublisher{}
+	access := service.NewFeedAccess(feedRepo, fRepo)
 
 	return socialGRPC.NewGRPCHandler(
 		command.NewFollowUserHandler(fRepo, uRepo, pub, tx),
 		command.NewUnfollowUserHandler(fRepo, uRepo, tx),
 		command.NewCreatePostHandler(feedRepo, pub, tx),
 		command.NewDeleteFeedItemHandler(feedRepo, tx),
-		command.NewReactTargetHandler(iRepo, feedRepo, uRepo, pub, tx),
-		command.NewAddCommentHandler(iRepo, feedRepo, uRepo, pub, tx),
+		command.NewReactTargetHandler(iRepo, feedRepo, access, uRepo, pub, tx),
+		command.NewAddCommentHandler(iRepo, feedRepo, access, uRepo, pub, tx),
 		command.NewDeleteCommentHandler(iRepo, feedRepo, tx),
 		query.NewGetActivityFeedHandler(fRepo, feedRepo, iRepo, uRepo),
-		query.NewGetUserProfileFeedHandler(feedRepo, uRepo),
+		query.NewGetUserProfileFeedHandler(feedRepo, uRepo, fRepo),
 		query.NewGetSocialSummaryHandler(fRepo, feedRepo, uRepo),
 		query.NewGetFollowersHandler(fRepo, uRepo),
 		query.NewGetFollowingHandler(fRepo, uRepo),
-		query.NewListCommentsHandler(iRepo, uRepo),
-		query.NewListReactionsHandler(iRepo, uRepo),
+		query.NewListCommentsHandler(iRepo, access, uRepo),
+		query.NewListReactionsHandler(iRepo, access, uRepo),
 		query.NewSearchUsersHandler(uRepo, fRepo),
 		query.NewSearchPostsHandler(feedRepo, iRepo, uRepo),
-	)
+	).WithGetFeedItem(query.NewGetFeedItemHandler(access, iRepo, uRepo))
 }
 
 func contextWithUser(userID string) context.Context {
@@ -412,7 +415,7 @@ func TestGRPCHandler_ListReactions(t *testing.T) {
 	}
 
 	// 3. List reactions
-	res, err := h.ListReactions(context.Background(), &socialv1message.ListReactionsRequest{
+	res, err := h.ListReactions(authCtx, &socialv1message.ListReactionsRequest{
 		FeedItemId: postID,
 	})
 	if err != nil {

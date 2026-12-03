@@ -19,7 +19,7 @@ func TestListReactionsHandler(t *testing.T) {
 		},
 	}
 
-	handler := NewListReactionsHandler(interactionRepo, userSnapshotRepo)
+	handler := NewListReactionsHandler(interactionRepo, publicPostAccess(t, "feed-1"), userSnapshotRepo)
 	res, err := handler.Handle(context.Background(), ListReactionsQuery{
 		FeedItemID: "feed-1",
 	})

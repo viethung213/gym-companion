@@ -2,11 +2,12 @@ package query
 
 import (
 	"context"
-	"time"
+	"slices"
 
 	"github.com/viethung213/gym-companion/internal/social/domain/aggregate"
 	"github.com/viethung213/gym-companion/internal/social/domain/entity"
 	"github.com/viethung213/gym-companion/internal/social/domain/repository"
+	"github.com/viethung213/gym-companion/internal/social/domain/vo"
 )
 
 type mockUserSnapshotRepo struct {
@@ -131,7 +132,9 @@ func (m *queryMockFollowRepo) FilterFollowingIDs(ctx context.Context, followerID
 }
 
 type queryMockFeedItemRepo struct {
-	items []*aggregate.FeedItem
+	items             []*aggregate.FeedItem
+	visibilities      []vo.Visibility
+	profileNextCursor string
 }
 
 func (m *queryMockFeedItemRepo) Create(ctx context.Context, item *aggregate.FeedItem) error {
@@ -159,23 +162,28 @@ func (m *queryMockFeedItemRepo) GetByIDs(ctx context.Context, ids []string) ([]*
 	return res, nil
 }
 func (m *queryMockFeedItemRepo) Delete(ctx context.Context, id, userID string) error { return nil }
-func (m *queryMockFeedItemRepo) GetByUserID(ctx context.Context, userID string, limit int, cursor string) ([]*aggregate.FeedItem, string, error) {
-	return m.items, "", nil
+func (m *queryMockFeedItemRepo) GetByUserID(ctx context.Context, userID string, visibilities []vo.Visibility, limit int, cursor string) ([]*aggregate.FeedItem, string, error) {
+	m.visibilities = visibilities
+	var res []*aggregate.FeedItem
+	for _, it := range m.items {
+		if slices.Contains(visibilities, it.Visibility()) {
+			res = append(res, it)
+		}
+	}
+	return res, m.profileNextCursor, nil
 }
-func (m *queryMockFeedItemRepo) GetByAuthorIDs(ctx context.Context, authorIDs []string, limit int, cursor string) ([]*aggregate.FeedItem, string, error) {
+func (m *queryMockFeedItemRepo) GetByAuthorIDs(ctx context.Context, viewerID string, authorIDs []string, limit int, cursor string) ([]*aggregate.FeedItem, string, error) {
 	authorMap := make(map[string]bool, len(authorIDs))
 	for _, a := range authorIDs {
 		authorMap[a] = true
 	}
-	var cursorTime time.Time
-	if cursor != "" {
-		cursorTime, _ = time.Parse("2006-01-02T15:04:05.000000Z07:00", cursor)
-	}
+	cursorTime, cursorID, _ := repository.ParseFeedCursor(cursor)
 
 	var res []*aggregate.FeedItem
 	for _, it := range m.items {
-		if authorMap[it.UserID()] {
-			if !cursorTime.IsZero() && !it.CreatedAt().Before(cursorTime) {
+		if authorMap[it.UserID()] && it.VisibleTo(viewerID, true) {
+			if !cursorTime.IsZero() && (it.CreatedAt().After(cursorTime) ||
+				(it.CreatedAt().Equal(cursorTime) && (cursorID == "" || it.ID() >= cursorID))) {
 				continue
 			}
 			res = append(res, it)
@@ -187,7 +195,7 @@ func (m *queryMockFeedItemRepo) GetByAuthorIDs(ctx context.Context, authorIDs []
 
 	nextCursor := ""
 	if limit > 0 && len(res) == limit {
-		nextCursor = res[len(res)-1].CreatedAt().Format("2006-01-02T15:04:05.000000Z07:00")
+		nextCursor = repository.FeedCursor(res[len(res)-1].CreatedAt(), res[len(res)-1].ID())
 	}
 	return res, nextCursor, nil
 }

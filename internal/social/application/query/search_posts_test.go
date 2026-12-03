@@ -35,10 +35,10 @@ func (m *searchTestMockFeedRepo) GetPublicFeedItems(ctx context.Context, limit i
 	return nil, "", nil
 }
 func (m *searchTestMockFeedRepo) Delete(ctx context.Context, id, userID string) error { return nil }
-func (m *searchTestMockFeedRepo) GetByUserID(ctx context.Context, userID string, limit int, cursor string) ([]*aggregate.FeedItem, string, error) {
+func (m *searchTestMockFeedRepo) GetByUserID(ctx context.Context, userID string, visibilities []vo.Visibility, limit int, cursor string) ([]*aggregate.FeedItem, string, error) {
 	return nil, "", nil
 }
-func (m *searchTestMockFeedRepo) GetByAuthorIDs(ctx context.Context, authorIDs []string, limit int, cursor string) ([]*aggregate.FeedItem, string, error) {
+func (m *searchTestMockFeedRepo) GetByAuthorIDs(ctx context.Context, viewerID string, authorIDs []string, limit int, cursor string) ([]*aggregate.FeedItem, string, error) {
 	return nil, "", nil
 }
 func (m *searchTestMockFeedRepo) CountByUserID(ctx context.Context, userID string) (int32, error) {

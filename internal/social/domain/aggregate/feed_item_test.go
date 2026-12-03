@@ -151,3 +151,18 @@ func TestNewFeedItem_WorkoutActivity(t *testing.T) {
 		}
 	})
 }
+
+func TestFeedItemVisibleTo(t *testing.T) {
+	for _, visibility := range []vo.Visibility{vo.VisibilityPublic, vo.VisibilityFollowersOnly, vo.VisibilityPrivate} {
+		for _, viewer := range []string{"author", "fan", "stranger", ""} {
+			item, err := NewPostItem("post", "author", "private content", nil, visibility, 0, 0, time.Now(), time.Now())
+			if err != nil {
+				t.Fatal(err)
+			}
+			want := viewer == "author" || visibility == vo.VisibilityPublic || (visibility == vo.VisibilityFollowersOnly && viewer == "fan")
+			if got := item.VisibleTo(viewer, viewer == "fan"); got != want {
+				t.Errorf("%s viewing %s: got %v want %v", viewer, visibility, got, want)
+			}
+		}
+	}
+}
