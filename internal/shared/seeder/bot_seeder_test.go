@@ -124,7 +124,7 @@ func TestSeedSystemBots(t *testing.T) {
 	authHandler := authGRPC.NewGRPCHandler(
 		nil, nil, nil, nil, nil, nil,
 		registerHandler,
-		nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil,
+		nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil,
 	)
 
 	// Simulate Solo Match Kafka consumer syncing user snapshots from auth.users
@@ -243,7 +243,7 @@ func TestSeedSystemBots_SnapshotTimeout(t *testing.T) {
 	authHandler := authGRPC.NewGRPCHandler(
 		nil, nil, nil, nil, nil, nil,
 		registerHandler,
-		nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil,
+		nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil,
 	)
 
 	// Do NOT start mock consumer to simulate missing/lagging snapshot sync

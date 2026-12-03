@@ -205,6 +205,16 @@ service AuthService {
     };
   }
 
+  // Người dùng xem yêu cầu nâng cấp Brand gần nhất của chính mình
+  rpc GetMyBrandRequest (contracts.generic.auth.v1.message.GetMyBrandRequestRequest) returns (contracts.generic.auth.v1.message.GetMyBrandRequestResponse) {
+    option (google.api.http) = {
+      get: "/api/v1/auth/brand/request"
+    };
+    option (grpc.gateway.protoc_gen_openapiv2.options.openapiv2_operation) = {
+      tags: "Authentication / Brand"
+    };
+  }
+
   // Admin phê duyệt yêu cầu nâng cấp Brand
   rpc ApproveBrand (contracts.generic.auth.v1.message.ApproveBrandRequest) returns (contracts.generic.auth.v1.message.ApproveBrandResponse) {
     option (google.api.http) = {

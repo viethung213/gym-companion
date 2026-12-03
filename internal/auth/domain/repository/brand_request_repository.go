@@ -19,5 +19,6 @@ type BrandRequestRepository interface {
 	Update(ctx context.Context, req *entity.BrandRequest) error
 	FindByID(ctx context.Context, id string) (*entity.BrandRequest, error)
 	FindPendingByUserID(ctx context.Context, userID string) (*entity.BrandRequest, error)
+	FindLatestByUserID(ctx context.Context, userID string) (*entity.BrandRequest, error)
 	List(ctx context.Context, filter ListBrandRequestsFilter) ([]*entity.BrandRequest, int, error)
 }

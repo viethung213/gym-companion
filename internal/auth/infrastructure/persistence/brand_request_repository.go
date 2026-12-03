@@ -129,6 +129,22 @@ func (r *BrandRequestRepository) FindPendingByUserID(ctx context.Context, userID
 	return m.ToDomain(), nil
 }
 
+// FindLatestByUserID retrieves the most recent brand request a user submitted, whatever its status.
+func (r *BrandRequestRepository) FindLatestByUserID(ctx context.Context, userID string) (*entity.BrandRequest, error) {
+	var m BrandRequestModel
+	err := GetDB(ctx, r.db).
+		Where("user_id = ?", userID).
+		Order("created_at DESC").
+		First(&m).Error
+	if err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, derror.ErrBrandRequestNotFound
+		}
+		return nil, fmt.Errorf("gorm find latest brand request by user id: %w", err)
+	}
+	return m.ToDomain(), nil
+}
+
 // List retrieves a paginated list of brand requests optionally filtered by status.
 func (r *BrandRequestRepository) List(
 	ctx context.Context,

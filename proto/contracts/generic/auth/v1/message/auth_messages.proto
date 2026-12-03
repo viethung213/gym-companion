@@ -207,6 +207,13 @@ message RegisterBrandResponse {
   string message = 2;
 }
 
+message GetMyBrandRequestRequest {}
+
+message GetMyBrandRequestResponse {
+  // Empty when the user has never applied.
+  BrandRequest request = 1;
+}
+
 message ApproveBrandRequest {
   string request_id = 1;
 }

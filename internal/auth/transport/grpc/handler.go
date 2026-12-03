@@ -44,6 +44,7 @@ type GRPCHandler struct {
 	approveBrandHandler      *command.ApproveBrandHandler
 	rejectBrandHandler       *command.RejectBrandHandler
 	listBrandRequestsHandler *query.ListBrandRequestsHandler
+	getMyBrandRequestHandler *query.GetMyBrandRequestHandler
 	listUsersHandler         *query.ListUsersHandler
 	lockUserHandler          *command.LockUserHandler
 	unlockUserHandler        *command.UnlockUserHandler
@@ -70,6 +71,7 @@ func NewGRPCHandler(
 	approveBrandHandler *command.ApproveBrandHandler,
 	rejectBrandHandler *command.RejectBrandHandler,
 	listBrandRequestsHandler *query.ListBrandRequestsHandler,
+	getMyBrandRequestHandler *query.GetMyBrandRequestHandler,
 	listUsersHandler *query.ListUsersHandler,
 	lockUserHandler *command.LockUserHandler,
 	unlockUserHandler *command.UnlockUserHandler,
@@ -91,6 +93,7 @@ func NewGRPCHandler(
 		approveBrandHandler:      approveBrandHandler,
 		rejectBrandHandler:       rejectBrandHandler,
 		listBrandRequestsHandler: listBrandRequestsHandler,
+		getMyBrandRequestHandler: getMyBrandRequestHandler,
 		listUsersHandler:         listUsersHandler,
 		lockUserHandler:          lockUserHandler,
 		unlockUserHandler:        unlockUserHandler,
@@ -500,6 +503,27 @@ func (h *GRPCHandler) ResetPassword(
 		Success: res.Success,
 		Message: res.Message,
 	}, nil
+}
+
+// GetMyBrandRequest returns the caller's latest brand application, or an empty response if none.
+func (h *GRPCHandler) GetMyBrandRequest(
+	ctx context.Context,
+	_ *authv1message.GetMyBrandRequestRequest,
+) (*authv1message.GetMyBrandRequestResponse, error) {
+	if h.getMyBrandRequestHandler == nil {
+		return nil, status.Errorf(codes.Unimplemented, "method GetMyBrandRequest not implemented")
+	}
+
+	userID := extractUserID(ctx)
+	if userID == "" {
+		return nil, status.Errorf(codes.Unauthenticated, "yêu cầu đăng nhập")
+	}
+
+	req, err := h.getMyBrandRequestHandler.Handle(ctx, userID)
+	if err != nil {
+		return nil, status.Errorf(codes.Internal, "lấy yêu cầu Brand thất bại: %v", err)
+	}
+	return &authv1message.GetMyBrandRequestResponse{Request: toProtoBrandRequest(req)}, nil
 }
 
 // RegisterBrand submits an upgrade request from an authenticated user to become a Brand.
@@ -993,6 +1017,13 @@ func (c *ConnectAuthHandler) RegisterBrand(
 		return nil, err
 	}
 	return res, nil
+}
+
+func (c *ConnectAuthHandler) GetMyBrandRequest(
+	ctx context.Context,
+	req *authv1message.GetMyBrandRequestRequest,
+) (*authv1message.GetMyBrandRequestResponse, error) {
+	return c.grpcHandler.GetMyBrandRequest(ctx, req)
 }
 
 func (c *ConnectAuthHandler) ApproveBrand(

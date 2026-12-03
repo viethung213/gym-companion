@@ -204,6 +204,7 @@ func Initialize(ctx context.Context, deps ModuleDeps) (*authGRPC.GRPCHandler, fu
 	approveBrandHandler := command.NewApproveBrandHandler(brandRepo, userRepo, txManager, eventRecorder)
 	rejectBrandHandler := command.NewRejectBrandHandler(brandRepo)
 	listBrandRequestsHandler := query.NewListBrandRequestsHandler(brandRepo)
+	getMyBrandRequestHandler := query.NewGetMyBrandRequestHandler(brandRepo)
 	listUsersHandler := query.NewListUsersHandler(userRepo)
 	lockUserHandler := command.NewLockUserHandler(userRepo, sessRepo)
 	unlockUserHandler := command.NewUnlockUserHandler(userRepo)
@@ -226,6 +227,7 @@ func Initialize(ctx context.Context, deps ModuleDeps) (*authGRPC.GRPCHandler, fu
 		approveBrandHandler,
 		rejectBrandHandler,
 		listBrandRequestsHandler,
+		getMyBrandRequestHandler,
 		listUsersHandler,
 		lockUserHandler,
 		unlockUserHandler,

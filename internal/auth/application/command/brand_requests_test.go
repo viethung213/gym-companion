@@ -56,6 +56,19 @@ func (m *mockBrandRequestRepo) FindPendingByUserID(ctx context.Context, userID s
 	return nil, derror.ErrBrandRequestNotFound
 }
 
+func (m *mockBrandRequestRepo) FindLatestByUserID(ctx context.Context, userID string) (*entity.BrandRequest, error) {
+	var latest *entity.BrandRequest
+	for _, req := range m.requests {
+		if req.UserID() == userID && (latest == nil || req.CreatedAt().After(latest.CreatedAt())) {
+			latest = req
+		}
+	}
+	if latest == nil {
+		return nil, derror.ErrBrandRequestNotFound
+	}
+	return latest, nil
+}
+
 func (m *mockBrandRequestRepo) List(ctx context.Context, filter repository.ListBrandRequestsFilter) ([]*entity.BrandRequest, int, error) {
 	var filtered []*entity.BrandRequest
 	for _, req := range m.requests {
