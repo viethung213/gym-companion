@@ -15,6 +15,7 @@ import (
 	"github.com/viethung213/gym-companion/internal/gen/go/contracts/core/workout_execution/v1/service/workoutexecutionv1serviceconnect"
 	"github.com/viethung213/gym-companion/internal/workout_execution/application/apperror"
 	"github.com/viethung213/gym-companion/internal/workout_execution/application/command"
+	"github.com/viethung213/gym-companion/internal/workout_execution/domain/derror"
 	"github.com/viethung213/gym-companion/internal/workout_execution/domain/service"
 	"github.com/viethung213/gym-companion/internal/workout_execution/domain/vo"
 	"google.golang.org/grpc/codes"
@@ -128,6 +129,8 @@ func (connectStreamErrorFactory) Internal(msg string, err error) error {
 
 func mapInitSessionError(err error, errFactory streamErrorFactory) error {
 	switch {
+	case errors.Is(err, derror.ErrActiveSessionAlreadyExists):
+		return errFactory.FailedPrecondition("another workout is already running", nil)
 	case errors.Is(err, apperror.ErrActiveMatchNotFound):
 		return errFactory.FailedPrecondition(err.Error(), nil)
 	case errors.Is(err, apperror.ErrMatchRoomFull):

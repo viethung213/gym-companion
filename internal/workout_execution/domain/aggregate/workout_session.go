@@ -70,6 +70,7 @@ type WorkoutSetLog struct {
 	CameraAngle string
 	Reps        []vo.RepLog
 	CreatedAt   time.Time
+	Version     int64
 }
 
 // DeepCopy returns a deep copy of WorkoutSetLog, cloning pointer and slice fields.
@@ -344,6 +345,18 @@ func (s *WorkoutSession) CheckTimeoutAndAutoAbort(now time.Time) bool {
 
 // LogSet adds a completed set to the session.
 func (s *WorkoutSession) LogSet(setLog WorkoutSetLog) error {
+	return s.logSet(setLog, nil)
+}
+
+// LogSetAtVersion replaces an observed version, or creates a missing set at zero.
+func (s *WorkoutSession) LogSetAtVersion(setLog WorkoutSetLog, expectedVersion int64) error {
+	if expectedVersion < 0 {
+		return derror.ErrInvalidInput
+	}
+	return s.logSet(setLog, &expectedVersion)
+}
+
+func (s *WorkoutSession) logSet(setLog WorkoutSetLog, expectedVersion *int64) error {
 	if s.status != StatusInProgress {
 		return derror.ErrSessionNotInProgress
 	}
@@ -363,18 +376,36 @@ func (s *WorkoutSession) LogSet(setLog WorkoutSetLog) error {
 
 	for i, existingSet := range s.sets {
 		if existingSet.SetNumber == setLog.SetNumber && existingSet.ExerciseID == setLog.ExerciseID {
+			if expectedVersion != nil && *expectedVersion != existingSet.Version {
+				return derror.ErrSetVersionConflict
+			}
 			if setLog.ID == "" {
 				setLog.ID = existingSet.ID
 			}
+			setLog.Version = existingSet.Version + 1
 			s.sets[i] = setLog.DeepCopy()
 			s.updatedAt = time.Now().UTC()
 			return nil
 		}
 	}
 
+	if expectedVersion != nil && *expectedVersion != 0 {
+		return derror.ErrSetVersionConflict
+	}
+	setLog.Version = 1
 	s.sets = append(s.sets, setLog.DeepCopy())
 	s.updatedAt = time.Now().UTC()
 	return nil
+}
+
+// SetVersion is zero for a set that has not been recorded.
+func (s *WorkoutSession) SetVersion(exerciseID string, setNumber int) int64 {
+	for _, set := range s.sets {
+		if set.ExerciseID == exerciseID && set.SetNumber == setNumber {
+			return set.Version
+		}
+	}
+	return 0
 }
 
 // AddErrors appends posture errors to the session.
@@ -389,13 +420,31 @@ func (s *WorkoutSession) AddErrors(errs []SessionError) {
 	s.updatedAt = time.Now().UTC()
 }
 
-// CalculateTotalVolume sums weight * actualReps for all sets.
-func (s *WorkoutSession) CalculateTotalVolume() float32 {
+// CalculateTotalVolume sums weight * actualReps over the sets of exercises
+// that are not timed.
+func (s *WorkoutSession) CalculateTotalVolume(timed vo.TimedExercises) float32 {
 	var vol float32
 	for i := range s.sets {
-		vol += s.sets[i].Weight * float32(s.sets[i].ActualReps)
+		if !timed[s.sets[i].ExerciseID] {
+			vol += s.sets[i].Weight * float32(s.sets[i].ActualReps)
+		}
 	}
 	return vol
+}
+
+// WeightedExerciseIDs lists, once each, the exercises with a set that carried
+// weight: the only ones whose unit changes the volume or a 1RM.
+func (s *WorkoutSession) WeightedExerciseIDs() []string {
+	var ids []string
+	seen := make(map[string]bool)
+	for i := range s.sets {
+		id := s.sets[i].ExerciseID
+		if s.sets[i].Weight > 0 && s.sets[i].ActualReps > 0 && !seen[id] {
+			seen[id] = true
+			ids = append(ids, id)
+		}
+	}
+	return ids
 }
 
 // WithSummary sets pre-computed summary statistics for sessions loaded without sets.
@@ -404,8 +453,16 @@ func (s *WorkoutSession) WithSummary(summary vo.SessionSummary) *WorkoutSession 
 	return s
 }
 
-// CalculateSummary aggregates session stats.
+// CalculateSummary aggregates session stats. A completed session keeps the
+// summary fixed at completion, when the catalog said which sets were timed.
 func (s *WorkoutSession) CalculateSummary() vo.SessionSummary {
+	if s.status == StatusCompleted && s.summary != nil {
+		return *s.summary
+	}
+	return s.summarize(nil)
+}
+
+func (s *WorkoutSession) summarize(timed vo.TimedExercises) vo.SessionSummary {
 	totalSets := len(s.sets)
 	if totalSets == 0 {
 		if s.summary != nil {
@@ -422,7 +479,9 @@ func (s *WorkoutSession) CalculateSummary() vo.SessionSummary {
 
 	for i := range s.sets {
 		set := &s.sets[i]
-		totalVolume += set.Weight * float32(set.ActualReps)
+		if !timed[set.ExerciseID] {
+			totalVolume += set.Weight * float32(set.ActualReps)
+		}
 		// An unrated set (a warm-up, or one the athlete did not score) says
 		// nothing about effort: counting it as RPE 0 reads a session trained
 		// as prescribed as far too easy.
@@ -450,7 +509,7 @@ func (s *WorkoutSession) CalculateSummary() vo.SessionSummary {
 }
 
 // Complete transitions status to COMPLETED and emits WorkoutSessionCompleted event.
-func (s *WorkoutSession) Complete(confirmOverload, isOverloaded bool) error {
+func (s *WorkoutSession) Complete(confirmOverload, isOverloaded bool, timed vo.TimedExercises) error {
 	if s.status != StatusInProgress {
 		return derror.ErrSessionNotInProgress
 	}
@@ -468,7 +527,8 @@ func (s *WorkoutSession) Complete(confirmOverload, isOverloaded bool) error {
 	s.endedAt = &now
 	s.updatedAt = now
 
-	summary := s.CalculateSummary()
+	summary := s.summarize(timed)
+	s.summary = &summary
 	s.addDomainEvent(&event.WorkoutSessionCompleted{
 		SessionID:   s.id,
 		UserID:      s.userID,
@@ -497,7 +557,7 @@ func (s *WorkoutSession) RecordBodyMetricUpdate(weightKg float32) {
 // text (the athlete's own words, health data) never goes out with it.
 func knownAbortCategory(category string) bool {
 	switch category {
-	case "pain", "out-of-time", "uncomfortable", "user_cancelled", "timeout", "new_solo_match_started":
+	case "pain", "out-of-time", "uncomfortable", "user_cancelled", "new_solo_match_started":
 		return true
 	default:
 		return false

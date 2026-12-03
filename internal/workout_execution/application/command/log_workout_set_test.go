@@ -39,7 +39,7 @@ func TestLogWorkoutSetHandler(t *testing.T) {
 
 	t.Run("log set error", func(t *testing.T) {
 		session, _ := aggregate.NewWorkoutSession("s1", "u1", "p1")
-		_ = session.Complete(false, false) // session no longer in progress
+		_ = session.Complete(false, false, nil) // session no longer in progress
 		h := command.NewLogWorkoutSetHandler(&mockSessionRepo{session: session}, newMockOutboxWriter(t), newMockTxManager(t))
 		_, err := h.Handle(context.Background(), command.LogWorkoutSetCommand{SessionID: "s1", ExerciseID: "ex1", SetNumber: 1})
 		if err == nil {

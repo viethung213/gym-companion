@@ -39,7 +39,7 @@ service WorkoutExecutionService {
     description: "API dành cho người dùng thực thi và lưu vết buổi tập"
   };
 
-  // Bắt đầu một buổi tập bộc phát mới
+  // Starts an owned workout plan or resumes its active session.
   rpc StartWorkoutSession (contracts.core.workout_execution.v1.message.StartWorkoutSessionRequest) returns (contracts.core.workout_execution.v1.message.StartWorkoutSessionResponse) {
     option (google.api.http) = {
       post: "/api/v1/execution/sessions/start"
@@ -59,6 +59,14 @@ service WorkoutExecutionService {
   rpc LogWorkoutSet (contracts.core.workout_execution.v1.message.LogWorkoutSetRequest) returns (contracts.core.workout_execution.v1.message.LogWorkoutSetResponse) {
     option (google.api.http) = {
       post: "/api/v1/execution/sessions/{session_id}/sets"
+      body: "*"
+    };
+  }
+
+  // Requires expected_version; old servers reject this RPC instead of ignoring the condition.
+  rpc LogWorkoutSetVersioned (contracts.core.workout_execution.v1.message.LogWorkoutSetVersionedRequest) returns (contracts.core.workout_execution.v1.message.LogWorkoutSetVersionedResponse) {
+    option (google.api.http) = {
+      post: "/api/v1/execution/sessions/{set.session_id}/sets/versioned"
       body: "*"
     };
   }

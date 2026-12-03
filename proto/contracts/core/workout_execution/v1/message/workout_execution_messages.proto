@@ -48,6 +48,18 @@ message LogWorkoutSetRequest {
 
 message LogWorkoutSetResponse {
   string set_log_id = 1;
+  int64 version = 2;
+}
+
+message LogWorkoutSetVersionedRequest {
+  LogWorkoutSetRequest set = 1;
+  // Zero creates a set; a positive value replaces exactly that version.
+  int64 expected_version = 2;
+}
+
+message LogWorkoutSetVersionedResponse {
+  string set_log_id = 1;
+  int64 version = 2;
 }
 
 message AbortWorkoutSessionRequest {
@@ -180,6 +192,7 @@ message WorkoutSetDetail {
   float rpe = 8;
   string camera_angle = 9;
   repeated RepLog reps = 10;
+  int64 version = 11;
 }
 
 message GetWorkoutSessionDetailRequest {
@@ -200,6 +213,8 @@ message GetWorkoutSessionDetailResponse {
   optional float average_rpe = 11;
   repeated WorkoutSetDetail sets = 12;
   repeated ErrorLog errors = 13;
+  // Whether execution history permits another attempt on this plan.
+  bool retry_allowed = 14;
 }
 
 message GetWorkoutHistoryRequest {

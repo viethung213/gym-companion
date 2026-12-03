@@ -5,8 +5,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/viethung213/gym-companion/internal/workout_execution/application/port"
 	"github.com/viethung213/gym-companion/internal/workout_execution/domain/aggregate"
 	"github.com/viethung213/gym-companion/internal/workout_execution/domain/repository"
+	"github.com/viethung213/gym-companion/internal/workout_execution/domain/vo"
 )
 
 // Helper constructors for test mocks.
@@ -33,8 +35,11 @@ func newMockOutboxWriter(tb testing.TB) *mockOutboxWriter {
 type mockSessionRepo struct {
 	session       *aggregate.WorkoutSession
 	activeSession *aggregate.WorkoutSession
+	planSession   *aggregate.WorkoutSession
+	lockErr       error
 	findErr       error
 	saveErr       error
+	saveCalls     int
 	historyErr    error
 	timedOutErr   error
 	recentVolsErr error
@@ -44,6 +49,7 @@ type mockSessionRepo struct {
 var _ repository.WorkoutSessionRepository = (*mockSessionRepo)(nil)
 
 func (m *mockSessionRepo) Save(ctx context.Context, session *aggregate.WorkoutSession) error {
+	m.saveCalls++
 	return m.saveErr
 }
 
@@ -66,6 +72,15 @@ func (m *mockSessionRepo) FindActiveSessionByUserID(ctx context.Context, userID 
 		return nil, m.findErr
 	}
 	return m.activeSession, nil
+}
+
+func (m *mockSessionRepo) LockUserStart(context.Context, string) error { return m.lockErr }
+
+func (m *mockSessionRepo) FindPlanStartHistory(context.Context, string, string) ([]*aggregate.WorkoutSession, error) {
+	if m.planSession != nil {
+		return []*aggregate.WorkoutSession{m.planSession}, m.historyErr
+	}
+	return nil, m.historyErr
 }
 
 func (m *mockSessionRepo) FindTimedOutSessions(ctx context.Context, maxDurationMinutes int) ([]*aggregate.WorkoutSession, error) {
@@ -106,11 +121,15 @@ type mockPRRepo struct {
 	pr      *aggregate.PersonalRecord
 	findErr error
 	saveErr error
+	saved   []*aggregate.PersonalRecord
 }
 
 var _ repository.PersonalRecordRepository = (*mockPRRepo)(nil)
 
 func (m *mockPRRepo) Save(ctx context.Context, pr *aggregate.PersonalRecord) error {
+	if m.saveErr == nil {
+		m.saved = append(m.saved, pr)
+	}
 	return m.saveErr
 }
 
@@ -143,17 +162,28 @@ type mockPlanClient struct {
 	err    error
 }
 
-func (m *mockPlanClient) ValidatePlanExists(ctx context.Context, userID, planID string) (bool, error) {
-	return m.exists, m.err
+func (m *mockPlanClient) GetPlanStartStatus(ctx context.Context, userID, planID string) (port.PlanStartStatus, error) {
+	if m.exists {
+		return port.PlanPending, m.err
+	}
+	return port.PlanCannotStart, m.err
 }
 
 type mockExerciseClient struct {
-	group string
-	err   error
+	group    string
+	err      error
+	timed    vo.TimedExercises
+	timedErr error
+	asked    []string
 }
 
 func (m *mockExerciseClient) GetExerciseMuscleGroup(ctx context.Context, exerciseID string) (string, error) {
 	return m.group, m.err
+}
+
+func (m *mockExerciseClient) TimedExercises(ctx context.Context, exerciseIDs []string) (vo.TimedExercises, error) {
+	m.asked = append(m.asked, exerciseIDs...)
+	return m.timed, m.timedErr
 }
 
 type mockUserClient struct {

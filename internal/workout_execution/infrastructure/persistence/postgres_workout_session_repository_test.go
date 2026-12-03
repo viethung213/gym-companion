@@ -120,7 +120,7 @@ func TestPostgresWorkoutSessionRepository_Integration(t *testing.T) {
 	_ = vols
 
 	// 6. Complete session & FindHistoryByUserID
-	_ = session.Complete(false, false)
+	_ = session.Complete(false, false, nil)
 	if err := repo.Save(ctx, session); err != nil {
 		t.Fatalf("Failed to save completed session: %v", err)
 	}

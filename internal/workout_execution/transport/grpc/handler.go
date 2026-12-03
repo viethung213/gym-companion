@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 
+	"connectrpc.com/connect/v2"
 	workoutexecutionv1message "github.com/viethung213/gym-companion/internal/gen/go/contracts/core/workout_execution/v1/message"
 	workoutexecutionv1service "github.com/viethung213/gym-companion/internal/gen/go/contracts/core/workout_execution/v1/service"
 	"github.com/viethung213/gym-companion/internal/gen/go/contracts/core/workout_execution/v1/service/workoutexecutionv1serviceconnect"
@@ -15,7 +16,9 @@ import (
 	"github.com/viethung213/gym-companion/internal/workout_execution/application/query"
 	"github.com/viethung213/gym-companion/internal/workout_execution/domain/derror"
 	"github.com/viethung213/gym-companion/internal/workout_execution/domain/vo"
+	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
@@ -169,6 +172,14 @@ func (h *GRPCHandler) StartScheduledWorkoutSession(ctx context.Context, req *wor
 }
 
 func (h *GRPCHandler) LogWorkoutSet(ctx context.Context, req *workoutexecutionv1message.LogWorkoutSetRequest) (*workoutexecutionv1message.LogWorkoutSetResponse, error) {
+	return h.logWorkoutSet(ctx, req, nil)
+}
+
+func (h *GRPCHandler) logWorkoutSet(
+	ctx context.Context,
+	req *workoutexecutionv1message.LogWorkoutSetRequest,
+	expectedVersion *int64,
+) (*workoutexecutionv1message.LogWorkoutSetResponse, error) {
 	userID, err := extractUserID(ctx)
 	if err != nil {
 		return nil, err
@@ -180,17 +191,18 @@ func (h *GRPCHandler) LogWorkoutSet(ctx context.Context, req *workoutexecutionv1
 	}
 
 	cmd := command.LogWorkoutSetCommand{
-		SessionID:   req.GetSessionId(),
-		UserID:      userID,
-		SetNumber:   int(req.GetSetNumber()),
-		ExerciseID:  req.GetExerciseId(),
-		TargetReps:  int(req.GetTargetReps()),
-		ActualReps:  int(req.GetActualReps()),
-		Weight:      req.GetWeight(),
-		FormScore:   req.FormScore,
-		RPE:         req.GetRpe(),
-		CameraAngle: req.GetCameraAngle(),
-		Reps:        reps,
+		SessionID:       req.GetSessionId(),
+		UserID:          userID,
+		SetNumber:       int(req.GetSetNumber()),
+		ExerciseID:      req.GetExerciseId(),
+		TargetReps:      int(req.GetTargetReps()),
+		ActualReps:      int(req.GetActualReps()),
+		Weight:          req.GetWeight(),
+		FormScore:       req.FormScore,
+		RPE:             req.GetRpe(),
+		CameraAngle:     req.GetCameraAngle(),
+		Reps:            reps,
+		ExpectedVersion: expectedVersion,
 	}
 
 	res, err := h.logSetHandler.Handle(ctx, cmd)
@@ -200,6 +212,26 @@ func (h *GRPCHandler) LogWorkoutSet(ctx context.Context, req *workoutexecutionv1
 
 	return &workoutexecutionv1message.LogWorkoutSetResponse{
 		SetLogId: res.SetLogID,
+		Version:  res.Version,
+	}, nil
+}
+
+func (h *GRPCHandler) LogWorkoutSetVersioned(
+	ctx context.Context,
+	req *workoutexecutionv1message.LogWorkoutSetVersionedRequest,
+) (*workoutexecutionv1message.LogWorkoutSetVersionedResponse, error) {
+	if _, err := extractUserID(ctx); err != nil {
+		return nil, err
+	}
+	if req.GetSet() == nil {
+		return nil, status.Error(codes.InvalidArgument, "set is required")
+	}
+	result, err := h.logWorkoutSet(ctx, req.GetSet(), &req.ExpectedVersion)
+	if err != nil {
+		return nil, err
+	}
+	return &workoutexecutionv1message.LogWorkoutSetVersionedResponse{
+		SetLogId: result.GetSetLogId(), Version: result.GetVersion(),
 	}, nil
 }
 
@@ -272,6 +304,14 @@ func (h *GRPCHandler) CompleteWorkoutSession(ctx context.Context, req *workoutex
 
 	res, err := h.completeSessionHandler.Handle(ctx, cmd)
 	if err != nil {
+		if errors.Is(err, derror.ErrOverloadConfirmationRequired) {
+			const key, reason = "fitai-error-reason", "overload-confirmation-required"
+			if info, ok := connect.CallInfoForServerContext(ctx); ok {
+				info.ResponseTrailer().Set(key, reason)
+			} else {
+				_ = grpc.SetTrailer(ctx, metadata.Pairs(key, reason))
+			}
+		}
 		return nil, toGRPCError("failed to complete workout session", err)
 	}
 
@@ -505,6 +545,7 @@ func (h *GRPCHandler) GetWorkoutSessionDetail(ctx context.Context, req *workoute
 			Rpe:         set.RPE,
 			CameraAngle: set.CameraAngle,
 			Reps:        pbReps,
+			Version:     set.Version,
 		}
 	}
 
@@ -538,6 +579,7 @@ func (h *GRPCHandler) GetWorkoutSessionDetail(ctx context.Context, req *workoute
 	}
 
 	return &workoutexecutionv1message.GetWorkoutSessionDetailResponse{
+		RetryAllowed:     h.getSessionDetailQuery.RetryAllowed(ctx, session),
 		SessionId:        session.ID(),
 		UserId:           session.UserID(),
 		PlanId:           session.PlanID(),
@@ -831,16 +873,25 @@ func toGRPCError(msg string, err error) error {
 	switch {
 	// 404 Not Found
 	case errors.Is(err, derror.ErrWorkoutSessionNotFound),
+		errors.Is(err, apperror.ErrDailyPlanNotFound),
 		errors.Is(err, derror.ErrMotionSpecNotFound),
 		errors.Is(err, derror.ErrPersonalRecordNotFound):
 		return status.Errorf(codes.NotFound, "%s: %v", msg, err)
+	case errors.Is(err, apperror.ErrDailyPlanUnavailable):
+		return status.Errorf(codes.Unavailable, "%s: %v", msg, err)
+	case errors.Is(err, apperror.ErrPlanAlreadyUsed):
+		return status.Errorf(codes.AlreadyExists, "%s: %v", msg, err)
 
 	// 400 Bad Request / Invalid Argument
 	case errors.Is(err, apperror.ErrInvalidInput),
+		errors.Is(err, derror.ErrInvalidInput),
 		errors.Is(err, derror.ErrInvalidSetNumber),
 		errors.Is(err, derror.ErrInvalidRepsOrWeight),
 		errors.Is(err, derror.ErrInvalidROM):
 		return status.Errorf(codes.InvalidArgument, "%s: %v", msg, err)
+
+	case errors.Is(err, derror.ErrSetVersionConflict):
+		return status.Errorf(codes.Aborted, "%s: %v", msg, err)
 
 	// 403 Forbidden / Permission Denied
 	case errors.Is(err, derror.ErrForbidden):
@@ -908,6 +959,13 @@ func (c *ConnectWorkoutExecutionHandler) LogWorkoutSet(ctx context.Context, req 
 		return nil, err
 	}
 	return res, nil
+}
+
+func (c *ConnectWorkoutExecutionHandler) LogWorkoutSetVersioned(
+	ctx context.Context,
+	req *workoutexecutionv1message.LogWorkoutSetVersionedRequest,
+) (*workoutexecutionv1message.LogWorkoutSetVersionedResponse, error) {
+	return c.grpcHandler.LogWorkoutSetVersioned(ctx, req)
 }
 
 func (c *ConnectWorkoutExecutionHandler) CompleteWorkoutSession(ctx context.Context, req *workoutexecutionv1message.CompleteWorkoutSessionRequest) (*workoutexecutionv1message.CompleteWorkoutSessionResponse, error) {

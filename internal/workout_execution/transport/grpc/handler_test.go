@@ -9,7 +9,9 @@ import (
 
 	workoutexecutionv1message "github.com/viethung213/gym-companion/internal/gen/go/contracts/core/workout_execution/v1/message"
 	"github.com/viethung213/gym-companion/internal/shared/middleware"
+	"github.com/viethung213/gym-companion/internal/workout_execution/application/apperror"
 	"github.com/viethung213/gym-companion/internal/workout_execution/application/command"
+	"github.com/viethung213/gym-companion/internal/workout_execution/application/port"
 	"github.com/viethung213/gym-companion/internal/workout_execution/application/query"
 	"github.com/viethung213/gym-companion/internal/workout_execution/domain/aggregate"
 	"github.com/viethung213/gym-companion/internal/workout_execution/domain/derror"
@@ -51,6 +53,18 @@ func (m *mockSessionRepo) FindActiveSessionByUserID(ctx context.Context, userID 
 		return nil, m.err
 	}
 	return m.session, nil
+}
+
+func (m *mockSessionRepo) LockUserStart(context.Context, string) error { return m.err }
+
+func (m *mockSessionRepo) FindPlanStartHistory(context.Context, string, string) ([]*aggregate.WorkoutSession, error) {
+	return nil, m.err
+}
+
+type validPlanClient struct{}
+
+func (validPlanClient) GetPlanStartStatus(context.Context, string, string) (port.PlanStartStatus, error) {
+	return port.PlanPending, nil
 }
 
 func (m *mockSessionRepo) FindTimedOutSessions(ctx context.Context, maxDurationMinutes int) ([]*aggregate.WorkoutSession, error) {
@@ -168,7 +182,7 @@ func TestGRPCHandler(t *testing.T) {
 	motionRepo := &mockMotionRepo{}
 	tx := &mockTxManager{}
 
-	startH := command.NewStartWorkoutSessionHandler(sessionRepo, nil, nil, tx)
+	startH := command.NewStartWorkoutSessionHandler(sessionRepo, validPlanClient{}, nil, tx)
 	startScheduledH := command.NewStartScheduledWorkoutSessionHandler(sessionRepo, nil, tx)
 	logSetH := command.NewLogWorkoutSetHandler(sessionRepo, nil, tx)
 	completeH := command.NewCompleteWorkoutSessionHandler(sessionRepo, nil, nil, nil, tx)
@@ -180,7 +194,7 @@ func TestGRPCHandler(t *testing.T) {
 	prQ := query.NewGetPersonalRecordsQueryHandler(prRepo)
 	errsQ := query.NewGetWorkoutSessionErrorsQueryHandler(sessionRepo)
 	historyQ := query.NewGetWorkoutHistoryQueryHandler(sessionRepo)
-	detailQ := query.NewGetWorkoutSessionDetailQueryHandler(sessionRepo)
+	detailQ := query.NewGetWorkoutSessionDetailQueryHandler(sessionRepo, sessionRepo)
 
 	grpcHandler := grpc.NewGRPCHandler(
 		startH, startScheduledH, logSetH, completeH, shareH, abortH, syncH,
@@ -336,7 +350,7 @@ func TestGRPCHandler(t *testing.T) {
 
 		// Success via gRPC handler
 		session, _ := aggregate.NewWorkoutSession("sess-1", "u1", "p1")
-		_ = session.Complete(false, false)
+		_ = session.Complete(false, false, nil)
 		sessionRepo.session = session
 
 		res, err := grpcHandler.ShareWorkoutSession(ctxUser, &workoutexecutionv1message.ShareWorkoutSessionRequest{
@@ -359,7 +373,7 @@ func TestGRPCHandler(t *testing.T) {
 
 		// Success via Connect handler
 		sessionConnect, _ := aggregate.NewWorkoutSession("sess-connect", "u1", "p1")
-		_ = sessionConnect.Complete(false, false)
+		_ = sessionConnect.Complete(false, false, nil)
 		sessionRepo.session = sessionConnect
 
 		connectHandler := grpc.NewConnectWorkoutExecutionHandler(grpcHandler)
@@ -611,6 +625,9 @@ func TestLogWorkoutSet_ErrorMapping(t *testing.T) {
 		repoErr  error
 		wantCode codes.Code
 	}{
+		{name: "plan validator unavailable", repoErr: apperror.ErrDailyPlanUnavailable, wantCode: codes.Unavailable},
+		{name: "plan already used", repoErr: apperror.ErrPlanAlreadyUsed, wantCode: codes.AlreadyExists},
+		{name: "plan not found", repoErr: apperror.ErrDailyPlanNotFound, wantCode: codes.NotFound},
 		{
 			name:     "ErrSessionNotInProgress maps to FailedPrecondition",
 			repoErr:  derror.ErrSessionNotInProgress,
@@ -645,7 +662,7 @@ func TestLogWorkoutSet_ErrorMapping(t *testing.T) {
 			prRepo := &mockPRRepo{}
 			motionRepo := &mockMotionRepo{}
 
-			startH := command.NewStartWorkoutSessionHandler(repo, nil, nil, tx)
+			startH := command.NewStartWorkoutSessionHandler(repo, validPlanClient{}, nil, tx)
 			startScheduledH := command.NewStartScheduledWorkoutSessionHandler(repo, nil, tx)
 			logSetH := command.NewLogWorkoutSetHandler(repo, nil, tx)
 			completeH := command.NewCompleteWorkoutSessionHandler(repo, nil, nil, nil, tx)
@@ -656,7 +673,7 @@ func TestLogWorkoutSet_ErrorMapping(t *testing.T) {
 			prQ := query.NewGetPersonalRecordsQueryHandler(prRepo)
 			errsQ := query.NewGetWorkoutSessionErrorsQueryHandler(repo)
 			historyQ := query.NewGetWorkoutHistoryQueryHandler(repo)
-			detailQ := query.NewGetWorkoutSessionDetailQueryHandler(repo)
+			detailQ := query.NewGetWorkoutSessionDetailQueryHandler(repo, repo)
 
 			h := grpc.NewGRPCHandler(
 				startH, startScheduledH, logSetH, completeH, shareH, abortH, syncH,

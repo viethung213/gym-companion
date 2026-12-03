@@ -74,7 +74,7 @@ func TestWorkoutSession_Lifecycle(t *testing.T) {
 		session, _ := aggregate.NewWorkoutSession("sess-1", "user-1", "plan-1")
 		session.PopEvents() // clear start event
 
-		err := session.Complete(false, false)
+		err := session.Complete(false, false, nil)
 		if err != nil {
 			t.Fatalf("got err = %v, want nil", err)
 		}
@@ -99,12 +99,12 @@ func TestWorkoutSession_Lifecycle(t *testing.T) {
 	t.Run("Complete session with overload requiring confirmation", func(t *testing.T) {
 		session, _ := aggregate.NewWorkoutSession("sess-1", "user-1", "plan-1")
 
-		err := session.Complete(false, true)
+		err := session.Complete(false, true, nil)
 		if got, want := err, derror.ErrOverloadConfirmationRequired; got != want {
 			t.Errorf("got err = %v, want %v", got, want)
 		}
 
-		err = session.Complete(true, true)
+		err = session.Complete(true, true, nil)
 		if err != nil {
 			t.Fatalf("got err = %v, want nil", err)
 		}
@@ -185,7 +185,7 @@ func TestWorkoutSession_MarkCriticalInactivity(t *testing.T) {
 
 	t.Run("returns error when session is not IN_PROGRESS", func(t *testing.T) {
 		session, _ := aggregate.NewWorkoutSession("sess-ci-2", "user-1", "plan-1")
-		_ = session.Complete(false, false)
+		_ = session.Complete(false, false, nil)
 
 		err := session.MarkCriticalInactivity(now, lastCriticalAt)
 		if err == nil {
@@ -445,7 +445,7 @@ func TestWorkoutSession_AbortAndAbortAnomalous_Detailed(t *testing.T) {
 
 	t.Run("Abort and AbortAnomalous on terminated session returns error", func(t *testing.T) {
 		sess, _ := aggregate.NewWorkoutSession("s-ab-3", "u1", "p1")
-		_ = sess.Complete(false, false)
+		_ = sess.Complete(false, false, nil)
 
 		if err := sess.Abort("reason"); err == nil {
 			t.Error("want error calling Abort on completed session")
@@ -572,7 +572,7 @@ func TestWorkoutSession_Share(t *testing.T) {
 			ActualReps: 10,
 			Weight:     60.0,
 		})
-		_ = sess.Complete(false, false)
+		_ = sess.Complete(false, false, nil)
 		sess.PopEvents() // clear prior events
 
 		mediaURLs := []string{"https://media.com/1.jpg"}
@@ -617,7 +617,7 @@ func TestWorkoutSession_Share(t *testing.T) {
 
 	t.Run("cannot share twice", func(t *testing.T) {
 		sess, _ := aggregate.NewWorkoutSession("s-share-3", "u1", "p1")
-		_ = sess.Complete(false, false)
+		_ = sess.Complete(false, false, nil)
 		err := sess.Share("Caption", nil, "PUBLIC", "Bench Press", 1)
 		if err != nil {
 			t.Fatalf("first Share() err = %v, want nil", err)
@@ -701,5 +701,40 @@ func TestWorkoutSession_AbortEventCarriesTheReasonCategoryOnly(t *testing.T) {
 		if !ok || ev.Reason != want {
 			t.Errorf("Abort(%q) event reason %q, want %q", reason, ev.Reason, want)
 		}
+	}
+}
+
+func TestWorkoutSession_TimedSetsCarryNoVolume(t *testing.T) {
+	session, err := aggregate.NewWorkoutSession("timed", "athlete", "plan")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// A weighted plank keeps its 60 seconds in the repetition fields.
+	for _, set := range []aggregate.WorkoutSetLog{
+		{ExerciseID: "squat", SetNumber: 1, TargetReps: 10, ActualReps: 10, Weight: 50},
+		{ExerciseID: "plank", SetNumber: 1, TargetReps: 60, ActualReps: 60, Weight: 10},
+	} {
+		if err := session.LogSet(set); err != nil {
+			t.Fatal(err)
+		}
+	}
+	timed := vo.TimedExercises{"plank": true}
+	if got := session.CalculateTotalVolume(timed); got != 500 {
+		t.Fatalf("volume before completion = %v, want 500", got)
+	}
+	if err := session.Complete(false, false, timed); err != nil {
+		t.Fatal(err)
+	}
+	if got := session.CalculateSummary().TotalVolume; got != 500 {
+		t.Fatalf("completed summary volume = %v, want 500", got)
+	}
+	var completed *event.WorkoutSessionCompleted
+	for _, e := range session.PopEvents() {
+		if c, ok := e.(*event.WorkoutSessionCompleted); ok {
+			completed = c
+		}
+	}
+	if completed == nil || completed.Summary.TotalVolume != 500 {
+		t.Fatalf("completed event summary = %+v, want volume 500", completed)
 	}
 }

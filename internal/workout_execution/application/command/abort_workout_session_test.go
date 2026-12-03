@@ -38,7 +38,7 @@ func TestAbortWorkoutSessionHandler(t *testing.T) {
 
 	t.Run("abort already completed error", func(t *testing.T) {
 		session, _ := aggregate.NewWorkoutSession("s1", "u1", "p1")
-		_ = session.Complete(false, false)
+		_ = session.Complete(false, false, nil)
 		h := command.NewAbortWorkoutSessionHandler(&mockSessionRepo{session: session}, nil, &mockTxManager{})
 		_, err := h.Handle(context.Background(), command.AbortWorkoutSessionCommand{SessionID: "s1", Reason: "user stop"})
 		if err == nil {

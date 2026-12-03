@@ -22,9 +22,11 @@ import (
 	"github.com/viethung213/gym-companion/internal/workout_execution/application/port"
 	"github.com/viethung213/gym-companion/internal/workout_execution/application/query"
 	"github.com/viethung213/gym-companion/internal/workout_execution/domain/service"
+	"github.com/viethung213/gym-companion/internal/workout_execution/infrastructure/catalogclient"
 	workoutEvent "github.com/viethung213/gym-companion/internal/workout_execution/infrastructure/event"
 	workoutKafka "github.com/viethung213/gym-companion/internal/workout_execution/infrastructure/kafka"
 	"github.com/viethung213/gym-companion/internal/workout_execution/infrastructure/persistence"
+	"github.com/viethung213/gym-companion/internal/workout_execution/infrastructure/planclient"
 	workoutRule "github.com/viethung213/gym-companion/internal/workout_execution/infrastructure/rule"
 	workoutStorage "github.com/viethung213/gym-companion/internal/workout_execution/infrastructure/storage"
 	workoutSync "github.com/viethung213/gym-companion/internal/workout_execution/infrastructure/sync"
@@ -38,13 +40,18 @@ import (
 
 // ModuleDeps contains external dependencies required to boot the Workout Execution module.
 type ModuleDeps struct {
-	DB            *sql.DB
-	KafkaRegistry *sharedKafka.Registry
-	RedisClient   *redis.Client
+	DB             *sql.DB
+	KafkaRegistry  *sharedKafka.Registry
+	RedisClient    *redis.Client
+	GatewayURL     string
+	InternalSecret string
 }
 
 // Initialize wires dependencies, registers gRPC services, and starts background workers.
 func Initialize(ctx context.Context, deps ModuleDeps) (*workoutGRPC.GRPCHandler, func(), error) {
+	if deps.GatewayURL == "" || deps.InternalSecret == "" {
+		return nil, nil, errors.New("workout execution requires gateway URL and internal secret")
+	}
 
 	gormLogger := logger.Default.LogMode(logger.Warn)
 
@@ -71,14 +78,16 @@ func Initialize(ctx context.Context, deps ModuleDeps) (*workoutGRPC.GRPCHandler,
 	storageProvider := workoutStorage.NewS3StorageProviderFromEnv()
 
 	// Initialize Command Handlers
-	startSessionHandler := command.NewStartWorkoutSessionHandler(sessionRepo, nil, eventRecorder, txManager)
+	planClient := planclient.NewConnectPlanClient(deps.GatewayURL, deps.InternalSecret, nil)
+	startSessionHandler := command.NewStartWorkoutSessionHandler(sessionRepo, planClient, eventRecorder, txManager)
 	startScheduledSessionHandler := command.NewStartScheduledWorkoutSessionHandler(sessionRepo, eventRecorder, txManager)
 	logSetHandler := command.NewLogWorkoutSetHandler(sessionRepo, eventRecorder, txManager)
-	completeSessionHandler := command.NewCompleteWorkoutSessionHandler(sessionRepo, loadGuard, nil, eventRecorder, txManager)
+	catalogClient := catalogclient.NewConnectCatalogClient(deps.GatewayURL, nil)
+	completeSessionHandler := command.NewCompleteWorkoutSessionHandler(sessionRepo, loadGuard, catalogClient, eventRecorder, txManager)
 	shareSessionHandler := command.NewShareWorkoutSessionHandler(sessionRepo, motionRepo, eventRecorder, txManager)
 	abortSessionHandler := command.NewAbortWorkoutSessionHandler(sessionRepo, eventRecorder, txManager)
 	syncLogsHandler := command.NewSyncWorkoutLogsHandler(sessionRepo, eventRecorder, txManager)
-	prProcessHandler := command.NewProcessCompletedSessionForPRHandler(sessionRepo, prRepo, eventRecorder, txManager)
+	prProcessHandler := command.NewProcessCompletedSessionForPRHandler(sessionRepo, prRepo, eventRecorder, txManager, catalogClient)
 	updateMotionSpecHandler := command.NewUpdateMotionSpecificationHandler(motionRepo, eventRecorder, txManager)
 	patchMotionSpecAssetHandler := command.NewPatchMotionSpecificationAssetHandler(motionRepo, storageProvider, eventRecorder, txManager)
 	deleteMotionSpecHandler := command.NewDeleteMotionSpecificationHandler(motionRepo)
@@ -88,7 +97,7 @@ func Initialize(ctx context.Context, deps ModuleDeps) (*workoutGRPC.GRPCHandler,
 	getPRsQuery := query.NewGetPersonalRecordsQueryHandler(prRepo)
 	getErrorsQuery := query.NewGetWorkoutSessionErrorsQueryHandler(sessionRepo)
 	getHistoryQuery := query.NewGetWorkoutHistoryQueryHandler(sessionRepo)
-	getSessionDetailQuery := query.NewGetWorkoutSessionDetailQueryHandler(sessionRepo)
+	getSessionDetailQuery := query.NewGetWorkoutSessionDetailQueryHandler(sessionRepo, sessionRepo)
 	listMotionSpecsQuery := query.NewListMotionSpecificationsQueryHandler(motionRepo)
 	searchMotionSpecsQuery := query.NewSearchMotionSpecificationsQueryHandler(motionRepo)
 	getMotionSpecStatsQuery := query.NewGetMotionSpecificationStatsQueryHandler(motionRepo)

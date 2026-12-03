@@ -115,7 +115,7 @@ type mockOutboxWriter = mockEventRecorder
 
 func TestPREventConsumer(t *testing.T) {
 	t.Run("NewPREventConsumer initialization", func(t *testing.T) {
-		handler := command.NewProcessCompletedSessionForPRHandler(&mockSessionRepo{}, &mockPRRepo{}, &mockOutboxWriter{}, &mockTxManager{})
+		handler := command.NewProcessCompletedSessionForPRHandler(&mockSessionRepo{}, &mockPRRepo{}, &mockOutboxWriter{}, &mockTxManager{}, nil)
 		consumer := consumer.NewPREventConsumer(handler)
 		if consumer == nil {
 			t.Fatal("got nil consumer, want non-nil")
@@ -129,6 +129,7 @@ func TestPREventConsumer(t *testing.T) {
 			&mockPRRepo{},
 			&mockOutboxWriter{},
 			&mockTxManager{},
+			nil,
 		)
 		consumer := consumer.NewPREventConsumer(handler)
 
@@ -161,6 +162,7 @@ func TestPREventConsumer(t *testing.T) {
 			&mockPRRepo{},
 			&mockOutboxWriter{},
 			&mockTxManager{},
+			nil,
 		)
 		consumer := consumer.NewPREventConsumer(handler)
 
@@ -180,6 +182,7 @@ func TestPREventConsumer(t *testing.T) {
 			&mockPRRepo{},
 			&mockOutboxWriter{},
 			&mockTxManager{},
+			nil,
 		)
 		consumer := consumer.NewPREventConsumer(handler)
 
@@ -198,7 +201,7 @@ func TestPREventConsumer(t *testing.T) {
 	})
 
 	t.Run("HandleMessage non-matching event type ignored", func(t *testing.T) {
-		handler := command.NewProcessCompletedSessionForPRHandler(&mockSessionRepo{}, &mockPRRepo{}, &mockOutboxWriter{}, &mockTxManager{})
+		handler := command.NewProcessCompletedSessionForPRHandler(&mockSessionRepo{}, &mockPRRepo{}, &mockOutboxWriter{}, &mockTxManager{}, nil)
 		consumer := consumer.NewPREventConsumer(handler)
 
 		rawJSON := []byte(`{
@@ -213,7 +216,7 @@ func TestPREventConsumer(t *testing.T) {
 	})
 
 	t.Run("HandleMessage invalid JSON payload", func(t *testing.T) {
-		handler := command.NewProcessCompletedSessionForPRHandler(&mockSessionRepo{}, &mockPRRepo{}, &mockOutboxWriter{}, &mockTxManager{})
+		handler := command.NewProcessCompletedSessionForPRHandler(&mockSessionRepo{}, &mockPRRepo{}, &mockOutboxWriter{}, &mockTxManager{}, nil)
 		consumer := consumer.NewPREventConsumer(handler)
 
 		if err := consumer.HandleMessage(context.Background(), []byte(`invalid-json`)); err == nil {
@@ -222,7 +225,7 @@ func TestPREventConsumer(t *testing.T) {
 	})
 
 	t.Run("HandleMessage missing fields returns error", func(t *testing.T) {
-		handler := command.NewProcessCompletedSessionForPRHandler(&mockSessionRepo{}, &mockPRRepo{}, &mockOutboxWriter{}, &mockTxManager{})
+		handler := command.NewProcessCompletedSessionForPRHandler(&mockSessionRepo{}, &mockPRRepo{}, &mockOutboxWriter{}, &mockTxManager{}, nil)
 		consumer := consumer.NewPREventConsumer(handler)
 
 		rawJSON := []byte(`{

@@ -34,7 +34,7 @@ func TestShareWorkoutSessionHandler_Handle(t *testing.T) {
 
 	t.Run("forbidden user returns ErrForbidden", func(t *testing.T) {
 		sess, _ := aggregate.NewWorkoutSession("s-1", "user-owner", "p-1")
-		_ = sess.Complete(false, false)
+		_ = sess.Complete(false, false, nil)
 		sessionRepo := newMockSessionRepo(t)
 		sessionRepo.session = sess
 
@@ -57,7 +57,7 @@ func TestShareWorkoutSessionHandler_Handle(t *testing.T) {
 			ActualReps: 10,
 			Weight:     80.0,
 		})
-		_ = sess.Complete(false, false)
+		_ = sess.Complete(false, false, nil)
 		sess.PopEvents()
 
 		sessionRepo := newMockSessionRepo(t)
@@ -102,7 +102,7 @@ func TestShareWorkoutSessionHandler_Handle(t *testing.T) {
 			ActualReps: 5,
 			Weight:     100.0,
 		})
-		_ = sess.Complete(false, false)
+		_ = sess.Complete(false, false, nil)
 		sess.PopEvents()
 
 		sessionRepo := newMockSessionRepo(t)
@@ -154,7 +154,7 @@ func TestShareWorkoutSessionHandler_Handle(t *testing.T) {
 			ActualReps: 5,
 			Weight:     120.0,
 		})
-		_ = sess.Complete(false, false)
+		_ = sess.Complete(false, false, nil)
 		sess.PopEvents()
 
 		sessionRepo := newMockSessionRepo(t)

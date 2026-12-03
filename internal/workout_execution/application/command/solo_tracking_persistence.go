@@ -7,6 +7,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/viethung213/gym-companion/internal/workout_execution/domain/aggregate"
+	"github.com/viethung213/gym-companion/internal/workout_execution/domain/derror"
 	domainEvent "github.com/viethung213/gym-companion/internal/workout_execution/domain/event"
 	"github.com/viethung213/gym-companion/internal/workout_execution/domain/service"
 )
@@ -14,7 +15,7 @@ import (
 // initWorkoutSessionInDB creates and persists a WorkoutSession aggregate in DB in IN_PROGRESS state.
 // If an active session already exists for the user:
 // - If it belongs to the same planID, reuses it.
-// - If it belongs to a different planID, aborts it first to ensure only 1 active session exists.
+// - If it belongs to a different planID, preserves it and rejects the new match session.
 func (s *SoloTrackingService) initWorkoutSessionInDB(
 	ctx context.Context,
 	referee *service.SoloRefereeSession,
@@ -34,18 +35,7 @@ func (s *SoloTrackingService) initWorkoutSessionInDB(
 				referee.SetWorkoutSessionID(active.ID())
 				return nil
 			}
-			if abortErr := active.Abort("NEW_SOLO_MATCH_STARTED"); abortErr != nil {
-				return fmt.Errorf("abort previous active session: %w", abortErr)
-			}
-			if saveErr := s.sessionRepo.Save(txCtx, active); saveErr != nil {
-				return fmt.Errorf("save aborted active session: %w", saveErr)
-			}
-			abortedEvents := active.PopEvents()
-			if len(abortedEvents) > 0 && s.eventRecorder != nil {
-				if outboxErr := s.eventRecorder.RecordEvents(txCtx, abortedEvents); outboxErr != nil {
-					return fmt.Errorf("record outbox events for aborted session: %w", outboxErr)
-				}
-			}
+			return derror.ErrActiveSessionAlreadyExists
 		}
 
 		sessionID := uuid.NewString()
@@ -122,11 +112,13 @@ func (s *SoloTrackingService) completeWorkoutSessionInDB(
 			return nil
 		}
 
-		setLog := buildSoloWorkoutSetLog(sess.ID(), exerciseID, referee.ConfirmedValue(), referee.AverageFormScore())
-		if logErr := sess.LogSet(setLog); logErr != nil {
-			return fmt.Errorf("log set: %w", logErr)
+		if referee.ConfirmedValue() > 0 {
+			setLog := buildSoloWorkoutSetLog(sess.ID(), exerciseID, referee)
+			if logErr := sess.LogSet(setLog); logErr != nil {
+				return fmt.Errorf("log set: %w", logErr)
+			}
 		}
-		if compErr := sess.Complete(false, false); compErr != nil {
+		if compErr := sess.Complete(false, false, nil); compErr != nil {
 			return fmt.Errorf("complete aggregate: %w", compErr)
 		}
 
@@ -195,7 +187,7 @@ func (s *SoloTrackingService) abortWorkoutSessionInDB(
 		}
 		if sess.Status() == aggregate.StatusInProgress {
 			if referee.ConfirmedValue() > 0 {
-				setLog := buildSoloWorkoutSetLog(sess.ID(), exerciseID, referee.ConfirmedValue(), referee.AverageFormScore())
+				setLog := buildSoloWorkoutSetLog(sess.ID(), exerciseID, referee)
 				if logErr := sess.LogSet(setLog); logErr != nil {
 					return fmt.Errorf("log set on abort: %w", logErr)
 				}
@@ -228,14 +220,19 @@ func (s *SoloTrackingService) abortWorkoutSessionInDB(
 	return abortFunc(ctx)
 }
 
-func buildSoloWorkoutSetLog(sessionID, exerciseID string, confirmedValue int32, avgScore float32) aggregate.WorkoutSetLog {
+func buildSoloWorkoutSetLog(
+	sessionID, exerciseID string, referee *service.SoloRefereeSession,
+) aggregate.WorkoutSetLog {
+	confirmedValue := int(referee.ConfirmedValue())
+	avgScore := referee.AverageFormScore()
+	// A timed challenge stores its seconds as repetitions too; the plan line gives the unit.
 	return aggregate.WorkoutSetLog{
 		ID:         uuid.NewString(),
 		SessionID:  sessionID,
 		SetNumber:  1,
 		ExerciseID: exerciseID,
-		TargetReps: int(confirmedValue),
-		ActualReps: int(confirmedValue),
+		TargetReps: confirmedValue,
+		ActualReps: confirmedValue,
 		FormScore:  &avgScore,
 		CreatedAt:  time.Now().UTC(),
 	}
