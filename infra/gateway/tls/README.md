@@ -1,6 +1,6 @@
 # Native gRPC HTTPS edge
 
-Deployed to VPS `180.93.42.156` on 01/12/2026 as an isolated edge at `/opt/fitai-tls`. The edge exposes TLS on 443, forwards native gRPC over HTTP/2, and forwards existing Connect/gRPC-Web requests over HTTP/1.1 to the gateway. Public native/Connect reads, TLS verification and renewal checks passed; authenticated mobile flows and backend rollout remain separate gates. See [operations and observed limits](OPERATIONS.md).
+Deployed to VPS `180.93.42.156` on 01/12/2026 as an isolated edge, installed at `/opt/gym-companion/tls` since 03/12/2026. The edge exposes TLS on 443, forwards native gRPC over HTTP/2, and forwards existing Connect/gRPC-Web requests and WebSocket upgrades (the solo-match referee fallback) over HTTP/1.1 to the gateway. Public native/Connect reads, TLS verification and renewal checks passed; authenticated mobile flows and backend rollout remain separate gates. See [operations and observed limits](OPERATIONS.md).
 
 Before rollout, verify ownership/access to the VPS, free inbound ports 80/443, firewall rules, gateway container/network, backups and the exact gateway image digest. Do not expose the admin port through this edge.
 
