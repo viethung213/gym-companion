@@ -164,12 +164,12 @@ func (m *oauthMockTransport) RoundTrip(req *http.Request) (*http.Response, error
 	}
 
 	// 2. Facebook OAuth endpoints mock
-	if req.URL.Host == "graph.facebook.com" && strings.HasPrefix(req.URL.Path, "/v12.0/oauth/access_token") {
+	if req.URL.Host == "graph.facebook.com" && strings.HasSuffix(req.URL.Path, "/oauth/access_token") {
 		respBody := `{"access_token": "facebook-mock-access-token"}`
 		return m.mockResponse(http.StatusOK, respBody)
 	}
 
-	if req.URL.Host == "graph.facebook.com" && req.URL.Path == "/me" {
+	if req.URL.Host == "graph.facebook.com" && strings.HasSuffix(req.URL.Path, "/me") {
 		respBody := `{
 			"id": "22334455667788990011",
 			"email": "facebook-e2e-user@example.com",

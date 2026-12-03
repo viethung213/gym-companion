@@ -224,16 +224,18 @@ func (m *OutboxModel) ToRepositoryRecord() *port.OutboxRecord {
 
 // OTPModel is the GORM model mapping to auth.otps table.
 type OTPModel struct {
-	ID                string    `gorm:"primaryKey;column:id"` // otp_token
-	Identifier        string    `gorm:"column:identifier;not null"`
-	OTPHash           string    `gorm:"column:otp_hash;not null"`
-	Purpose           string    `gorm:"column:purpose;not null"`
-	Attempts          int       `gorm:"column:attempts;not null;default:0"`
-	MaxAttempts       int       `gorm:"column:max_attempts;not null;default:5"`
-	ExpiresAt         time.Time `gorm:"column:expires_at;not null"`
-	ResendAvailableAt time.Time `gorm:"column:resend_available_at;not null"`
-	IsUsed            bool      `gorm:"column:is_used;not null;default:false"`
-	CreatedAt         time.Time `gorm:"column:created_at;not null"`
+	VerifiedAt            *time.Time `gorm:"column:verified_at"`
+	RegistrationProofHash string     `gorm:"column:registration_proof_hash"`
+	ID                    string     `gorm:"primaryKey;column:id"` // otp_token
+	Identifier            string     `gorm:"column:identifier;not null"`
+	OTPHash               string     `gorm:"column:otp_hash;not null"`
+	Purpose               string     `gorm:"column:purpose;not null"`
+	Attempts              int        `gorm:"column:attempts;not null;default:0"`
+	MaxAttempts           int        `gorm:"column:max_attempts;not null;default:5"`
+	ExpiresAt             time.Time  `gorm:"column:expires_at;not null"`
+	ResendAvailableAt     time.Time  `gorm:"column:resend_available_at;not null"`
+	IsUsed                bool       `gorm:"column:is_used;not null;default:false"`
+	CreatedAt             time.Time  `gorm:"column:created_at;not null"`
 }
 
 func (OTPModel) TableName() string {

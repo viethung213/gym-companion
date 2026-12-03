@@ -14,6 +14,8 @@ import (
 	"github.com/viethung213/gym-companion/internal/shared/telemetry"
 )
 
+const facebookGraphVersion = "v25.0"
+
 type ProviderConfig struct {
 	ClientID     string
 	ClientSecret string
@@ -73,7 +75,7 @@ func (p *OAuthProvider) GetOAuthLoginURL(ctx context.Context, provider string, s
 			rURI = p.facebookConfig.RedirectURI
 		}
 		u := fmt.Sprintf(
-			"https://www.facebook.com/v12.0/dialog/oauth?"+
+			"https://www.facebook.com/"+facebookGraphVersion+"/dialog/oauth?"+
 				"client_id=%s&redirect_uri=%s&response_type=code&scope=%s&state=%s",
 			url.QueryEscape(p.facebookConfig.ClientID),
 			url.QueryEscape(rURI),
@@ -89,14 +91,14 @@ func (p *OAuthProvider) GetOAuthLoginURL(ctx context.Context, provider string, s
 func (p *OAuthProvider) ExchangeCodeForProfile(ctx context.Context, provider string, code string, redirectURI string) (*port.OAuthUserProfile, error) {
 	switch provider {
 	case "google":
-		return p.exchangeGoogle(ctx, code, redirectURI)
+		return p.exchangeGoogle(ctx, code, redirectURI, "")
 	case "facebook":
 		return p.exchangeFacebook(ctx, code, redirectURI)
 	}
 	return nil, fmt.Errorf("unknown oauth provider: %s", provider)
 }
 
-func (p *OAuthProvider) exchangeGoogle(ctx context.Context, code string, redirectURI string) (*port.OAuthUserProfile, error) {
+func (p *OAuthProvider) exchangeGoogle(ctx context.Context, code string, redirectURI, verifier string) (*port.OAuthUserProfile, error) {
 	rURI := redirectURI
 	if rURI == "" {
 		rURI = p.googleConfig.RedirectURI
@@ -109,6 +111,9 @@ func (p *OAuthProvider) exchangeGoogle(ctx context.Context, code string, redirec
 	data.Set("client_secret", p.googleConfig.ClientSecret)
 	data.Set("redirect_uri", rURI)
 	data.Set("grant_type", "authorization_code")
+	if verifier != "" {
+		data.Set("code_verifier", verifier)
+	}
 
 	req, err := http.NewRequestWithContext(
 		ctx,
@@ -201,7 +206,7 @@ func (p *OAuthProvider) exchangeFacebook(ctx context.Context, code string, redir
 	val.Set("client_secret", p.facebookConfig.ClientSecret)
 	val.Set("redirect_uri", rURI)
 
-	tokenURL := "https://graph.facebook.com/v12.0/oauth/access_token?" + val.Encode()
+	tokenURL := "https://graph.facebook.com/" + facebookGraphVersion + "/oauth/access_token?" + val.Encode()
 	req, err := http.NewRequestWithContext(ctx, "GET", tokenURL, nil)
 	if err != nil {
 		return nil, fmt.Errorf("create facebook token request: %w", err)
@@ -232,13 +237,12 @@ func (p *OAuthProvider) exchangeFacebook(ctx context.Context, code string, redir
 	// 2. Fetch profile
 	valProf := url.Values{}
 	valProf.Set("fields", "id,email,name,picture")
-	valProf.Set("access_token", tokenResp.AccessToken)
-
-	profileURL := "https://graph.facebook.com/me?" + valProf.Encode()
+	profileURL := "https://graph.facebook.com/" + facebookGraphVersion + "/me?" + valProf.Encode()
 	reqProf, err := http.NewRequestWithContext(ctx, "GET", profileURL, nil)
 	if err != nil {
 		return nil, fmt.Errorf("create facebook profile request: %w", err)
 	}
+	reqProf.Header.Set("Authorization", "Bearer "+tokenResp.AccessToken)
 
 	respProf, err := p.httpClient.Do(reqProf)
 	if err != nil {

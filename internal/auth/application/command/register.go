@@ -17,6 +17,7 @@ import (
 
 // RegisterCommand contains user registration data.
 type RegisterCommand struct {
+	OTPProof    string
 	Identifier  string // Email address or Domestic/E.164 Phone
 	Password    string
 	FullName    string
@@ -31,6 +32,7 @@ type RegisterResult struct {
 
 // RegisterHandler processes user sign-up requests.
 type RegisterHandler struct {
+	otpRepo       repository.OTPRepository
 	userRepo      repository.UserRepository
 	hasher        port.Hasher
 	eventRecorder port.EventRecorder
@@ -52,37 +54,61 @@ func NewRegisterHandler(
 	}
 }
 
-// Handle creates a new user, hashes their credentials, and publishes a UserRegistered event.
+func (h *RegisterHandler) WithOTPRepository(repo repository.OTPRepository) *RegisterHandler {
+	h.otpRepo = repo
+	return h
+}
+
 func (h *RegisterHandler) Handle(ctx context.Context, cmd RegisterCommand) (*RegisterResult, error) {
+	otpID, verifier, valid := strings.Cut(cmd.OTPProof, ".")
+	if h.otpRepo == nil || h.txManager == nil || !valid || len(otpID) != 36 || len(verifier) != 36 {
+		return nil, derror.ErrOTPInvalidCode
+	}
+	if _, err := uuid.Parse(otpID); err != nil {
+		return nil, derror.ErrOTPInvalidCode
+	}
+	if _, err := uuid.Parse(verifier); err != nil {
+		return nil, derror.ErrOTPInvalidCode
+	}
+	identifier, err := vo.NewIdentifier(cmd.Identifier)
+	if err != nil {
+		return nil, err
+	}
+	var result *RegisterResult
+	err = h.txManager.WithTransaction(ctx, func(txCtx context.Context) error {
+		if err := h.otpRepo.ConsumeVerifiedRegistration(txCtx, otpID, identifier.Value(), registrationProofHash(cmd.OTPProof)); err != nil {
+			return err
+		}
+		var err error
+		result, err = h.provision(txCtx, cmd, identifier)
+		return err
+	})
+	if err != nil {
+		return nil, fmt.Errorf("verified registration: %w", err)
+	}
+	return result, nil
+}
+
+// Provision is for server-owned bootstrap accounts; public registration must use Handle.
+func (h *RegisterHandler) Provision(ctx context.Context, cmd RegisterCommand) (*RegisterResult, error) {
 	rawIdentifier := strings.TrimSpace(cmd.Identifier)
 	if rawIdentifier == "" {
 		return nil, fmt.Errorf("identifier cannot be empty")
 	}
 
+	identifier, err := vo.NewIdentifier(rawIdentifier)
+	if err != nil {
+		return nil, err
+	}
+	return h.provision(ctx, cmd, identifier)
+}
+
+func (h *RegisterHandler) provision(ctx context.Context, cmd RegisterCommand, login vo.Identifier) (*RegisterResult, error) {
 	passwordVO, err := vo.NewRawPassword(cmd.Password)
 	if err != nil {
 		return nil, err
 	}
-
-	// Tự động nhận diện Email hoặc Số điện thoại
-	var identityType, identifier string
-	if strings.Contains(rawIdentifier, "@") {
-		emailVO, err := vo.NewEmail(rawIdentifier)
-		if err != nil {
-			return nil, fmt.Errorf("invalid email format: %w", err)
-		}
-		identityType = aggregate.IdentityTypeEmail
-		identifier = emailVO.Value()
-	} else {
-		phoneVO, err := vo.NewPhone(rawIdentifier)
-		if err != nil {
-			return nil, fmt.Errorf("invalid identifier: must be a valid email or phone number (%w)", err)
-		}
-		identityType = aggregate.IdentityTypePhone
-		identifier = phoneVO.Value()
-	}
-
-	// 1. Kiểm tra tài khoản đã tồn tại chưa trước khi vào Transaction (Fail-fast, tránh tốn CPU hash password)
+	identityType, identifier := string(login.Kind()), login.Value()
 	existingUser, err := h.userRepo.FindByIdentity(ctx, identityType, identifier)
 	if err != nil && !errors.Is(err, derror.ErrNotFound) && !errors.Is(err, derror.ErrUserNotFound) {
 		return nil, fmt.Errorf("check existing identity: %w", err)

@@ -34,6 +34,27 @@ option (grpc.gateway.protoc_gen_openapiv2.options.openapiv2_swagger) = {
 };
 
 service AuthService {
+  rpc GetMobileOAuthLoginURL (contracts.generic.auth.v1.message.GetMobileOAuthLoginURLRequest) returns (contracts.generic.auth.v1.message.GetMobileOAuthLoginURLResponse) {
+    option (google.api.http) = { post: "/api/v1/auth/mobile-oauth:begin" body: "*" };
+    option (grpc.gateway.protoc_gen_openapiv2.options.openapiv2_operation) = {
+      tags: "Authentication / User"
+      security: {}
+    };
+  }
+  rpc LoginWithMobileOAuth (contracts.generic.auth.v1.message.LoginWithMobileOAuthRequest) returns (contracts.generic.auth.v1.message.LoginWithMobileOAuthResponse) {
+    option (google.api.http) = { post: "/api/v1/auth/mobile-oauth:exchange" body: "*" };
+    option (grpc.gateway.protoc_gen_openapiv2.options.openapiv2_operation) = {
+      tags: "Authentication / User"
+      security: {}
+    };
+  }
+  rpc RegisterVerified (contracts.generic.auth.v1.message.RegisterVerifiedRequest) returns (contracts.generic.auth.v1.message.RegisterVerifiedResponse) {
+    option (google.api.http) = { post: "/api/v1/auth/registrations:verify" body: "*" };
+    option (grpc.gateway.protoc_gen_openapiv2.options.openapiv2_operation) = {
+      tags: "Authentication / User"
+      security: {}
+    };
+  }
   // Làm mới access token bằng refresh token
   rpc RefreshToken (contracts.generic.auth.v1.message.RefreshTokenRequest) returns (contracts.generic.auth.v1.message.RefreshTokenResponse) {
     option (google.api.http) = {

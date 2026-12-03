@@ -42,6 +42,9 @@ func GenerateState(secret string, ttl time.Duration) (string, error) {
 
 // ValidateState checks if the state string is valid and not expired.
 func ValidateState(state string, secret string) error {
+	if strings.HasPrefix(state, "m1.") {
+		return ErrInvalidStateFormat
+	}
 	parts := strings.Split(state, ".")
 	if len(parts) != 3 {
 		return ErrInvalidStateFormat

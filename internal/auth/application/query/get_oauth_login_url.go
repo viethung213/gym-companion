@@ -2,6 +2,7 @@ package query
 
 import (
 	"context"
+	"errors"
 
 	"github.com/viethung213/gym-companion/internal/auth/application/port"
 )
@@ -29,4 +30,14 @@ func (h *GetOAuthLoginURLHandler) Handle(ctx context.Context, query GetOAuthLogi
 		return "", err
 	}
 	return h.oauthServ.GetOAuthLoginURL(ctx, query.Provider, state, query.RedirectURI)
+}
+
+func (h *GetOAuthLoginURLHandler) HandleMobile(
+	ctx context.Context, provider, challenge, returnURI string,
+) (string, string, error) {
+	mobile, ok := h.oauthServ.(port.MobileOAuthService)
+	if !ok {
+		return "", "", errors.New("mobile oauth unavailable")
+	}
+	return mobile.GetMobileLoginURL(ctx, provider, challenge, returnURI)
 }

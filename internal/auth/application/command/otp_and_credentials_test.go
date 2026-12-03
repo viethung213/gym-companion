@@ -82,6 +82,8 @@ func TestSendOTPHandler(t *testing.T) {
 		pastTime, // resendAvailableAt in the past
 		false,
 		pastTime,
+		nil,
+		"",
 	)
 	_ = otpRepo.Update(ctx, expiredCooldownOTP)
 
@@ -125,7 +127,7 @@ func TestVerifyOTPHandler(t *testing.T) {
 	)
 	_ = userRepo.Create(ctx, user)
 
-	handler := NewVerifyOTPHandler(otpRepo, resetTokenRepo, userRepo, hasher)
+	handler := NewVerifyOTPHandler(otpRepo, resetTokenRepo, userRepo, hasher, &mockTxManager{})
 
 	// Seed OTP
 	hashedCode, _ := hasher.Hash("123456")
@@ -163,6 +165,50 @@ func TestVerifyOTPHandler(t *testing.T) {
 	}
 }
 
+func TestRegistrationSharesCanonicalOTPIdentifier(t *testing.T) {
+	ctx := context.Background()
+	otpRepo := newMockOTPRepo()
+	users := &mockUserRepo{users: make(map[string]*aggregate.User)}
+	hasher := &mockHasher{}
+	events := &mockEventRecorder{}
+	tx := &mockTxManager{}
+	send := NewSendOTPHandler(otpRepo, hasher, events, tx)
+	verify := NewVerifyOTPHandler(otpRepo, newMockPasswordResetTokenRepo(), users, hasher, tx)
+	register := NewRegisterHandler(users, hasher, events, tx).WithOTPRepository(otpRepo)
+
+	for _, input := range []struct{ raw, canonical string }{
+		{"  NewUser@Example.COM  ", "newuser@example.com"},
+		{" 0912345678 ", "+84912345678"},
+	} {
+		started, err := send.Handle(ctx, SendOTPCommand{Identifier: input.raw, Purpose: "register"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		event, ok := events.events[len(events.events)-1].(event.OTPSentEvent)
+		if !ok {
+			t.Fatal("expected OTP notification event")
+		}
+		if event.Identifier != input.canonical {
+			t.Errorf("OTP identifier = %q, want %q", event.Identifier, input.canonical)
+		}
+		_, err = send.Handle(ctx, SendOTPCommand{Identifier: input.canonical, Purpose: "register"})
+		if !errors.Is(err, derror.ErrOTPResendCooldown) {
+			t.Errorf("canonical resend must share cooldown, got %v", err)
+		}
+		verified, err := verify.Handle(ctx, VerifyOTPCommand{OTPToken: started.OTPToken, Code: event.Code})
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, err = register.Handle(ctx, RegisterCommand{
+			Identifier: input.raw, OTPProof: verified.RegistrationProof, Password: "password123",
+			FullName: "New User", Gender: "MALE", DateOfBirth: "1995-05-15",
+		})
+		if err != nil {
+			t.Errorf("register using canonical OTP proof for %q: %v", input.raw, err)
+		}
+	}
+}
+
 func TestRegisterHandler(t *testing.T) {
 	ctx := context.Background()
 	userRepo := &mockUserRepo{users: make(map[string]*aggregate.User)}
@@ -173,7 +219,7 @@ func TestRegisterHandler(t *testing.T) {
 	handler := NewRegisterHandler(userRepo, hasher, eventRecorder, txMgr)
 
 	// Test 1: Successful email registration
-	res, err := handler.Handle(ctx, RegisterCommand{
+	res, err := handler.Provision(ctx, RegisterCommand{
 		Identifier:  "newuser@example.com",
 		Password:    "password123",
 		FullName:    "New User",
@@ -204,7 +250,7 @@ func TestRegisterHandler(t *testing.T) {
 
 	// Test 1b: Successful phone registration (auto-detected and normalized to +84...)
 	eventRecorder.events = nil
-	resPhone, err := handler.Handle(ctx, RegisterCommand{
+	resPhone, err := handler.Provision(ctx, RegisterCommand{
 		Identifier:  "0912345678",
 		Password:    "password123",
 		FullName:    "Phone User",
@@ -229,7 +275,7 @@ func TestRegisterHandler(t *testing.T) {
 	}
 
 	// Test 2: Conflict error on duplicate email
-	_, err = handler.Handle(ctx, RegisterCommand{
+	_, err = handler.Provision(ctx, RegisterCommand{
 		Identifier: "newuser@example.com",
 		Password:   "password123",
 		FullName:   "Duplicate",
@@ -239,7 +285,7 @@ func TestRegisterHandler(t *testing.T) {
 	}
 
 	// Test 3: Password too short
-	_, err = handler.Handle(ctx, RegisterCommand{
+	_, err = handler.Provision(ctx, RegisterCommand{
 		Identifier: "another@example.com",
 		Password:   "short",
 	})

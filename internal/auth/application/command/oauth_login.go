@@ -63,7 +63,7 @@ func (h *OAuthLoginHandler) Handle(ctx context.Context, cmd OAuthLoginCommand) (
 
 	// 1. Validate OAuth2 state to prevent CSRF attacks
 	if err := h.oauthServ.ValidateState(ctx, cmd.State); err != nil {
-		return "", "", "", fmt.Errorf("oauth state validation failed: %w", err)
+		return "", "", "", fmt.Errorf("%w: oauth state validation failed: %w", derror.ErrOAuthRejected, err)
 	}
 
 	// 2. Pre-check active signing key BEFORE exchanging code or modifying DB
@@ -75,11 +75,42 @@ func (h *OAuthLoginHandler) Handle(ctx context.Context, cmd OAuthLoginCommand) (
 	// 3. Exchange OAuth code for User Profile
 	profile, err := h.oauthServ.ExchangeCodeForProfile(ctx, cmd.Provider, cmd.Code, cmd.RedirectURI)
 	if err != nil {
-		return "", "", "", fmt.Errorf("oauth exchange failed: %w", err)
+		return "", "", "", fmt.Errorf("%w: oauth exchange failed: %w", derror.ErrOAuthRejected, err)
 	}
 
+	return h.completeProfileLogin(ctx, cmd.Provider, profile, activeKey)
+}
+
+func (h *OAuthLoginHandler) HandleMobile(
+	ctx context.Context, provider, code, state, verifier string,
+) (string, string, string, error) {
+	mobile, ok := h.oauthServ.(port.MobileOAuthService)
+	if !ok {
+		return "", "", "", fmt.Errorf("mobile oauth unavailable")
+	}
+	redirectURI, err := mobile.ValidateMobileState(ctx, provider, state, verifier)
+	if err != nil {
+		return "", "", "", fmt.Errorf("%w: mobile oauth proof: %w", derror.ErrOAuthRejected, err)
+	}
+	activeKey, err := h.keyRepo.GetActiveKey(ctx)
+	if err != nil {
+		return "", "", "", fmt.Errorf("active signing key: %w", err)
+	}
+	profile, err := mobile.ExchangeMobileCodeForProfile(ctx, provider, code, redirectURI, verifier)
+	if err != nil {
+		return "", "", "", fmt.Errorf("%w: mobile oauth exchange: %w", derror.ErrOAuthRejected, err)
+	}
+	return h.completeProfileLogin(ctx, provider, profile, activeKey)
+}
+
+func (h *OAuthLoginHandler) completeProfileLogin(
+	ctx context.Context, provider string, profile *port.OAuthUserProfile, activeKey *port.JWKRecord,
+) (string, string, string, error) {
+	if profile == nil || profile.ID == "" {
+		return "", "", "", derror.ErrUnauthorized
+	}
 	// 4. Query user by Social Identity (GoogleID / FacebookID)
-	user, err := h.userRepo.FindByIdentity(ctx, cmd.Provider, profile.ID)
+	user, err := h.userRepo.FindByIdentity(ctx, provider, profile.ID)
 	if err != nil && !errors.Is(err, derror.ErrUserNotFound) {
 		return "", "", "", fmt.Errorf("find user by social id: %w", err)
 	}
@@ -103,7 +134,7 @@ func (h *OAuthLoginHandler) Handle(ctx context.Context, cmd OAuthLoginCommand) (
 	err = h.txManager.WithTransaction(ctx, func(txCtx context.Context) error {
 		if user == nil {
 			if !profile.EmailVerified {
-				return fmt.Errorf("cannot register social account: email %s is not verified by provider %s", profile.Email, cmd.Provider)
+				return fmt.Errorf("register %s account: %w", provider, derror.ErrOAuthEmailUnverified)
 			}
 			// Register new user with OAuth identity
 			newUserID := uuid.New().String()
@@ -113,7 +144,7 @@ func (h *OAuthLoginHandler) Handle(ctx context.Context, cmd OAuthLoginCommand) (
 			})
 			socialIdentity := aggregate.NewIdentity(
 				uuid.New().String(),
-				cmd.Provider,
+				provider,
 				profile.ID,
 				"",
 				metaJSON,

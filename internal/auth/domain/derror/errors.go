@@ -41,4 +41,8 @@ var (
 	ErrCannotLockAdmin   = errors.New("cannot lock an admin user")
 	ErrUserLocked        = errors.New("user account is locked")
 	ErrUserSuspended     = errors.New("user account is suspended")
+
+	// OAuth Errors
+	ErrOAuthRejected        = errors.New("oauth sign-in rejected")
+	ErrOAuthEmailUnverified = errors.New("oauth provider has not verified the email")
 )

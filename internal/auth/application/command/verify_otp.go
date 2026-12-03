@@ -2,8 +2,10 @@ package command
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"errors"
 	"fmt"
-	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -11,6 +13,7 @@ import (
 	"github.com/viethung213/gym-companion/internal/auth/domain/derror"
 	"github.com/viethung213/gym-companion/internal/auth/domain/entity"
 	"github.com/viethung213/gym-companion/internal/auth/domain/repository"
+	"github.com/viethung213/gym-companion/internal/auth/domain/vo"
 )
 
 // VerifyOTPCommand contains data to verify an OTP.
@@ -21,9 +24,10 @@ type VerifyOTPCommand struct {
 
 // VerifyOTPResult contains verification status and potential reset token.
 type VerifyOTPResult struct {
-	Valid      bool
-	ResetToken string
-	Message    string
+	RegistrationProof string
+	Valid             bool
+	ResetToken        string
+	Message           string
 }
 
 // VerifyOTPHandler handles OTP verification and issuance of reset tokens.
@@ -32,6 +36,7 @@ type VerifyOTPHandler struct {
 	resetTokenRepo repository.PasswordResetTokenRepository
 	userRepo       repository.UserRepository
 	hasher         port.Hasher
+	txManager      port.TxManager
 }
 
 // NewVerifyOTPHandler creates a new VerifyOTPHandler.
@@ -40,12 +45,14 @@ func NewVerifyOTPHandler(
 	resetTokenRepo repository.PasswordResetTokenRepository,
 	userRepo repository.UserRepository,
 	hasher port.Hasher,
+	txManager port.TxManager,
 ) *VerifyOTPHandler {
 	return &VerifyOTPHandler{
 		otpRepo:        otpRepo,
 		resetTokenRepo: resetTokenRepo,
 		userRepo:       userRepo,
 		hasher:         hasher,
+		txManager:      txManager,
 	}
 }
 
@@ -58,47 +65,74 @@ func (h *VerifyOTPHandler) Handle(ctx context.Context, cmd VerifyOTPCommand) (*V
 		return nil, fmt.Errorf("otp code cannot be empty")
 	}
 
-	otp, err := h.otpRepo.FindByID(ctx, cmd.OTPToken)
+	if h.txManager == nil {
+		return nil, fmt.Errorf("otp verification requires a transaction")
+	}
+	var result *VerifyOTPResult
+	var verifyErr error
+	err := h.txManager.WithTransaction(ctx, func(txCtx context.Context) error {
+		otp, err := h.otpRepo.FindByIDForUpdate(txCtx, cmd.OTPToken)
+		if err != nil {
+			return fmt.Errorf("find otp: %w", err)
+		}
+		verifyErr = otp.Verify(cmd.Code, func(plain, hash string) bool {
+			return h.hasher.Compare(hash, plain) == nil
+		}, time.Now())
+		var proof string
+		if verifyErr == nil && otp.Purpose() == entity.OTPPurposeRegister {
+			id, err := uuid.NewRandom()
+			if err != nil {
+				return fmt.Errorf("generate registration proof: %w", err)
+			}
+			proof = otp.ID() + "." + id.String()
+			if err := otp.BindRegistrationProof(registrationProofHash(proof)); err != nil {
+				return fmt.Errorf("bind registration proof: %w", err)
+			}
+		}
+		if err := h.otpRepo.Update(txCtx, otp); err != nil {
+			return fmt.Errorf("update otp state: %w", err)
+		}
+		// Invalid attempts must commit while the caller still receives the domain error.
+		if verifyErr != nil {
+			return nil
+		}
+		var resetToken string
+		if otp.Purpose() == entity.OTPPurposeResetPassword {
+			identifier, err := vo.NewIdentifier(otp.Identifier())
+			if err != nil {
+				verifyErr = derror.ErrNotFound
+				return nil
+			}
+			user, err := h.userRepo.FindByIdentity(txCtx, string(identifier.Kind()), identifier.Value())
+			if errors.Is(err, derror.ErrUserNotFound) || errors.Is(err, derror.ErrNotFound) || (err == nil && user == nil) {
+				verifyErr = derror.ErrNotFound
+				return nil
+			}
+			if err != nil {
+				return fmt.Errorf("find password reset account: %w", err)
+			}
+			resetToken = uuid.NewString()
+			proof := entity.NewPasswordResetToken(resetToken, user.ID(), 15*time.Minute)
+			if err := h.resetTokenRepo.Save(txCtx, proof); err != nil {
+				return fmt.Errorf("save reset token: %w", err)
+			}
+		}
+		result = &VerifyOTPResult{
+			Valid: true, ResetToken: resetToken, RegistrationProof: proof,
+			Message: "Xác thực mã OTP thành công",
+		}
+		return nil
+	})
 	if err != nil {
-		return nil, fmt.Errorf("find otp: %w", err)
+		return nil, err
 	}
-
-	compareFn := func(plain, hash string) bool {
-		return h.hasher.Compare(hash, plain) == nil
-	}
-
-	verifyErr := otp.Verify(cmd.Code, compareFn, time.Now())
-	// Cập nhật lại số lần attempts hoặc trạng thái is_used
-	if updateErr := h.otpRepo.Update(ctx, otp); updateErr != nil {
-		return nil, fmt.Errorf("update otp state: %w", updateErr)
-	}
-
 	if verifyErr != nil {
 		return nil, verifyErr
 	}
+	return result, nil
+}
 
-	var resetToken string
-	if otp.Purpose() == "reset_password" {
-		idType := "phone"
-		if strings.Contains(otp.Identifier(), "@") {
-			idType = "email"
-		}
-
-		u, err := h.userRepo.FindByIdentity(ctx, idType, otp.Identifier())
-		if err != nil || u == nil {
-			return nil, derror.ErrNotFound
-		}
-
-		resetToken = uuid.New().String()
-		resetEntity := entity.NewPasswordResetToken(resetToken, u.ID(), 15*time.Minute)
-		if err := h.resetTokenRepo.Save(ctx, resetEntity); err != nil {
-			return nil, fmt.Errorf("save reset token: %w", err)
-		}
-	}
-
-	return &VerifyOTPResult{
-		Valid:      true,
-		ResetToken: resetToken,
-		Message:    "Xác thực mã OTP thành công",
-	}, nil
+func registrationProofHash(proof string) string {
+	digest := sha256.Sum256([]byte(proof))
+	return hex.EncodeToString(digest[:])
 }

@@ -4,11 +4,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"strings"
 	"time"
 
 	"github.com/google/uuid"
 	domainEvent "github.com/viethung213/gym-companion/internal/auth/domain/event"
+	"github.com/viethung213/gym-companion/internal/auth/domain/vo"
 	authv1event "github.com/viethung213/gym-companion/internal/gen/go/contracts/generic/auth/v1/event"
 	notificationv1event "github.com/viethung213/gym-companion/internal/gen/go/contracts/generic/notification/v1/event"
 	"google.golang.org/protobuf/encoding/protojson"
@@ -85,7 +85,11 @@ func PackCloudEvent(ev domainEvent.DomainEvent) (*OutboxRecordData, error) {
 			"identifier":       e.Identifier,
 			"expiresInSeconds": fmt.Sprintf("%d", e.ExpiresInSeconds),
 		}
-		if strings.Contains(e.Identifier, "@") {
+		kind := e.IdentifierKind
+		if kind == "" {
+			kind = vo.ClassifyIdentifier(e.Identifier)
+		}
+		if kind == vo.IdentifierEmail {
 			channel = "EMAIL"
 			dataMap["email"] = e.Identifier
 		} else {

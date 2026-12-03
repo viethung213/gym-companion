@@ -18,3 +18,9 @@ type OAuthService interface {
 	GenerateState(ctx context.Context) (string, error)
 	ValidateState(ctx context.Context, state string) error
 }
+
+type MobileOAuthService interface {
+	GetMobileLoginURL(ctx context.Context, provider, challenge, returnURI string) (string, string, error)
+	ValidateMobileState(ctx context.Context, provider, state, verifier string) (string, error)
+	ExchangeMobileCodeForProfile(ctx context.Context, provider, code, redirectURI, verifier string) (*OAuthUserProfile, error)
+}
