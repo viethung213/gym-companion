@@ -63,6 +63,7 @@ func Initialize(ctx context.Context, deps ModuleDeps) (*notificationGRPC.GRPCHan
 
 	// 2. Command Handlers
 	registerDeviceHandler := command.NewRegisterDeviceTokenHandler(deviceRepo, fcmClient)
+	unregisterDeviceHandler := command.NewUnregisterDeviceTokenHandler(deviceRepo)
 	updateSettingsHandler := command.NewUpdateNotificationSettingsHandler(settingRepo)
 	markAsReadHandler := command.NewMarkNotificationAsReadHandler(notificationRepo)
 
@@ -84,6 +85,7 @@ func Initialize(ctx context.Context, deps ModuleDeps) (*notificationGRPC.GRPCHan
 	// 4. gRPC Transport Handler
 	grpcHandler := notificationGRPC.NewGRPCHandler(
 		registerDeviceHandler,
+		unregisterDeviceHandler,
 		updateSettingsHandler,
 		markAsReadHandler,
 		getSettingsHandler,

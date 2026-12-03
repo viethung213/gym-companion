@@ -28,6 +28,7 @@ type GRPCHandler struct {
 	createFoodItemHdlr      *command.CreateFoodItemHandler
 	approveFoodItemHandler  *command.ApproveFoodItemHandler
 	updateMealScheduleHdlr  *command.UpdateMealScheduleHandler
+	getMealScheduleHdlr     *query.GetMealScheduleHandler
 	getTodayMenuHdlr        *query.GetTodayMenuHandler
 	getNutritionHistoryHdlr *query.GetNutritionHistoryHandler
 	getNutritionSummaryHdlr *query.GetNutritionSummaryHandler
@@ -75,6 +76,11 @@ func (h *GRPCHandler) WithAllergyHandlers(
 ) *GRPCHandler {
 	h.getUserAllergiesHdlr = getUserAllergiesHdlr
 	h.updateUserAllergiesHdlr = updateUserAllergiesHdlr
+	return h
+}
+
+func (h *GRPCHandler) WithMealSchedule(handler *query.GetMealScheduleHandler) *GRPCHandler {
+	h.getMealScheduleHdlr = handler
 	return h
 }
 
@@ -254,9 +260,11 @@ func (h *GRPCHandler) ApproveFoodItem(ctx context.Context, req *nutritionv1msg.A
 	}, nil
 }
 
+const maxNutritionHistoryDays = 90
+
 func (h *GRPCHandler) GetNutritionHistory(
 	ctx context.Context,
-	_ *nutritionv1msg.GetNutritionHistoryRequest,
+	req *nutritionv1msg.GetNutritionHistoryRequest,
 ) (*nutritionv1msg.GetNutritionHistoryResponse, error) {
 	actor, err := middleware.RequireAuthenticated(ctx)
 	if err != nil {
@@ -264,8 +272,28 @@ func (h *GRPCHandler) GetNutritionHistory(
 	}
 	userID := actor.UserID
 
-	start := time.Now().AddDate(0, 0, -7)
-	end := time.Now()
+	end := time.Now().UTC()
+	if req.GetEndDate() != "" {
+		end, err = time.Parse(time.DateOnly, req.GetEndDate())
+		if err != nil {
+			return nil, status.Error(codes.InvalidArgument, "end_date must be YYYY-MM-DD")
+		}
+	}
+	start := end.AddDate(0, 0, -7)
+	if req.GetStartDate() != "" {
+		start, err = time.Parse(time.DateOnly, req.GetStartDate())
+		if err != nil {
+			return nil, status.Error(codes.InvalidArgument, "start_date must be YYYY-MM-DD")
+		}
+	}
+	startDay, endDay := start.Format(time.DateOnly), end.Format(time.DateOnly)
+	if startDay > endDay {
+		return nil, status.Error(codes.InvalidArgument, "start_date must not follow end_date")
+	}
+
+	if startDay < end.AddDate(0, 0, 1-maxNutritionHistoryDays).Format(time.DateOnly) {
+		return nil, status.Error(codes.InvalidArgument, "nutrition history is limited to 90 days")
+	}
 
 	history, err := h.getNutritionHistoryHdlr.Handle(ctx, query.GetNutritionHistoryQuery{
 		UserID:    userID,
@@ -289,7 +317,7 @@ func (h *GRPCHandler) GetNutritionHistory(
 				Protein:   float32(l.Protein()),
 				Carbs:     float32(l.Carbs()),
 				Fat:       float32(l.Fat()),
-				LoggedAt:  l.LoggedAt().Format("2006-01-02 15:04:05"),
+				LoggedAt:  l.LoggedAt().UTC().Format(time.RFC3339Nano),
 			})
 		}
 	}
@@ -331,6 +359,31 @@ func (h *GRPCHandler) GetNutritionSummary(
 			FatGrams:     float32(summary.ConsumedFat),
 		},
 	}, nil
+}
+
+func (h *GRPCHandler) GetMealSchedule(
+	ctx context.Context, _ *nutritionv1msg.GetMealScheduleRequest,
+) (*nutritionv1msg.GetMealScheduleResponse, error) {
+	actor, err := middleware.RequireAuthenticated(ctx)
+	if err != nil {
+		return nil, status.Error(codes.Unauthenticated, "authentication required")
+	}
+	if h.getMealScheduleHdlr == nil {
+		return nil, status.Error(codes.Unimplemented, "meal schedule is not available")
+	}
+	schedule, err := h.getMealScheduleHdlr.Handle(ctx, actor.UserID)
+	if err != nil {
+		return nil, status.Error(codes.Internal, "could not read meal schedule")
+	}
+	items := make([]*nutritionv1msg.MealScheduleItem, 0, 4)
+	for _, mealType := range [...]string{"BREAKFAST", "LUNCH", "DINNER", "SNACK"} {
+		if scheduledTime := schedule[mealType]; scheduledTime != "" {
+			items = append(items, &nutritionv1msg.MealScheduleItem{
+				MealType: mealType, ScheduledTime: scheduledTime,
+			})
+		}
+	}
+	return &nutritionv1msg.GetMealScheduleResponse{Schedules: items}, nil
 }
 
 func (h *GRPCHandler) UpdateMealSchedule(
@@ -609,6 +662,12 @@ func (c *ConnectNutritionHandler) GetNutritionInsight(
 		return nil, err
 	}
 	return res, nil
+}
+
+func (c *ConnectNutritionHandler) GetMealSchedule(
+	ctx context.Context, req *nutritionv1msg.GetMealScheduleRequest,
+) (*nutritionv1msg.GetMealScheduleResponse, error) {
+	return c.grpcHandler.GetMealSchedule(ctx, req)
 }
 
 func (c *ConnectNutritionHandler) UpdateMealSchedule(

@@ -104,6 +104,13 @@ service NutritionService {
     };
   }
 
+  // Returns the authenticated athlete's meal times.
+  rpc GetMealSchedule (contracts.core.nutrition.v1.message.GetMealScheduleRequest) returns (contracts.core.nutrition.v1.message.GetMealScheduleResponse) {
+    option (google.api.http) = {
+      get: "/api/v1/nutrition/meal-schedule"
+    };
+  }
+
   // Cập nhật lịch trình/thời gian các bữa ăn theo tùy chỉnh cá nhân
   rpc UpdateMealSchedule (contracts.core.nutrition.v1.message.UpdateMealScheduleRequest) returns (contracts.core.nutrition.v1.message.UpdateMealScheduleResponse) {
     option (google.api.http) = {

@@ -50,6 +50,13 @@ service NotificationService {
     };
   }
 
+  rpc UnregisterDeviceToken (contracts.generic.notification.v1.message.UnregisterDeviceTokenRequest) returns (contracts.generic.notification.v1.message.UnregisterDeviceTokenResponse) {
+    option (google.api.http) = {
+      post: "/api/v1/devices:unregister"
+      body: "*"
+    };
+  }
+
   // Lấy cấu hình nhận thông báo (Bật/tắt các kênh)
   rpc GetNotificationSettings (contracts.generic.notification.v1.message.GetNotificationSettingsRequest) returns (contracts.generic.notification.v1.message.GetNotificationSettingsResponse) {
     option (google.api.http) = {

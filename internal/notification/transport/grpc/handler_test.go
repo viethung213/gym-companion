@@ -153,6 +153,7 @@ func TestGRPCHandlerAndConnectAdapter(t *testing.T) {
 
 	grpcHandler := grpc.NewGRPCHandler(
 		regDeviceH,
+		command.NewUnregisterDeviceTokenHandler(devRepo),
 		updateSetH,
 		markReadH,
 		getSetH,
@@ -163,6 +164,12 @@ func TestGRPCHandlerAndConnectAdapter(t *testing.T) {
 
 	ctx := context.Background()
 	authCtx := context.WithValue(ctx, middleware.UserIDKey, "usr-grpc-1")
+
+	t.Run("UnregisterDeviceToken requires authentication", func(t *testing.T) {
+		if _, err := grpcHandler.UnregisterDeviceToken(ctx, &notificationv1message.UnregisterDeviceTokenRequest{DeviceToken: "token"}); err == nil {
+			t.Fatal("unregister accepted an unauthenticated caller")
+		}
+	})
 
 	t.Run("RegisterDeviceToken unauthenticated fails", func(t *testing.T) {
 		req := &notificationv1message.RegisterDeviceTokenRequest{
