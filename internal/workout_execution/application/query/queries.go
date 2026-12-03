@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/viethung213/gym-companion/internal/workout_execution/application/port"
 	"github.com/viethung213/gym-companion/internal/workout_execution/domain/aggregate"
 	"github.com/viethung213/gym-companion/internal/workout_execution/domain/derror"
 	"github.com/viethung213/gym-companion/internal/workout_execution/domain/repository"
@@ -120,13 +121,14 @@ func (h *GetWorkoutSessionErrorsQueryHandler) Handle(ctx context.Context, sessio
 // GetWorkoutSessionDetailQueryHandler handles fetching full session details.
 type GetWorkoutSessionDetailQueryHandler struct {
 	sessionRepo repository.WorkoutSessionRepository
+	history     port.PlanHistoryReader
 }
 
 // NewGetWorkoutSessionDetailQueryHandler constructs handler.
-func NewGetWorkoutSessionDetailQueryHandler(sessionRepo repository.WorkoutSessionRepository) *GetWorkoutSessionDetailQueryHandler {
-	return &GetWorkoutSessionDetailQueryHandler{
-		sessionRepo: sessionRepo,
-	}
+func NewGetWorkoutSessionDetailQueryHandler(
+	sessionRepo repository.WorkoutSessionRepository, history port.PlanHistoryReader,
+) *GetWorkoutSessionDetailQueryHandler {
+	return &GetWorkoutSessionDetailQueryHandler{sessionRepo: sessionRepo, history: history}
 }
 
 // Handle executes query to fetch full session details including sets, reps, and errors.
@@ -141,6 +143,18 @@ func (h *GetWorkoutSessionDetailQueryHandler) Handle(ctx context.Context, sessio
 	}
 
 	return session, nil
+}
+
+// RetryAllowed reports whether the plan of an aborted session may be started again.
+func (h *GetWorkoutSessionDetailQueryHandler) RetryAllowed(ctx context.Context, session *aggregate.WorkoutSession) bool {
+	if session.Status() != aggregate.StatusAborted {
+		return false
+	}
+	history, err := h.history.FindPlanStartHistory(ctx, session.UserID(), session.PlanID())
+	if err != nil {
+		return false
+	}
+	return aggregate.SummarizePlanHistory(history).RetryAllowed()
 }
 
 // GetWorkoutHistoryQueryHandler handles fetching session history.

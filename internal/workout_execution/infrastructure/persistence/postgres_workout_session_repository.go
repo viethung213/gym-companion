@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/viethung213/gym-companion/internal/shared/i18n"
+	"github.com/viethung213/gym-companion/internal/workout_execution/application/port"
 	"github.com/viethung213/gym-companion/internal/workout_execution/domain/aggregate"
 	"github.com/viethung213/gym-companion/internal/workout_execution/domain/derror"
 	"github.com/viethung213/gym-companion/internal/workout_execution/domain/repository"
@@ -21,6 +22,7 @@ type PostgresWorkoutSessionRepository struct {
 }
 
 var _ repository.WorkoutSessionRepository = (*PostgresWorkoutSessionRepository)(nil)
+var _ port.WorkoutStartRepository = (*PostgresWorkoutSessionRepository)(nil)
 
 // NewPostgresWorkoutSessionRepository constructs repository.
 func NewPostgresWorkoutSessionRepository(db *gorm.DB) *PostgresWorkoutSessionRepository {
@@ -69,11 +71,23 @@ func (r *PostgresWorkoutSessionRepository) Save(ctx context.Context, session *ag
 	}
 
 	for _, set := range model.Sets {
-		if err := db.Omit("Reps").Clauses(clause.OnConflict{UpdateAll: true}).Create(&set).Error; err != nil {
-			return fmt.Errorf("failed to save set log: %w", err)
+		result := db.Omit("Reps").Clauses(clause.OnConflict{
+			UpdateAll: true,
+			Where: clause.Where{Exprs: []clause.Expression{
+				clause.Expr{SQL: "workout_set_logs.version < EXCLUDED.version"},
+			}},
+		}).Create(&set)
+		if result.Error != nil {
+			return fmt.Errorf("save set log: %w", result.Error)
+		}
+		if result.RowsAffected == 0 {
+			continue
+		}
+		if err := db.Where("set_log_id = ?", set.ID).Delete(&RepLogModel{}).Error; err != nil {
+			return fmt.Errorf("replace set rep logs: %w", err)
 		}
 		if len(set.Reps) > 0 {
-			if err := db.Clauses(clause.OnConflict{DoNothing: true}).Create(&set.Reps).Error; err != nil {
+			if err := db.Create(&set.Reps).Error; err != nil {
 				return fmt.Errorf("failed to save rep logs: %w", err)
 			}
 		}
@@ -126,6 +140,34 @@ func (r *PostgresWorkoutSessionRepository) FindActiveSessionByUserID(ctx context
 		return nil, fmt.Errorf("failed to find active session: %w", err)
 	}
 	return SessionToDomain(&model), nil
+}
+
+func (r *PostgresWorkoutSessionRepository) LockUserStart(ctx context.Context, userID string) error {
+	if GetTx(ctx) == nil {
+		return errors.New("workout start lock requires a transaction")
+	}
+	if err := GetDB(ctx, r.db).Exec(
+		"SELECT pg_advisory_xact_lock(hashtextextended(?, 0))", "workout-start:"+userID,
+	).Error; err != nil {
+		return fmt.Errorf("lock user workout start: %w", err)
+	}
+	return nil
+}
+
+func (r *PostgresWorkoutSessionRepository) FindPlanStartHistory(
+	ctx context.Context, userID, planID string,
+) ([]*aggregate.WorkoutSession, error) {
+	var models []WorkoutSessionModel
+	err := GetDB(ctx, r.db).Where("user_id = ? AND plan_id = ?", userID, planID).
+		Order("created_at ASC, id ASC").Find(&models).Error
+	if err != nil {
+		return nil, fmt.Errorf("find workout sessions by plan: %w", err)
+	}
+	history := make([]*aggregate.WorkoutSession, 0, len(models))
+	for i := range models {
+		history = append(history, SessionToDomain(&models[i]))
+	}
+	return history, nil
 }
 
 func (r *PostgresWorkoutSessionRepository) FindTimedOutSessions(ctx context.Context, maxDurationMinutes int) ([]*aggregate.WorkoutSession, error) {

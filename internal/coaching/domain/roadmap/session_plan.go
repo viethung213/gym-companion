@@ -49,7 +49,7 @@ type SessionPlanInfo struct {
 	SessionSCR               *float32
 	SessionDeltaRPE          *float32
 	// AbortReason is the category of why an ABORTED session was stopped
-	// ("pain", "out-of-time", "timeout"). The athlete's note is not kept.
+	// ("pain", "out-of-time", ...). The athlete's note is not kept.
 	AbortReason string
 }
 
@@ -404,7 +404,7 @@ func copyStringSlice(in []string) []string {
 // else is "other", so no free text from the athlete is stored here.
 func knownAbortCategory(category string) bool {
 	switch category {
-	case "pain", "out-of-time", "uncomfortable", "user_cancelled", "timeout", "new_solo_match_started":
+	case "pain", "out-of-time", "uncomfortable", "user_cancelled", "new_solo_match_started":
 		return true
 	default:
 		return false

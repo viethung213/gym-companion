@@ -2,10 +2,13 @@ package command
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"testing"
 	"time"
 
 	"github.com/viethung213/gym-companion/internal/workout_execution/domain/aggregate"
+	"github.com/viethung213/gym-companion/internal/workout_execution/domain/derror"
 	domainEvent "github.com/viethung213/gym-companion/internal/workout_execution/domain/event"
 	"github.com/viethung213/gym-companion/internal/workout_execution/domain/service"
 	"github.com/viethung213/gym-companion/internal/workout_execution/domain/vo"
@@ -126,6 +129,7 @@ func TestSoloTrackingPersistence_WorkoutSessionLifecycle(t *testing.T) {
 	}
 
 	// 2. Mark completed and finalize -> must transition to StatusCompleted and log set
+	referee.RestoreProgress(8, 92)
 	referee.MarkCompleted("GOAL_REACHED")
 	err = svc.FinalizeSession(ctx, referee, "match-persist-1", "user-persist", "squat_01", "plan-custom-1")
 	if err != nil {
@@ -153,6 +157,62 @@ func TestSoloTrackingPersistence_WorkoutSessionLifecycle(t *testing.T) {
 	abortedSess := sessionRepo.sessions[sessID2]
 	if abortedSess.Status() != aggregate.StatusAborted {
 		t.Errorf("got status %s, want ABORTED", abortedSess.Status())
+	}
+}
+
+func TestSoloTrackingPersistence_MeasurementUnits(t *testing.T) {
+	for _, challenge := range []vo.ChallengeType{vo.ChallengeTypeReps, vo.ChallengeTypeDuration} {
+		for _, aborted := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s/abort=%t", challenge, aborted), func(t *testing.T) {
+				ctx := context.Background()
+				rule := sampleRepRule("exercise")
+				rule.ChallengeType = challenge
+				repo := newMockSoloSessionRepo()
+				svc := NewSoloTrackingService(&mockRuleProvider{rule: rule}, nil, nil, nil, repo, nil)
+				referee, _, err := svc.InitializeSession(ctx, "match", "athlete", "exercise", challenge, 300, "plan")
+				if err != nil {
+					t.Fatal(err)
+				}
+				referee.RestoreProgress(27, 92)
+				if aborted {
+					err = svc.AbortSession(ctx, referee, "match", "athlete", "exercise", "GAVE_UP", "plan")
+				} else {
+					referee.MarkCompleted("GOAL_REACHED")
+					err = svc.FinalizeSession(ctx, referee, "match", "athlete", "exercise", "plan")
+				}
+				if err != nil {
+					t.Fatal(err)
+				}
+				sets := repo.sessions[referee.WorkoutSessionID()].Sets()
+				if len(sets) != 1 {
+					t.Fatalf("got %d sets; want 1", len(sets))
+				}
+				set := sets[0]
+				if challenge == vo.ChallengeTypeDuration {
+					if set.ActualDurationSeconds != 27 || set.TargetDurationSeconds != 27 || set.ActualReps != 0 || set.TargetReps != 0 {
+						t.Fatalf("duration stored with wrong units: %+v", set)
+					}
+				} else if set.ActualReps != 27 || set.TargetReps != 27 || set.ActualDurationSeconds != 0 {
+					t.Fatalf("repetitions stored with wrong units: %+v", set)
+				}
+			})
+		}
+	}
+}
+
+func TestSoloTrackingPersistence_EmptyResultDoesNotInventASet(t *testing.T) {
+	repo := newMockSoloSessionRepo()
+	svc := NewSoloTrackingService(&mockRuleProvider{rule: sampleRepRule("exercise")}, nil, nil, nil, repo, nil)
+	referee, _, err := svc.InitializeSession(context.Background(), "match", "athlete", "exercise", vo.ChallengeTypeReps, 300, "plan")
+	if err != nil {
+		t.Fatal(err)
+	}
+	referee.MarkCompleted("TIMEOUT")
+	if err := svc.FinalizeSession(context.Background(), referee, "match", "athlete", "exercise", "plan"); err != nil {
+		t.Fatal(err)
+	}
+	if len(repo.sessions[referee.WorkoutSessionID()].Sets()) != 0 {
+		t.Fatal("an empty match invented a recorded set")
 	}
 }
 
@@ -184,7 +244,7 @@ func TestSoloTrackingPersistence_ReuseExistingActiveSessionSamePlan(t *testing.T
 	}
 }
 
-func TestSoloTrackingPersistence_AbortExistingActiveSessionDifferentPlan(t *testing.T) {
+func TestSoloTrackingPersistence_PreserveExistingActiveSessionDifferentPlan(t *testing.T) {
 	ctx := context.Background()
 	rule := sampleRepRule("squat_01")
 	ruleProv := &mockRuleProvider{rule: rule}
@@ -197,18 +257,21 @@ func TestSoloTrackingPersistence_AbortExistingActiveSessionDifferentPlan(t *test
 	}
 	_ = sessionRepo.Save(ctx, oldSess)
 
-	svc := NewSoloTrackingService(ruleProv, nil, nil, outbox, sessionRepo, nil)
+	liveSync := &mockLiveSyncPort{isReady: true}
+	svc := NewSoloTrackingService(ruleProv, nil, liveSync, outbox, sessionRepo, nil)
 
 	referee, _, err := svc.InitializeSession(ctx, "match-diff", "user-diff", "squat_01", vo.ChallengeTypeReps, 300, "plan-new")
-	if err != nil {
-		t.Fatalf("initialize session error: %v", err)
+	if !errors.Is(err, derror.ErrActiveSessionAlreadyExists) || referee != nil {
+		t.Fatalf("got referee=%v, error=%v; want active-session conflict", referee, err)
 	}
-
-	if referee.WorkoutSessionID() == "old-session-456" {
-		t.Errorf("expected new session ID, got old one")
+	if oldSess.Status() != aggregate.StatusInProgress || len(sessionRepo.sessions) != 1 {
+		t.Fatal("match initialization changed the existing workout")
 	}
-	if oldSess.Status() != aggregate.StatusAborted {
-		t.Errorf("expected old session to be ABORTED, got %s", oldSess.Status())
+	if len(outbox.events) != 0 {
+		t.Fatal("rejected match emitted workout events")
+	}
+	if len(liveSync.participants) != 0 {
+		t.Fatal("rejected match retained a live participant")
 	}
 }
 

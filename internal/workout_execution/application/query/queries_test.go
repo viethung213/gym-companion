@@ -357,7 +357,7 @@ func TestGetWorkoutSessionErrorsQueryHandler(t *testing.T) {
 
 func TestGetWorkoutSessionDetailQueryHandler(t *testing.T) {
 	t.Run("session not found error", func(t *testing.T) {
-		h := query.NewGetWorkoutSessionDetailQueryHandler(&mockSessionRepo{})
+		h := query.NewGetWorkoutSessionDetailQueryHandler(&mockSessionRepo{}, planHistory(nil))
 		_, err := h.Handle(context.Background(), "sess-1", "u-1")
 		if !errors.Is(err, derror.ErrWorkoutSessionNotFound) {
 			t.Errorf("got %v, want %v", err, derror.ErrWorkoutSessionNotFound)
@@ -366,7 +366,7 @@ func TestGetWorkoutSessionDetailQueryHandler(t *testing.T) {
 
 	t.Run("forbidden error when user mismatch", func(t *testing.T) {
 		session, _ := aggregate.NewWorkoutSession("sess-1", "u-other", "plan-1")
-		h := query.NewGetWorkoutSessionDetailQueryHandler(&mockSessionRepo{session: session})
+		h := query.NewGetWorkoutSessionDetailQueryHandler(&mockSessionRepo{session: session}, planHistory(nil))
 		_, err := h.Handle(context.Background(), "sess-1", "u-1")
 		if !errors.Is(err, derror.ErrForbidden) {
 			t.Errorf("got %v, want %v", err, derror.ErrForbidden)
@@ -375,7 +375,7 @@ func TestGetWorkoutSessionDetailQueryHandler(t *testing.T) {
 
 	t.Run("success", func(t *testing.T) {
 		session, _ := aggregate.NewWorkoutSession("sess-1", "u-1", "plan-1")
-		h := query.NewGetWorkoutSessionDetailQueryHandler(&mockSessionRepo{session: session})
+		h := query.NewGetWorkoutSessionDetailQueryHandler(&mockSessionRepo{session: session}, planHistory(nil))
 		res, err := h.Handle(context.Background(), "sess-1", "u-1")
 		if err != nil {
 			t.Fatalf("got err = %v, want nil", err)
@@ -553,4 +553,39 @@ func TestGetPresignedUploadURLQueryHandler(t *testing.T) {
 
 	})
 
+}
+
+type planHistory []*aggregate.WorkoutSession
+
+func (h planHistory) FindPlanStartHistory(context.Context, string, string) ([]*aggregate.WorkoutSession, error) {
+	return h, nil
+}
+
+func TestGetWorkoutSessionDetailQueryHandler_RetryAllowed(t *testing.T) {
+	aborted := func(t *testing.T) *aggregate.WorkoutSession {
+		t.Helper()
+		session, _ := aggregate.NewWorkoutSession("sess-1", "u-1", "plan-1")
+		if err := session.Abort("pain: knee"); err != nil {
+			t.Fatal(err)
+		}
+		return session
+	}
+	t.Run("retry allowed after a pain abort", func(t *testing.T) {
+		session := aborted(t)
+		h := query.NewGetWorkoutSessionDetailQueryHandler(&mockSessionRepo{}, planHistory{session})
+		if !h.RetryAllowed(context.Background(), session) {
+			t.Fatal("got false, want retry allowed")
+		}
+	})
+	t.Run("retry denied when the plan was completed later", func(t *testing.T) {
+		session := aborted(t)
+		later, _ := aggregate.NewWorkoutSession("sess-2", "u-1", "plan-1")
+		if err := later.Complete(false, false); err != nil {
+			t.Fatal(err)
+		}
+		h := query.NewGetWorkoutSessionDetailQueryHandler(&mockSessionRepo{}, planHistory{session, later})
+		if h.RetryAllowed(context.Background(), session) {
+			t.Fatal("got true, want retry denied")
+		}
+	})
 }
