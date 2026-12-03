@@ -20,7 +20,6 @@ type SponsoredHandlers struct {
 	Update *command.UpdateSponsoredPostHandler
 	End    *command.EndSponsoredPostHandler
 	List   *query.ListMySponsoredPostsHandler
-	Upload *command.CreateSponsoredImageUploadHandler
 }
 
 // WithSponsoredPosts enables the sponsored post RPCs.
@@ -135,18 +134,4 @@ func (h *GRPCHandler) ListMySponsoredPosts(
 		out = append(out, mapFeedItemDTOToProto(it))
 	}
 	return &socialv1message.ListMySponsoredPostsResponse{Items: out}, nil
-}
-
-func (h *GRPCHandler) CreateSponsoredImageUpload(
-	ctx context.Context, req *socialv1message.CreateSponsoredImageUploadRequest,
-) (*socialv1message.CreateSponsoredImageUploadResponse, error) {
-	actor, err := middleware.RequireAuthenticated(ctx)
-	if err != nil {
-		return nil, connect.NewError(connect.CodeUnauthenticated, "authentication required")
-	}
-	upload, public, err := h.sponsored.Upload.Handle(ctx, actor.UserID, req.GetFileName(), req.GetContentType())
-	if err != nil {
-		return nil, sponsoredError(err)
-	}
-	return &socialv1message.CreateSponsoredImageUploadResponse{UploadUrl: upload, PublicUrl: public}, nil
 }

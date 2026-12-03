@@ -33,6 +33,7 @@ type GRPCHandler struct {
 	searchPostsHandler        *query.SearchPostsHandler
 	sponsored                 SponsoredHandlers
 	getFeedItemHandler        *query.GetFeedItemHandler
+	imageUploadHandler        *command.CreateImageUploadHandler
 }
 
 // optionalViewerID returns the signed-in user's id, or "" for a guest.
@@ -41,6 +42,42 @@ func optionalViewerID(ctx context.Context) string {
 		return actor.UserID
 	}
 	return ""
+}
+
+// WithImageUpload enables signed image uploads for posts and ad covers.
+func (h *GRPCHandler) WithImageUpload(handler *command.CreateImageUploadHandler) *GRPCHandler {
+	h.imageUploadHandler = handler
+	return h
+}
+
+func (h *GRPCHandler) CreateImageUpload(
+	ctx context.Context, req *socialv1message.CreateImageUploadRequest,
+) (*socialv1message.CreateImageUploadResponse, error) {
+	actor, err := middleware.RequireAuthenticated(ctx)
+	if err != nil {
+		return nil, connect.NewError(connect.CodeUnauthenticated, "authentication required")
+	}
+	if h.imageUploadHandler == nil {
+		return nil, connect.NewError(connect.CodeUnimplemented, "not available")
+	}
+	upload, public, err := h.imageUploadHandler.Handle(ctx, actor.UserID, req.GetContentType())
+	if err != nil {
+		return nil, socialError(err)
+	}
+	return &socialv1message.CreateImageUploadResponse{UploadUrl: upload, PublicUrl: public}, nil
+}
+
+// CreateSponsoredImageUpload is the deprecated name of CreateImageUpload.
+func (h *GRPCHandler) CreateSponsoredImageUpload(
+	ctx context.Context, req *socialv1message.CreateSponsoredImageUploadRequest,
+) (*socialv1message.CreateSponsoredImageUploadResponse, error) {
+	res, err := h.CreateImageUpload(ctx, &socialv1message.CreateImageUploadRequest{
+		FileName: req.GetFileName(), ContentType: req.GetContentType(),
+	})
+	if err != nil {
+		return nil, err
+	}
+	return &socialv1message.CreateSponsoredImageUploadResponse{UploadUrl: res.GetUploadUrl(), PublicUrl: res.GetPublicUrl()}, nil
 }
 
 // WithGetFeedItem enables reading one post by id.

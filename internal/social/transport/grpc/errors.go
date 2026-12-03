@@ -20,7 +20,8 @@ func socialError(err error) error {
 	case errors.Is(err, derror.ErrSelfFollow), errors.Is(err, derror.ErrEmptyContent),
 		errors.Is(err, derror.ErrEmptySearchQuery), errors.Is(err, derror.ErrSearchQueryTooShort),
 		errors.Is(err, derror.ErrInvalidUserID), errors.Is(err, derror.ErrInvalidTargetType),
-		errors.Is(err, derror.ErrInvalidReactionType), errors.Is(err, derror.ErrInvalidSponsoredContent):
+		errors.Is(err, derror.ErrInvalidReactionType), errors.Is(err, derror.ErrInvalidSponsoredContent),
+		errors.Is(err, derror.ErrInvalidImageType):
 		return connect.NewError(connect.CodeInvalidArgument, err.Error()).WithCause(err)
 	default:
 		return connect.NewError(connect.CodeInternal, "social request failed").WithCause(err)

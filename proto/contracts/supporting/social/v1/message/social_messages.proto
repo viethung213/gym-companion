@@ -173,14 +173,26 @@ message ListMySponsoredPostsResponse {
   repeated FeedItem items = 1;
 }
 
+// Deprecated: use CreateImageUploadRequest.
 message CreateSponsoredImageUploadRequest {
+  string file_name = 1;
+  string content_type = 2;
+}
+
+// Deprecated: use CreateImageUploadResponse.
+message CreateSponsoredImageUploadResponse {
+  string upload_url = 1;
+  string public_url = 2;
+}
+
+message CreateImageUploadRequest {
   string file_name = 1;
   string content_type = 2; // image/jpeg, image/png or image/webp
 }
 
-message CreateSponsoredImageUploadResponse {
+message CreateImageUploadResponse {
   string upload_url = 1; // PUT the file here
-  string public_url = 2; // then use this as cover_image_url
+  string public_url = 2; // then use it in media_urls or as cover_image_url
 }
 
 message CreatePostRequest {
