@@ -43,6 +43,8 @@ var (
 	ErrUserSuspended     = errors.New("user account is suspended")
 
 	// OAuth Errors
-	ErrOAuthRejected        = errors.New("oauth sign-in rejected")
-	ErrOAuthEmailUnverified = errors.New("oauth provider has not verified the email")
+	ErrOAuthRejected            = errors.New("oauth sign-in rejected")
+	ErrOAuthEmailUnverified     = errors.New("oauth provider has not verified the email")
+	ErrOAuthProviderUnavailable = errors.New("oauth provider is unavailable")
+	ErrOAuthProviderUnsupported = errors.New("oauth provider is not supported")
 )

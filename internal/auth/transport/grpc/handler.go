@@ -276,7 +276,13 @@ func oauthLoginError(ctx context.Context, err error) error {
 	case errors.Is(err, derror.ErrUserSuspended):
 		return status.Error(codes.PermissionDenied, "tài khoản của bạn đã bị tạm đình chỉ, vui lòng liên hệ quản trị viên")
 	case errors.Is(err, derror.ErrOAuthRejected), errors.Is(err, derror.ErrUnauthorized):
+		slog.WarnContext(ctx, "oauth login rejected", "error", err)
 		return status.Error(codes.Unauthenticated, "sign-in failed; start a new sign-in")
+	case errors.Is(err, derror.ErrOAuthProviderUnsupported):
+		return status.Error(codes.InvalidArgument, "unsupported sign-in provider")
+	case errors.Is(err, derror.ErrOAuthProviderUnavailable):
+		slog.ErrorContext(ctx, "oauth provider unavailable", "error", err)
+		return status.Error(codes.Unavailable, "sign-in provider is unavailable; try again shortly")
 	case errors.Is(err, derror.ErrOAuthEmailUnverified):
 		return status.Error(codes.FailedPrecondition, "verify your email with the provider first")
 	default:

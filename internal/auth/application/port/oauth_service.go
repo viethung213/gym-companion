@@ -1,6 +1,12 @@
 package port
 
-import "context"
+import (
+	"context"
+	"errors"
+)
+
+// ErrOAuthCodeRejected marks a provider answer that refuses the authorization code or client.
+var ErrOAuthCodeRejected = errors.New("oauth provider rejected the authorization code")
 
 // OAuthUserProfile represents user profile information retrieved from Google/Facebook.
 type OAuthUserProfile struct {

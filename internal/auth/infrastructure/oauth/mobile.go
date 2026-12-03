@@ -123,7 +123,7 @@ func (p *OAuthProvider) ExchangeMobileCodeForProfile(
 	ctx context.Context, provider, code, redirectURI, verifier string,
 ) (*port.OAuthUserProfile, error) {
 	if code == "" || len(code) > 4096 {
-		return nil, errors.New("invalid oauth authorization code")
+		return nil, fmt.Errorf("%w: invalid authorization code", port.ErrOAuthCodeRejected)
 	}
 	if provider == "google" {
 		return p.exchangeGoogle(ctx, code, redirectURI, verifier)

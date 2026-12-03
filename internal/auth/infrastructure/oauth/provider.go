@@ -133,12 +133,7 @@ func (p *OAuthProvider) exchangeGoogle(ctx context.Context, code string, redirec
 	defer resp.Body.Close()
 
 	if resp.StatusCode != http.StatusOK {
-		bodyBytes, _ := io.ReadAll(resp.Body)
-		return nil, fmt.Errorf(
-			"token exchange failed with status %d: %s",
-			resp.StatusCode,
-			string(bodyBytes),
-		)
+		return nil, tokenExchangeError("token exchange", resp)
 	}
 
 	var tokenResp struct {
@@ -219,12 +214,7 @@ func (p *OAuthProvider) exchangeFacebook(ctx context.Context, code string, redir
 	defer resp.Body.Close()
 
 	if resp.StatusCode != http.StatusOK {
-		bodyBytes, _ := io.ReadAll(resp.Body)
-		return nil, fmt.Errorf(
-			"facebook token exchange failed with status %d: %s",
-			resp.StatusCode,
-			string(bodyBytes),
-		)
+		return nil, tokenExchangeError("facebook token exchange", resp)
 	}
 
 	var tokenResp struct {
@@ -283,4 +273,14 @@ func (p *OAuthProvider) exchangeFacebook(ctx context.Context, code string, redir
 		AvatarURL:     profileResp.Picture.Data.URL,
 		EmailVerified: isVerified,
 	}, nil
+}
+
+// tokenExchangeError marks a 4xx token answer as a refused code; other statuses are provider faults.
+func tokenExchangeError(step string, resp *http.Response) error {
+	body, _ := io.ReadAll(resp.Body)
+	err := fmt.Errorf("%s failed with status %d: %s", step, resp.StatusCode, body)
+	if resp.StatusCode >= http.StatusBadRequest && resp.StatusCode < http.StatusInternalServerError {
+		return fmt.Errorf("%w: %w", port.ErrOAuthCodeRejected, err)
+	}
+	return err
 }

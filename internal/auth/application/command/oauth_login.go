@@ -58,7 +58,7 @@ func NewOAuthLoginHandler(
 func (h *OAuthLoginHandler) Handle(ctx context.Context, cmd OAuthLoginCommand) (string, string, string, error) {
 	// Guard Clause: Only accept supported OAuth providers (Google and Facebook)
 	if !aggregate.IsSupportedOAuthProvider(cmd.Provider) {
-		return "", "", "", fmt.Errorf("unsupported oauth provider: %s", cmd.Provider)
+		return "", "", "", derror.ErrOAuthProviderUnsupported
 	}
 
 	// 1. Validate OAuth2 state to prevent CSRF attacks
@@ -75,7 +75,7 @@ func (h *OAuthLoginHandler) Handle(ctx context.Context, cmd OAuthLoginCommand) (
 	// 3. Exchange OAuth code for User Profile
 	profile, err := h.oauthServ.ExchangeCodeForProfile(ctx, cmd.Provider, cmd.Code, cmd.RedirectURI)
 	if err != nil {
-		return "", "", "", fmt.Errorf("%w: oauth exchange failed: %w", derror.ErrOAuthRejected, err)
+		return "", "", "", exchangeError(err)
 	}
 
 	return h.completeProfileLogin(ctx, cmd.Provider, profile, activeKey)
@@ -84,6 +84,9 @@ func (h *OAuthLoginHandler) Handle(ctx context.Context, cmd OAuthLoginCommand) (
 func (h *OAuthLoginHandler) HandleMobile(
 	ctx context.Context, provider, code, state, verifier string,
 ) (string, string, string, error) {
+	if !aggregate.IsSupportedOAuthProvider(provider) {
+		return "", "", "", derror.ErrOAuthProviderUnsupported
+	}
 	mobile, ok := h.oauthServ.(port.MobileOAuthService)
 	if !ok {
 		return "", "", "", fmt.Errorf("mobile oauth unavailable")
@@ -98,9 +101,17 @@ func (h *OAuthLoginHandler) HandleMobile(
 	}
 	profile, err := mobile.ExchangeMobileCodeForProfile(ctx, provider, code, redirectURI, verifier)
 	if err != nil {
-		return "", "", "", fmt.Errorf("%w: mobile oauth exchange: %w", derror.ErrOAuthRejected, err)
+		return "", "", "", exchangeError(err)
 	}
 	return h.completeProfileLogin(ctx, provider, profile, activeKey)
+}
+
+// exchangeError blames the user only when the provider refused the code.
+func exchangeError(err error) error {
+	if errors.Is(err, port.ErrOAuthCodeRejected) {
+		return fmt.Errorf("%w: oauth exchange: %w", derror.ErrOAuthRejected, err)
+	}
+	return fmt.Errorf("%w: oauth exchange: %w", derror.ErrOAuthProviderUnavailable, err)
 }
 
 func (h *OAuthLoginHandler) completeProfileLogin(
