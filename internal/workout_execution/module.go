@@ -22,6 +22,7 @@ import (
 	"github.com/viethung213/gym-companion/internal/workout_execution/application/port"
 	"github.com/viethung213/gym-companion/internal/workout_execution/application/query"
 	"github.com/viethung213/gym-companion/internal/workout_execution/domain/service"
+	"github.com/viethung213/gym-companion/internal/workout_execution/infrastructure/catalogclient"
 	workoutEvent "github.com/viethung213/gym-companion/internal/workout_execution/infrastructure/event"
 	workoutKafka "github.com/viethung213/gym-companion/internal/workout_execution/infrastructure/kafka"
 	"github.com/viethung213/gym-companion/internal/workout_execution/infrastructure/persistence"
@@ -81,11 +82,12 @@ func Initialize(ctx context.Context, deps ModuleDeps) (*workoutGRPC.GRPCHandler,
 	startSessionHandler := command.NewStartWorkoutSessionHandler(sessionRepo, planClient, eventRecorder, txManager)
 	startScheduledSessionHandler := command.NewStartScheduledWorkoutSessionHandler(sessionRepo, eventRecorder, txManager)
 	logSetHandler := command.NewLogWorkoutSetHandler(sessionRepo, eventRecorder, txManager)
-	completeSessionHandler := command.NewCompleteWorkoutSessionHandler(sessionRepo, loadGuard, nil, eventRecorder, txManager)
+	catalogClient := catalogclient.NewConnectCatalogClient(deps.GatewayURL, nil)
+	completeSessionHandler := command.NewCompleteWorkoutSessionHandler(sessionRepo, loadGuard, catalogClient, eventRecorder, txManager)
 	shareSessionHandler := command.NewShareWorkoutSessionHandler(sessionRepo, motionRepo, eventRecorder, txManager)
 	abortSessionHandler := command.NewAbortWorkoutSessionHandler(sessionRepo, eventRecorder, txManager)
 	syncLogsHandler := command.NewSyncWorkoutLogsHandler(sessionRepo, eventRecorder, txManager)
-	prProcessHandler := command.NewProcessCompletedSessionForPRHandler(sessionRepo, prRepo, eventRecorder, txManager)
+	prProcessHandler := command.NewProcessCompletedSessionForPRHandler(sessionRepo, prRepo, eventRecorder, txManager, catalogClient)
 	updateMotionSpecHandler := command.NewUpdateMotionSpecificationHandler(motionRepo, eventRecorder, txManager)
 	patchMotionSpecAssetHandler := command.NewPatchMotionSpecificationAssetHandler(motionRepo, storageProvider, eventRecorder, txManager)
 	deleteMotionSpecHandler := command.NewDeleteMotionSpecificationHandler(motionRepo)

@@ -11,6 +11,7 @@ import (
 	"github.com/viethung213/gym-companion/internal/workout_execution/domain/aggregate"
 	"github.com/viethung213/gym-companion/internal/workout_execution/domain/derror"
 	"github.com/viethung213/gym-companion/internal/workout_execution/domain/service"
+	"github.com/viethung213/gym-companion/internal/workout_execution/domain/vo"
 )
 
 type mockVolumeProvider struct {
@@ -171,6 +172,51 @@ func TestCompleteWorkoutSessionHandler(t *testing.T) {
 		}
 		if repo.session.Status() != aggregate.StatusAnomalous {
 			t.Errorf("got session status = %v, want StatusAnomalous", repo.session.Status())
+		}
+	})
+}
+
+func TestCompleteWorkoutSessionHandler_TimedSetsCarryNoVolume(t *testing.T) {
+	newSession := func(t *testing.T) *aggregate.WorkoutSession {
+		session, err := aggregate.NewWorkoutSession("s1", "u1", "p1")
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, set := range []aggregate.WorkoutSetLog{
+			{ExerciseID: "squat", SetNumber: 1, TargetReps: 10, ActualReps: 10, Weight: 50},
+			{ExerciseID: "plank", SetNumber: 1, TargetReps: 60, ActualReps: 60, Weight: 10},
+		} {
+			if err := session.LogSet(set); err != nil {
+				t.Fatal(err)
+			}
+		}
+		return session
+	}
+
+	t.Run("seconds of a weighted hold are not kilograms lifted", func(t *testing.T) {
+		catalog := &mockExerciseClient{timed: vo.TimedExercises{"plank": true}}
+		h := command.NewCompleteWorkoutSessionHandler(&mockSessionRepo{session: newSession(t)}, nil, catalog, &mockOutboxWriter{}, &mockTxManager{})
+		res, err := h.Handle(context.Background(), command.CompleteWorkoutSessionCommand{SessionID: "s1", UserID: "u1"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if res.TotalVolume != 500 {
+			t.Fatalf("total volume = %v, want 500", res.TotalVolume)
+		}
+		if len(catalog.asked) != 2 {
+			t.Fatalf("catalog asked for %v, want each exercise once", catalog.asked)
+		}
+	})
+
+	t.Run("an unreachable catalog does not block completion", func(t *testing.T) {
+		catalog := &mockExerciseClient{timedErr: errors.New("catalog down")}
+		h := command.NewCompleteWorkoutSessionHandler(&mockSessionRepo{session: newSession(t)}, nil, catalog, &mockOutboxWriter{}, &mockTxManager{})
+		res, err := h.Handle(context.Background(), command.CompleteWorkoutSessionCommand{SessionID: "s1", UserID: "u1"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if res.TotalVolume != 1100 {
+			t.Fatalf("total volume = %v, want every set counted (1100)", res.TotalVolume)
 		}
 	})
 }

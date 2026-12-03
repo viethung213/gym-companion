@@ -1,6 +1,10 @@
 package port
 
-import "context"
+import (
+	"context"
+
+	"github.com/viethung213/gym-companion/internal/workout_execution/domain/vo"
+)
 
 type PlanStartStatus uint8
 
@@ -18,4 +22,6 @@ type DailyWorkoutPlanClient interface {
 // ExerciseCatalogClient provides integration with Exercise Catalog context.
 type ExerciseCatalogClient interface {
 	GetExerciseMuscleGroup(ctx context.Context, exerciseID string) (string, error)
+	// TimedExercises reports which of the given exercises the catalog measures in seconds.
+	TimedExercises(ctx context.Context, exerciseIDs []string) (vo.TimedExercises, error)
 }

@@ -201,7 +201,7 @@ func TestWorkoutStart_FinishedPlanCannotBeRecreated(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := session.Complete(false, false); err != nil {
+	if err := session.Complete(false, false, nil); err != nil {
 		t.Fatal(err)
 	}
 	if err := repo.Save(ctx, session); err != nil {

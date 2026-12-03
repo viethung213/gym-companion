@@ -4,13 +4,20 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
+	"time"
 
 	"github.com/viethung213/gym-companion/internal/workout_execution/application/apperror"
 	"github.com/viethung213/gym-companion/internal/workout_execution/application/port"
+	"github.com/viethung213/gym-companion/internal/workout_execution/domain/aggregate"
 	"github.com/viethung213/gym-companion/internal/workout_execution/domain/derror"
 	"github.com/viethung213/gym-companion/internal/workout_execution/domain/repository"
 	"github.com/viethung213/gym-companion/internal/workout_execution/domain/service"
+	"github.com/viethung213/gym-companion/internal/workout_execution/domain/vo"
 )
+
+// catalogLookupTimeout bounds the catalog call made while the session row is locked.
+const catalogLookupTimeout = 3 * time.Second
 
 // CompleteWorkoutSessionCommand parameters.
 type CompleteWorkoutSessionCommand struct {
@@ -79,6 +86,8 @@ func (h *CompleteWorkoutSessionHandler) Handle(
 			return derror.ErrForbidden
 		}
 
+		timed := h.timedExercises(txCtx, session)
+
 		// 1. Check Training Load Overload
 		var isOverloaded bool
 		if h.loadGuard != nil && len(session.Sets()) > 0 {
@@ -91,7 +100,7 @@ func (h *CompleteWorkoutSessionHandler) Handle(
 				}
 			}
 
-			vol := session.CalculateTotalVolume()
+			vol := session.CalculateTotalVolume(timed)
 			overloaded, _, guardErr := h.loadGuard.IsOverloaded(txCtx, session.UserID(), muscleGroup, vol)
 			if guardErr == nil {
 				isOverloaded = overloaded
@@ -99,7 +108,7 @@ func (h *CompleteWorkoutSessionHandler) Handle(
 		}
 
 		// 2. Transition domain state to COMPLETED (or ANOMALOUS if timed out)
-		if completeErr := session.Complete(cmd.ConfirmOverload, isOverloaded); completeErr != nil {
+		if completeErr := session.Complete(cmd.ConfirmOverload, isOverloaded, timed); completeErr != nil {
 			if errors.Is(completeErr, derror.ErrAnomalousSessionTimeout) {
 				isTimeout = true
 			} else {
@@ -159,4 +168,24 @@ func (h *CompleteWorkoutSessionHandler) Handle(
 	}
 
 	return result, nil
+}
+
+// timedExercises asks the catalog which weighted exercises are timed. Completion
+// does not wait on the catalog: without an answer every set counts as before.
+func (h *CompleteWorkoutSessionHandler) timedExercises(
+	ctx context.Context, session *aggregate.WorkoutSession,
+) vo.TimedExercises {
+	ids := session.WeightedExerciseIDs()
+	if h.exerciseClient == nil || len(ids) == 0 {
+		return nil
+	}
+	ctx, cancel := context.WithTimeout(ctx, catalogLookupTimeout)
+	defer cancel()
+	timed, err := h.exerciseClient.TimedExercises(ctx, ids)
+	if err != nil {
+		slog.WarnContext(ctx, "Exercise units unavailable; counting every set as repetitions",
+			slog.String("session_id", session.ID()), slog.Any("error", err))
+		return nil
+	}
+	return timed
 }

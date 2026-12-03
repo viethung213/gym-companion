@@ -580,7 +580,7 @@ func TestGetWorkoutSessionDetailQueryHandler_RetryAllowed(t *testing.T) {
 	t.Run("retry denied when the plan was completed later", func(t *testing.T) {
 		session := aborted(t)
 		later, _ := aggregate.NewWorkoutSession("sess-2", "u-1", "plan-1")
-		if err := later.Complete(false, false); err != nil {
+		if err := later.Complete(false, false, nil); err != nil {
 			t.Fatal(err)
 		}
 		h := query.NewGetWorkoutSessionDetailQueryHandler(&mockSessionRepo{}, planHistory{session, later})

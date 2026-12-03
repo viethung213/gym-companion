@@ -20,7 +20,7 @@ func TestSummarizePlanHistory(t *testing.T) {
 	aborted := func(reason string) func(*aggregate.WorkoutSession) {
 		return func(s *aggregate.WorkoutSession) { _ = s.Abort(reason) }
 	}
-	completed := func(s *aggregate.WorkoutSession) { _ = s.Complete(false, false) }
+	completed := func(s *aggregate.WorkoutSession) { _ = s.Complete(false, false, nil) }
 	timedOut := func(s *aggregate.WorkoutSession) { s.CheckTimeoutAndAutoAbort(time.Now().Add(241 * time.Minute)) }
 
 	t.Run("aborted only", func(t *testing.T) {

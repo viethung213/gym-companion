@@ -8,6 +8,7 @@ import (
 	"github.com/viethung213/gym-companion/internal/workout_execution/application/port"
 	"github.com/viethung213/gym-companion/internal/workout_execution/domain/aggregate"
 	"github.com/viethung213/gym-companion/internal/workout_execution/domain/repository"
+	"github.com/viethung213/gym-companion/internal/workout_execution/domain/vo"
 )
 
 // Helper constructors for test mocks.
@@ -120,11 +121,15 @@ type mockPRRepo struct {
 	pr      *aggregate.PersonalRecord
 	findErr error
 	saveErr error
+	saved   []*aggregate.PersonalRecord
 }
 
 var _ repository.PersonalRecordRepository = (*mockPRRepo)(nil)
 
 func (m *mockPRRepo) Save(ctx context.Context, pr *aggregate.PersonalRecord) error {
+	if m.saveErr == nil {
+		m.saved = append(m.saved, pr)
+	}
 	return m.saveErr
 }
 
@@ -165,12 +170,20 @@ func (m *mockPlanClient) GetPlanStartStatus(ctx context.Context, userID, planID 
 }
 
 type mockExerciseClient struct {
-	group string
-	err   error
+	group    string
+	err      error
+	timed    vo.TimedExercises
+	timedErr error
+	asked    []string
 }
 
 func (m *mockExerciseClient) GetExerciseMuscleGroup(ctx context.Context, exerciseID string) (string, error) {
 	return m.group, m.err
+}
+
+func (m *mockExerciseClient) TimedExercises(ctx context.Context, exerciseIDs []string) (vo.TimedExercises, error) {
+	m.asked = append(m.asked, exerciseIDs...)
+	return m.timed, m.timedErr
 }
 
 type mockUserClient struct {

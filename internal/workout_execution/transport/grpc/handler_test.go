@@ -350,7 +350,7 @@ func TestGRPCHandler(t *testing.T) {
 
 		// Success via gRPC handler
 		session, _ := aggregate.NewWorkoutSession("sess-1", "u1", "p1")
-		_ = session.Complete(false, false)
+		_ = session.Complete(false, false, nil)
 		sessionRepo.session = session
 
 		res, err := grpcHandler.ShareWorkoutSession(ctxUser, &workoutexecutionv1message.ShareWorkoutSessionRequest{
@@ -373,7 +373,7 @@ func TestGRPCHandler(t *testing.T) {
 
 		// Success via Connect handler
 		sessionConnect, _ := aggregate.NewWorkoutSession("sess-connect", "u1", "p1")
-		_ = sessionConnect.Complete(false, false)
+		_ = sessionConnect.Complete(false, false, nil)
 		sessionRepo.session = sessionConnect
 
 		connectHandler := grpc.NewConnectWorkoutExecutionHandler(grpcHandler)

@@ -118,7 +118,7 @@ func (s *SoloTrackingService) completeWorkoutSessionInDB(
 				return fmt.Errorf("log set: %w", logErr)
 			}
 		}
-		if compErr := sess.Complete(false, false); compErr != nil {
+		if compErr := sess.Complete(false, false, nil); compErr != nil {
 			return fmt.Errorf("complete aggregate: %w", compErr)
 		}
 

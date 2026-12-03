@@ -420,13 +420,31 @@ func (s *WorkoutSession) AddErrors(errs []SessionError) {
 	s.updatedAt = time.Now().UTC()
 }
 
-// CalculateTotalVolume sums weight * actualReps for all sets.
-func (s *WorkoutSession) CalculateTotalVolume() float32 {
+// CalculateTotalVolume sums weight * actualReps over the sets of exercises
+// that are not timed.
+func (s *WorkoutSession) CalculateTotalVolume(timed vo.TimedExercises) float32 {
 	var vol float32
 	for i := range s.sets {
-		vol += s.sets[i].Weight * float32(s.sets[i].ActualReps)
+		if !timed[s.sets[i].ExerciseID] {
+			vol += s.sets[i].Weight * float32(s.sets[i].ActualReps)
+		}
 	}
 	return vol
+}
+
+// WeightedExerciseIDs lists, once each, the exercises with a set that carried
+// weight: the only ones whose unit changes the volume or a 1RM.
+func (s *WorkoutSession) WeightedExerciseIDs() []string {
+	var ids []string
+	seen := make(map[string]bool)
+	for i := range s.sets {
+		id := s.sets[i].ExerciseID
+		if s.sets[i].Weight > 0 && s.sets[i].ActualReps > 0 && !seen[id] {
+			seen[id] = true
+			ids = append(ids, id)
+		}
+	}
+	return ids
 }
 
 // WithSummary sets pre-computed summary statistics for sessions loaded without sets.
@@ -435,8 +453,16 @@ func (s *WorkoutSession) WithSummary(summary vo.SessionSummary) *WorkoutSession 
 	return s
 }
 
-// CalculateSummary aggregates session stats.
+// CalculateSummary aggregates session stats. A completed session keeps the
+// summary fixed at completion, when the catalog said which sets were timed.
 func (s *WorkoutSession) CalculateSummary() vo.SessionSummary {
+	if s.status == StatusCompleted && s.summary != nil {
+		return *s.summary
+	}
+	return s.summarize(nil)
+}
+
+func (s *WorkoutSession) summarize(timed vo.TimedExercises) vo.SessionSummary {
 	totalSets := len(s.sets)
 	if totalSets == 0 {
 		if s.summary != nil {
@@ -453,7 +479,9 @@ func (s *WorkoutSession) CalculateSummary() vo.SessionSummary {
 
 	for i := range s.sets {
 		set := &s.sets[i]
-		totalVolume += set.Weight * float32(set.ActualReps)
+		if !timed[set.ExerciseID] {
+			totalVolume += set.Weight * float32(set.ActualReps)
+		}
 		// An unrated set (a warm-up, or one the athlete did not score) says
 		// nothing about effort: counting it as RPE 0 reads a session trained
 		// as prescribed as far too easy.
@@ -481,7 +509,7 @@ func (s *WorkoutSession) CalculateSummary() vo.SessionSummary {
 }
 
 // Complete transitions status to COMPLETED and emits WorkoutSessionCompleted event.
-func (s *WorkoutSession) Complete(confirmOverload, isOverloaded bool) error {
+func (s *WorkoutSession) Complete(confirmOverload, isOverloaded bool, timed vo.TimedExercises) error {
 	if s.status != StatusInProgress {
 		return derror.ErrSessionNotInProgress
 	}
@@ -499,7 +527,8 @@ func (s *WorkoutSession) Complete(confirmOverload, isOverloaded bool) error {
 	s.endedAt = &now
 	s.updatedAt = now
 
-	summary := s.CalculateSummary()
+	summary := s.summarize(timed)
+	s.summary = &summary
 	s.addDomainEvent(&event.WorkoutSessionCompleted{
 		SessionID:   s.id,
 		UserID:      s.userID,

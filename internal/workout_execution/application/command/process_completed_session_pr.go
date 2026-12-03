@@ -10,6 +10,7 @@ import (
 	"github.com/viethung213/gym-companion/internal/workout_execution/application/port"
 	"github.com/viethung213/gym-companion/internal/workout_execution/domain/aggregate"
 	"github.com/viethung213/gym-companion/internal/workout_execution/domain/repository"
+	"github.com/viethung213/gym-companion/internal/workout_execution/domain/vo"
 )
 
 // ProcessCompletedSessionForPRHandler handles async 1RM personal record calculation
@@ -19,6 +20,7 @@ type ProcessCompletedSessionForPRHandler struct {
 	prRepo        repository.PersonalRecordRepository
 	eventRecorder port.EventRecorder
 	txManager     port.TxManager
+	catalog       port.ExerciseCatalogClient
 }
 
 // NewProcessCompletedSessionForPRHandler creates a new handler instance.
@@ -27,12 +29,14 @@ func NewProcessCompletedSessionForPRHandler(
 	prRepo repository.PersonalRecordRepository,
 	eventRecorder port.EventRecorder,
 	txManager port.TxManager,
+	catalog port.ExerciseCatalogClient,
 ) *ProcessCompletedSessionForPRHandler {
 	return &ProcessCompletedSessionForPRHandler{
 		sessionRepo:   sessionRepo,
 		prRepo:        prRepo,
 		eventRecorder: eventRecorder,
 		txManager:     txManager,
+		catalog:       catalog,
 	}
 }
 
@@ -51,11 +55,19 @@ func (h *ProcessCompletedSessionForPRHandler) HandleProcess(
 		return nil
 	}
 
+	var timed vo.TimedExercises
+	if ids := session.WeightedExerciseIDs(); h.catalog != nil && len(ids) > 0 {
+		// A wrong record is hard to take back, so an unknown unit is retried, not guessed.
+		if timed, err = h.catalog.TimedExercises(ctx, ids); err != nil {
+			return fmt.Errorf("read exercise units for PR calculation: %w", err)
+		}
+	}
+
 	bestSets := make(map[string]aggregate.WorkoutSetLog)
 	sets := session.Sets()
 	for i := range sets {
 		set := sets[i]
-		if set.ActualReps <= 0 || set.Weight <= 0 {
+		if set.ActualReps <= 0 || set.Weight <= 0 || timed[set.ExerciseID] {
 			continue
 		}
 		currentBest, exists := bestSets[set.ExerciseID]

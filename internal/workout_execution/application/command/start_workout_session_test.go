@@ -40,7 +40,7 @@ func TestStartWorkoutSessionHandler(t *testing.T) {
 	})
 	t.Run("finished plan is not restarted even when coaching still allows it", func(t *testing.T) {
 		existing, _ := aggregate.NewWorkoutSession("s1", "u1", "p1")
-		if err := existing.Complete(false, false); err != nil {
+		if err := existing.Complete(false, false, nil); err != nil {
 			t.Fatal(err)
 		}
 		repo := &mockSessionRepo{planSession: existing}

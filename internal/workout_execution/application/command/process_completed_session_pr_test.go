@@ -8,11 +8,12 @@ import (
 
 	"github.com/viethung213/gym-companion/internal/workout_execution/application/command"
 	"github.com/viethung213/gym-companion/internal/workout_execution/domain/aggregate"
+	"github.com/viethung213/gym-companion/internal/workout_execution/domain/vo"
 )
 
 func TestProcessCompletedSessionForPRHandler(t *testing.T) {
 	t.Run("session not found", func(t *testing.T) {
-		h := command.NewProcessCompletedSessionForPRHandler(&mockSessionRepo{}, &mockPRRepo{}, nil, &mockTxManager{})
+		h := command.NewProcessCompletedSessionForPRHandler(&mockSessionRepo{}, &mockPRRepo{}, nil, &mockTxManager{}, nil)
 		err := h.HandleProcess(context.Background(), "s1", "u1")
 		if err == nil {
 			t.Fatal("got nil, want error")
@@ -30,7 +31,7 @@ func TestProcessCompletedSessionForPRHandler(t *testing.T) {
 		)
 		session.CheckTimeoutAndAutoAbort(now) // turns into StatusAnomalous
 
-		h := command.NewProcessCompletedSessionForPRHandler(&mockSessionRepo{session: session}, &mockPRRepo{}, nil, &mockTxManager{})
+		h := command.NewProcessCompletedSessionForPRHandler(&mockSessionRepo{session: session}, &mockPRRepo{}, nil, &mockTxManager{}, nil)
 		err := h.HandleProcess(context.Background(), "s1", "u1")
 		if err != nil {
 			t.Fatalf("got err = %v, want nil for anomalous session exclusion", err)
@@ -51,6 +52,7 @@ func TestProcessCompletedSessionForPRHandler(t *testing.T) {
 			&mockPRRepo{pr: nil},
 			&mockOutboxWriter{},
 			&mockTxManager{},
+			nil,
 		)
 
 		err := h.HandleProcess(context.Background(), "s1", "u1")
@@ -74,6 +76,7 @@ func TestProcessCompletedSessionForPRHandler(t *testing.T) {
 			&mockPRRepo{findErr: errors.New("pr find error")},
 			nil,
 			&mockTxManager{},
+			nil,
 		)
 
 		err := h.HandleProcess(context.Background(), "s1", "u1")
@@ -99,6 +102,7 @@ func TestProcessCompletedSessionForPRHandler(t *testing.T) {
 			&mockPRRepo{pr: nil}, // No existing PR
 			&mockOutboxWriter{},
 			&mockTxManager{},
+			nil,
 		)
 
 		err := h.HandleProcess(context.Background(), "s1", "u1")
@@ -125,6 +129,7 @@ func TestProcessCompletedSessionForPRHandler(t *testing.T) {
 			&mockPRRepo{pr: highPR},
 			&mockOutboxWriter{},
 			&mockTxManager{},
+			nil,
 		)
 
 		err := h.HandleProcess(context.Background(), "s1", "u1")
@@ -151,11 +156,52 @@ func TestProcessCompletedSessionForPRHandler(t *testing.T) {
 			&mockPRRepo{pr: lowPR},
 			&mockOutboxWriter{err: errors.New("outbox err")},
 			&mockTxManager{},
+			nil,
 		)
 
 		err := h.HandleProcess(context.Background(), "s1", "u1")
 		if err == nil {
 			t.Fatal("got nil, want error on outbox write failure")
+		}
+	})
+}
+
+func TestProcessCompletedSessionForPR_TimedSets(t *testing.T) {
+	newSession := func(t *testing.T) *aggregate.WorkoutSession {
+		session, err := aggregate.NewWorkoutSession("s1", "u1", "p1")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := session.LogSet(aggregate.WorkoutSetLog{ExerciseID: "plank", SetNumber: 1, TargetReps: 60, ActualReps: 60, Weight: 10}); err != nil {
+			t.Fatal(err)
+		}
+		if err := session.Complete(false, false, nil); err != nil {
+			t.Fatal(err)
+		}
+		return session
+	}
+
+	t.Run("a weighted hold is not a one-rep max", func(t *testing.T) {
+		prRepo := &mockPRRepo{}
+		catalog := &mockExerciseClient{timed: vo.TimedExercises{"plank": true}}
+		h := command.NewProcessCompletedSessionForPRHandler(&mockSessionRepo{session: newSession(t)}, prRepo, &mockOutboxWriter{}, &mockTxManager{}, catalog)
+		if err := h.HandleProcess(context.Background(), "s1", "u1"); err != nil {
+			t.Fatal(err)
+		}
+		if len(prRepo.saved) != 0 {
+			t.Fatalf("saved %d records for a timed exercise, want none", len(prRepo.saved))
+		}
+	})
+
+	t.Run("an unreachable catalog is retried rather than guessed", func(t *testing.T) {
+		prRepo := &mockPRRepo{}
+		catalog := &mockExerciseClient{timedErr: errors.New("catalog down")}
+		h := command.NewProcessCompletedSessionForPRHandler(&mockSessionRepo{session: newSession(t)}, prRepo, &mockOutboxWriter{}, &mockTxManager{}, catalog)
+		if err := h.HandleProcess(context.Background(), "s1", "u1"); err == nil {
+			t.Fatal("got nil, want an error so the event is retried")
+		}
+		if len(prRepo.saved) != 0 {
+			t.Fatal("saved a record without knowing the unit")
 		}
 	})
 }
