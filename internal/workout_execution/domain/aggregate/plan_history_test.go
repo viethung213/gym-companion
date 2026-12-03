@@ -45,8 +45,24 @@ func TestSummarizePlanHistory(t *testing.T) {
 			t.Fatalf("got %+v, want used and no retry", got)
 		}
 	})
-	t.Run("anomalous attempt closes the plan", func(t *testing.T) {
-		got := aggregate.SummarizePlanHistory([]*aggregate.WorkoutSession{session(t, "a", timedOut)})
+	systemStops := map[string]func(*aggregate.WorkoutSession){
+		"timeout":           timedOut,
+		"safety stop":       func(s *aggregate.WorkoutSession) { _ = s.AbortAnomalous("critical error") },
+		"critical inactive": func(s *aggregate.WorkoutSession) { _ = s.MarkCriticalInactivity(time.Now(), time.Now()) },
+	}
+	for name, stop := range systemStops {
+		t.Run("retry after "+name, func(t *testing.T) {
+			s := session(t, "a", stop)
+			got := aggregate.SummarizePlanHistory([]*aggregate.WorkoutSession{s})
+			if s.Status() != aggregate.StatusAnomalous || !got.RetryAllowed() || got.Used {
+				t.Fatalf("got %v %+v, want an anomalous stop that allows a retry", s.Status(), got)
+			}
+		})
+	}
+	t.Run("completed plan stays closed after an anomalous stop", func(t *testing.T) {
+		got := aggregate.SummarizePlanHistory([]*aggregate.WorkoutSession{
+			session(t, "a", timedOut), session(t, "b", completed),
+		})
 		if got.RetryAllowed() || !got.Used {
 			t.Fatalf("got %+v, want used and no retry", got)
 		}

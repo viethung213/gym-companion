@@ -10,8 +10,10 @@ type PlanHistory struct {
 // RetryAllowed reports whether an aborted plan may be started again.
 func (p PlanHistory) RetryAllowed() bool { return p.Aborted && !p.Used }
 
-// SummarizePlanHistory classifies earlier sessions of one plan: an aborted
-// attempt permits a retry, while a completed, anomalous or running one uses the plan.
+// SummarizePlanHistory classifies earlier sessions of one plan. A session
+// stopped midway permits a retry, whether the athlete aborted it or the system
+// marked it anomalous (timeout, safety stop, critical inactivity); a completed
+// or running session uses the plan.
 func SummarizePlanHistory(history []*WorkoutSession) PlanHistory {
 	var summary PlanHistory
 	for _, session := range history {
@@ -20,7 +22,7 @@ func SummarizePlanHistory(history []*WorkoutSession) PlanHistory {
 			if summary.Scheduled == nil {
 				summary.Scheduled = session
 			}
-		case StatusAborted:
+		case StatusAborted, StatusAnomalous:
 			summary.Aborted = true
 		default:
 			summary.Used = true

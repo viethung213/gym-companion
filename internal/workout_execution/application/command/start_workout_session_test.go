@@ -67,7 +67,7 @@ func TestStartWorkoutSessionHandler(t *testing.T) {
 			}
 		})
 	}
-	t.Run("anomalous attempt keeps the plan closed", func(t *testing.T) {
+	t.Run("retry after the system stopped a stale workout", func(t *testing.T) {
 		existing, err := aggregate.NewWorkoutSession("previous", "u1", "p1")
 		if err != nil {
 			t.Fatal(err)
@@ -75,9 +75,9 @@ func TestStartWorkoutSessionHandler(t *testing.T) {
 		existing.CheckTimeoutAndAutoAbort(time.Now().Add(241 * time.Minute))
 		repo := &mockSessionRepo{planSession: existing}
 		handler := command.NewStartWorkoutSessionHandler(repo, &mockPlanClient{exists: true}, nil, &mockTxManager{})
-		_, err = handler.Handle(context.Background(), command.StartWorkoutSessionCommand{UserID: "u1", PlanID: "p1"})
-		if !errors.Is(err, apperror.ErrPlanAlreadyUsed) || repo.saveCalls != 0 {
-			t.Fatalf("expected the plan to stay closed: %v, %d writes", err, repo.saveCalls)
+		result, err := handler.Handle(context.Background(), command.StartWorkoutSessionCommand{UserID: "u1", PlanID: "p1"})
+		if err != nil || result.SessionID == "previous" || repo.saveCalls != 1 || existing.Status() != aggregate.StatusAnomalous {
+			t.Fatalf("expected an independent attempt with the stale one kept anomalous: %+v, %v, %d writes", result, err, repo.saveCalls)
 		}
 	})
 	t.Run("scheduled execution is started in place", func(t *testing.T) {
