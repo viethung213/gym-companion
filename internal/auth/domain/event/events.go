@@ -1,6 +1,10 @@
 package event
 
-import "time"
+import (
+	"time"
+
+	"github.com/viethung213/gym-companion/internal/auth/domain/vo"
+)
 
 // DomainEvent defines the contract for all domain events.
 type DomainEvent interface {
@@ -33,6 +37,7 @@ func (e UserRegisteredEvent) EventName() string {
 
 // OTPSentEvent is triggered when a new OTP code is generated for verification.
 type OTPSentEvent struct {
+	IdentifierKind   vo.IdentifierKind
 	Identifier       string
 	Code             string
 	ExpiresInSeconds int64

@@ -6,18 +6,25 @@ import (
 	"github.com/viethung213/gym-companion/internal/auth/domain/derror"
 )
 
+const (
+	OTPPurposeRegister      = "register"
+	OTPPurposeResetPassword = "reset_password"
+)
+
 // OTP represents an OTP verification entity.
 type OTP struct {
-	id                string
-	identifier        string
-	otpHash           string
-	purpose           string
-	attempts          int
-	maxAttempts       int
-	expiresAt         time.Time
-	resendAvailableAt time.Time
-	isUsed            bool
-	createdAt         time.Time
+	id                    string
+	identifier            string
+	otpHash               string
+	purpose               string
+	attempts              int
+	maxAttempts           int
+	expiresAt             time.Time
+	resendAvailableAt     time.Time
+	isUsed                bool
+	createdAt             time.Time
+	verifiedAt            *time.Time
+	registrationProofHash string
 }
 
 // NewOTP creates a new OTP domain entity.
@@ -61,18 +68,22 @@ func ReconstituteOTP(
 	resendAvailableAt time.Time,
 	isUsed bool,
 	createdAt time.Time,
+	verifiedAt *time.Time,
+	proofHash string,
 ) *OTP {
 	return &OTP{
-		id:                id,
-		identifier:        identifier,
-		otpHash:           otpHash,
-		purpose:           purpose,
-		attempts:          attempts,
-		maxAttempts:       maxAttempts,
-		expiresAt:         expiresAt,
-		resendAvailableAt: resendAvailableAt,
-		isUsed:            isUsed,
-		createdAt:         createdAt,
+		id:                    id,
+		identifier:            identifier,
+		otpHash:               otpHash,
+		purpose:               purpose,
+		attempts:              attempts,
+		maxAttempts:           maxAttempts,
+		expiresAt:             expiresAt,
+		resendAvailableAt:     resendAvailableAt,
+		isUsed:                isUsed,
+		createdAt:             createdAt,
+		verifiedAt:            verifiedAt,
+		registrationProofHash: proofHash,
 	}
 }
 
@@ -97,6 +108,8 @@ func (o *OTP) Verify(plainCode string, compareHash func(plain, hash string) bool
 	}
 
 	o.isUsed = true
+	verifiedAt := now.UTC()
+	o.verifiedAt = &verifiedAt
 	return nil
 }
 
@@ -127,3 +140,20 @@ func (o *OTP) ExpiresAt() time.Time         { return o.expiresAt }
 func (o *OTP) ResendAvailableAt() time.Time { return o.resendAvailableAt }
 func (o *OTP) IsUsed() bool                 { return o.isUsed }
 func (o *OTP) CreatedAt() time.Time         { return o.createdAt }
+func (o *OTP) VerifiedAt() *time.Time {
+	if o.verifiedAt == nil {
+		return nil
+	}
+	value := *o.verifiedAt
+	return &value
+}
+
+func (o *OTP) BindRegistrationProof(hash string) error {
+	if o.verifiedAt == nil || o.purpose != OTPPurposeRegister || o.registrationProofHash != "" || hash == "" {
+		return derror.ErrOTPInvalidCode
+	}
+	o.registrationProofHash = hash
+	return nil
+}
+
+func (o *OTP) RegistrationProofHash() string { return o.registrationProofHash }

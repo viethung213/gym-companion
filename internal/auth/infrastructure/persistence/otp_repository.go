@@ -4,11 +4,13 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"time"
 
 	"github.com/viethung213/gym-companion/internal/auth/domain/derror"
 	"github.com/viethung213/gym-companion/internal/auth/domain/entity"
 	domainRepo "github.com/viethung213/gym-companion/internal/auth/domain/repository"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 )
 
 // OTPRepository implements domainRepo.OTPRepository using PostgreSQL and GORM.
@@ -25,16 +27,18 @@ func NewOTPRepository(db *gorm.DB) *OTPRepository {
 
 func toOTPModel(o *entity.OTP) *OTPModel {
 	return &OTPModel{
-		ID:                o.ID(),
-		Identifier:        o.Identifier(),
-		OTPHash:           o.OTPHash(),
-		Purpose:           o.Purpose(),
-		Attempts:          o.Attempts(),
-		MaxAttempts:       o.MaxAttempts(),
-		ExpiresAt:         o.ExpiresAt(),
-		ResendAvailableAt: o.ResendAvailableAt(),
-		IsUsed:            o.IsUsed(),
-		CreatedAt:         o.CreatedAt(),
+		ID:                    o.ID(),
+		Identifier:            o.Identifier(),
+		OTPHash:               o.OTPHash(),
+		Purpose:               o.Purpose(),
+		Attempts:              o.Attempts(),
+		MaxAttempts:           o.MaxAttempts(),
+		ExpiresAt:             o.ExpiresAt(),
+		ResendAvailableAt:     o.ResendAvailableAt(),
+		IsUsed:                o.IsUsed(),
+		CreatedAt:             o.CreatedAt(),
+		VerifiedAt:            o.VerifiedAt(),
+		RegistrationProofHash: o.RegistrationProofHash(),
 	}
 }
 
@@ -50,6 +54,8 @@ func (m *OTPModel) ToDomain() *entity.OTP {
 		m.ResendAvailableAt,
 		m.IsUsed,
 		m.CreatedAt,
+		m.VerifiedAt,
+		m.RegistrationProofHash,
 	)
 }
 
@@ -75,6 +81,39 @@ func (r *OTPRepository) FindByID(ctx context.Context, id string) (*entity.OTP, e
 	return m.ToDomain(), nil
 }
 
+func (r *OTPRepository) FindByIDForUpdate(ctx context.Context, id string) (*entity.OTP, error) {
+	if GetTx(ctx) == nil {
+		return nil, errors.New("otp verification requires a transaction")
+	}
+	var model OTPModel
+	err := GetDB(ctx, r.db).Clauses(clause.Locking{Strength: "UPDATE"}).
+		Where("id = ?", id).First(&model).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil, derror.ErrNotFound
+	}
+	if err != nil {
+		return nil, fmt.Errorf("lock otp: %w", err)
+	}
+	return model.ToDomain(), nil
+}
+
+func (r *OTPRepository) ConsumeVerifiedRegistration(ctx context.Context, id, identifier, proofHash string) error {
+	if GetTx(ctx) == nil {
+		return errors.New("registration proof requires a transaction")
+	}
+	result := GetDB(ctx, r.db).Where("id = ? AND identifier = ? AND purpose = ?", id, identifier, entity.OTPPurposeRegister).
+		Where("is_used = true AND registration_proof_hash = ?", proofHash).
+		Where("verified_at > ?", time.Now().UTC().Add(-10*time.Minute)).
+		Delete(&OTPModel{})
+	if result.Error != nil {
+		return fmt.Errorf("consume registration proof: %w", result.Error)
+	}
+	if result.RowsAffected != 1 {
+		return derror.ErrOTPInvalidCode
+	}
+	return nil
+}
+
 // FindLatestActive finds the most recent active OTP for an identifier and purpose.
 func (r *OTPRepository) FindLatestActive(ctx context.Context, identifier string, purpose string) (*entity.OTP, error) {
 	var m OTPModel
@@ -98,8 +137,10 @@ func (r *OTPRepository) Update(ctx context.Context, otp *entity.OTP) error {
 		Model(&OTPModel{}).
 		Where("id = ?", m.ID).
 		Updates(map[string]interface{}{
-			"attempts": m.Attempts,
-			"is_used":  m.IsUsed,
+			"attempts":                m.Attempts,
+			"is_used":                 m.IsUsed,
+			"verified_at":             m.VerifiedAt,
+			"registration_proof_hash": m.RegistrationProofHash,
 		}).Error
 	if err != nil {
 		return fmt.Errorf("failed to update otp: %w", err)

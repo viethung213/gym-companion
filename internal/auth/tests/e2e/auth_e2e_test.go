@@ -11,7 +11,60 @@ import (
 	"testing"
 
 	infraPostgres "github.com/viethung213/gym-companion/internal/auth/infrastructure/persistence"
+	"gorm.io/gorm"
 )
+
+func registrationProof(t *testing.T, baseURL string, db *gorm.DB, identifier, normalized string) string {
+	t.Helper()
+	post := func(method string, payload any, output any) {
+		t.Helper()
+		body, err := json.Marshal(payload)
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp, err := http.Post(baseURL+authServicePrefix+method, "application/json", bytes.NewReader(body))
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		if resp.StatusCode != http.StatusOK {
+			t.Fatalf("%s returned status %d", method, resp.StatusCode)
+		}
+		if err := json.NewDecoder(resp.Body).Decode(output); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var started struct {
+		Token string `json:"otpToken"`
+	}
+	post("SendOTP", map[string]string{"identifier": identifier, "purpose": "register"}, &started)
+	var event infraPostgres.OutboxModel
+	if err := db.Where("aggregate_type = ? AND aggregate_id = ?", "OTP", normalized).
+		Order("created_at DESC").First(&event).Error; err != nil {
+		t.Fatal(err)
+	}
+	var payload struct {
+		Data struct {
+			Code string            `json:"code"`
+			Data map[string]string `json:"data"`
+		} `json:"data"`
+	}
+	if err := json.Unmarshal(event.Payload, &payload); err != nil {
+		t.Fatal(err)
+	}
+	code := payload.Data.Code
+	if code == "" {
+		code = payload.Data.Data["code"]
+	}
+	var verified struct {
+		Proof string `json:"registrationProof"`
+	}
+	post("VerifyOTP", map[string]string{"otpToken": started.Token, "code": code}, &verified)
+	if verified.Proof == "" || verified.Proof == started.Token {
+		t.Fatal("verification did not issue a separate registration proof")
+	}
+	return verified.Proof
+}
 
 const (
 	authServicePrefix = "/contracts.generic.auth.v1.service.AuthService/"
@@ -521,6 +574,7 @@ func TestE2E_Register_And_CredentialsLogin(t *testing.T) {
 		"gender":      "GENDER_MALE",
 		"dateOfBirth": "1995-10-20",
 	}
+	regEmailReq["otpProof"] = registrationProof(t, baseURL, db, "newbie@example.com", "newbie@example.com")
 	regEmailBody, _ := json.Marshal(regEmailReq)
 
 	respRegEmail, err := http.Post(baseURL+authServicePrefix+"Register", "application/json", bytes.NewBuffer(regEmailBody))
@@ -603,6 +657,7 @@ func TestE2E_Register_And_CredentialsLogin(t *testing.T) {
 		"gender":      "GENDER_FEMALE",
 		"dateOfBirth": "1998-05-15",
 	}
+	regPhoneReq["otpProof"] = registrationProof(t, baseURL, db, "0912345678", "+84912345678")
 	regPhoneBody, _ := json.Marshal(regPhoneReq)
 
 	respRegPhone, err := http.Post(baseURL+authServicePrefix+"Register", "application/json", bytes.NewBuffer(regPhoneBody))
@@ -644,7 +699,7 @@ func TestE2E_Register_And_CredentialsLogin(t *testing.T) {
 
 // TestE2E_ChangePassword verifies changing password while authenticated.
 func TestE2E_ChangePassword(t *testing.T) {
-	baseURL, _, cleanup := startE2ETestServer(t)
+	baseURL, db, cleanup := startE2ETestServer(t)
 	defer cleanup()
 
 	// 1. Register user
@@ -655,6 +710,7 @@ func TestE2E_ChangePassword(t *testing.T) {
 		"gender":      "GENDER_MALE",
 		"dateOfBirth": "1992-02-02",
 	}
+	regReq["otpProof"] = registrationProof(t, baseURL, db, "changepwd@example.com", "changepwd@example.com")
 	regBody, _ := json.Marshal(regReq)
 	respReg, err := http.Post(baseURL+authServicePrefix+"Register", "application/json", bytes.NewBuffer(regBody))
 	if err != nil || respReg.StatusCode != http.StatusOK {
@@ -757,6 +813,7 @@ func TestE2E_OTP_And_ResetPassword(t *testing.T) {
 		"gender":      "GENDER_MALE",
 		"dateOfBirth": "1994-04-04",
 	}
+	regReq["otpProof"] = registrationProof(t, baseURL, db, "forgotuser@example.com", "forgotuser@example.com")
 	regBody, _ := json.Marshal(regReq)
 	respReg, err := http.Post(baseURL+authServicePrefix+"Register", "application/json", bytes.NewBuffer(regBody))
 	if err != nil || respReg.StatusCode != http.StatusOK {

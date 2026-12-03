@@ -11,6 +11,7 @@ import (
 
 	"github.com/viethung213/gym-companion/internal/auth/application/port"
 	"github.com/viethung213/gym-companion/internal/auth/domain/aggregate"
+	"github.com/viethung213/gym-companion/internal/auth/domain/derror"
 	"github.com/viethung213/gym-companion/internal/auth/domain/event"
 )
 
@@ -270,7 +271,7 @@ func TestOAuthLoginHandler_UnverifiedEmail_Rejected(t *testing.T) {
 	if err == nil {
 		t.Fatal("expected error when attempting to login with unverified social email, got nil")
 	}
-	if !strings.Contains(err.Error(), "is not verified by provider") {
-		t.Errorf("got error %v, want error containing 'is not verified by provider'", err)
+	if !errors.Is(err, derror.ErrOAuthEmailUnverified) {
+		t.Errorf("got error %v, want ErrOAuthEmailUnverified", err)
 	}
 }

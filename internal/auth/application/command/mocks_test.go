@@ -373,3 +373,18 @@ func (m *mockPasswordResetTokenRepo) Update(ctx context.Context, token *entity.P
 	m.tokens[token.Token()] = token
 	return nil
 }
+
+func (m *mockOTPRepo) FindByIDForUpdate(ctx context.Context, id string) (*entity.OTP, error) {
+	return m.FindByID(ctx, id)
+}
+
+func (m *mockOTPRepo) ConsumeVerifiedRegistration(_ context.Context, id, identifier, proofHash string) error {
+	o := m.otps[id]
+	if o == nil || o.Identifier() != identifier || o.Purpose() != "register" ||
+		!o.IsUsed() || o.VerifiedAt() == nil || o.RegistrationProofHash() != proofHash ||
+		!o.VerifiedAt().After(time.Now().Add(-10*time.Minute)) {
+		return derror.ErrOTPInvalidCode
+	}
+	delete(m.otps, id)
+	return nil
+}

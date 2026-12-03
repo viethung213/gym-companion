@@ -122,14 +122,14 @@ func DefaultBotProfiles() []BotProfileSeed {
 }
 
 // AuthRegistrar defines the API contract required to register user accounts.
-// Implemented by authv1service.AuthServiceServer and *authGRPC.GRPCHandler.
+// Implemented only by the server-owned bootstrap adapter.
 type AuthRegistrar interface {
-	Register(ctx context.Context, req *authv1message.RegisterRequest) (*authv1message.RegisterResponse, error)
+	RegisterSystemBot(ctx context.Context, req *authv1message.RegisterRequest) (*authv1message.RegisterResponse, error)
 }
 
 // SeedSystemBots seeds bot accounts by calling the AuthService API:
 // 1. Checks if all default bot profiles already exist in auth and system_bots; if so, skips execution.
-// 2. Calls authService.Register for each bot profile through the API layer (Transport -> Application -> Domain -> Infrastructure).
+// 2. Calls authService.RegisterSystemBot for each bot profile through the API layer (Transport -> Application -> Domain -> Infrastructure).
 // 3. Retrieves each bot's user_id from auth.user_identities and inserts/upserts into solo_match.system_bots.
 func SeedSystemBots(ctx context.Context, db *sql.DB, authService AuthRegistrar) error {
 	if authService == nil {
@@ -190,7 +190,7 @@ func SeedSystemBots(ctx context.Context, db *sql.DB, authService AuthRegistrar) 
 		}
 
 		// Gọi trực tiếp qua API Register (đi qua Transport -> Application -> Domain -> Infra)
-		_, err := authService.Register(ctx, req)
+		_, err := authService.RegisterSystemBot(ctx, req)
 		if err != nil {
 			st, ok := status.FromError(err)
 			if ok && st.Code() == codes.AlreadyExists {
