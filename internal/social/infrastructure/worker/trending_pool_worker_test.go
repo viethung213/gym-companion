@@ -8,6 +8,7 @@ import (
 
 	"github.com/viethung213/gym-companion/internal/social/domain/aggregate"
 	"github.com/viethung213/gym-companion/internal/social/domain/repository"
+	"github.com/viethung213/gym-companion/internal/social/domain/vo"
 )
 
 type mockFeedItemRepoForWorker struct {
@@ -25,10 +26,10 @@ func (m *mockFeedItemRepoForWorker) GetByIDs(ctx context.Context, ids []string) 
 	return nil, nil
 }
 func (m *mockFeedItemRepoForWorker) Delete(ctx context.Context, id, userID string) error { return nil }
-func (m *mockFeedItemRepoForWorker) GetByUserID(ctx context.Context, userID string, limit int, cursor string) ([]*aggregate.FeedItem, string, error) {
+func (m *mockFeedItemRepoForWorker) GetByUserID(ctx context.Context, userID string, visibilities []vo.Visibility, limit int, cursor string) ([]*aggregate.FeedItem, string, error) {
 	return nil, "", nil
 }
-func (m *mockFeedItemRepoForWorker) GetByAuthorIDs(ctx context.Context, authorIDs []string, limit int, cursor string) ([]*aggregate.FeedItem, string, error) {
+func (m *mockFeedItemRepoForWorker) GetByAuthorIDs(ctx context.Context, viewerID string, authorIDs []string, limit int, cursor string) ([]*aggregate.FeedItem, string, error) {
 	return nil, "", nil
 }
 func (m *mockFeedItemRepoForWorker) GetTrendingCandidateIDs(ctx context.Context, limit, hours int) ([]string, error) {

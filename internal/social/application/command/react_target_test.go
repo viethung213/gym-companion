@@ -30,7 +30,7 @@ func TestReactTargetHandler_Toggle(t *testing.T) {
 		},
 	}
 
-	handler := NewReactTargetHandler(interactionRepo, feedItemRepo, uInfo, pub, tx)
+	handler := NewReactTargetHandler(interactionRepo, feedItemRepo, publicAccess(feedItemRepo), uInfo, pub, tx)
 
 	// Step 1: User reacts LIKE
 	res1, err := handler.Handle(context.Background(), ReactTargetCommand{

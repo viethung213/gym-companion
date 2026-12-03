@@ -76,6 +76,7 @@ func TestReactTargetHandler_DebounceSpam(t *testing.T) {
 	handler := NewReactTargetHandler(
 		interactionRepo,
 		feedItemRepo,
+		publicAccess(feedItemRepo),
 		uInfo,
 		pub,
 		tx,

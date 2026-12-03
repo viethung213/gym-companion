@@ -12,6 +12,7 @@ import (
 	"github.com/viethung213/gym-companion/internal/social/domain/entity"
 	"github.com/viethung213/gym-companion/internal/social/domain/event"
 	"github.com/viethung213/gym-companion/internal/social/domain/repository"
+	"github.com/viethung213/gym-companion/internal/social/domain/service"
 	"github.com/viethung213/gym-companion/internal/social/domain/vo"
 )
 
@@ -46,6 +47,7 @@ type ReactTargetResult struct {
 type ReactTargetHandler struct {
 	interactionRepo  repository.InteractionRepository
 	feedItemRepo     repository.FeedItemRepository
+	access           *service.FeedAccess
 	userSnapshotRepo repository.UserSnapshotRepository
 	eventRecorder    port.EventRecorder
 	txManager        port.TransactionManager
@@ -65,6 +67,7 @@ func WithReactTargetDebounceBuffer(buffer port.ReactionDebounceBuffer) ReactTarg
 func NewReactTargetHandler(
 	interactionRepo repository.InteractionRepository,
 	feedItemRepo repository.FeedItemRepository,
+	access *service.FeedAccess,
 	userSnapshotRepo repository.UserSnapshotRepository,
 	eventRecorder port.EventRecorder,
 	txManager port.TransactionManager,
@@ -73,6 +76,7 @@ func NewReactTargetHandler(
 	h := &ReactTargetHandler{
 		interactionRepo:  interactionRepo,
 		feedItemRepo:     feedItemRepo,
+		access:           access,
 		userSnapshotRepo: userSnapshotRepo,
 		eventRecorder:    eventRecorder,
 		txManager:        txManager,
@@ -95,8 +99,8 @@ func (h *ReactTargetHandler) Handle(ctx context.Context, cmd ReactTargetCommand)
 	if feedErr != nil {
 		return nil, fmt.Errorf("get target feed item: %w", feedErr)
 	}
-	if feedItem == nil {
-		return nil, derror.ErrPostNotFound
+	if err := h.access.Check(ctx, cmd.UserID, feedItem); err != nil {
+		return nil, err
 	}
 
 	// 2. Kiểm tra người dùng tồn tại

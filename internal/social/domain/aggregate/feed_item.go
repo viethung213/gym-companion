@@ -1,6 +1,7 @@
 package aggregate
 
 import (
+	"slices"
 	"strings"
 	"time"
 
@@ -203,4 +204,10 @@ func (f *FeedItem) DecrementComment() {
 	if f.commentCount > 0 {
 		f.commentCount--
 	}
+}
+
+// VisibleTo applies post privacy before content or interactions are returned.
+func (f *FeedItem) VisibleTo(viewerID string, followsAuthor bool) bool {
+	signedIn := viewerID != ""
+	return slices.Contains(vo.ViewableVisibilities(signedIn && f.userID == viewerID, signedIn && followsAuthor), f.visibility)
 }

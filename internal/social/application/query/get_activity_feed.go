@@ -101,6 +101,12 @@ func (h *GetActivityFeedHandler) Handle(ctx context.Context, q GetActivityFeedQu
 		return nil, fmt.Errorf("get following ids: %w", err)
 	}
 
+	followed := make(map[string]bool, len(followingIDs))
+	for _, id := range followingIDs {
+		followed[id] = true
+	}
+	visible := func(item *aggregate.FeedItem) bool { return item.VisibleTo(q.CurrentUserID, followed[item.UserID()]) }
+
 	var feedItems []*aggregate.FeedItem
 	var nextCursor string
 
@@ -112,7 +118,7 @@ func (h *GetActivityFeedHandler) Handle(ctx context.Context, q GetActivityFeedQu
 			}, nil
 		}
 		var fetchErr error
-		feedItems, nextCursor, fetchErr = h.feedItemRepo.GetByAuthorIDs(ctx, followingIDs, q.PageSize, q.Cursor)
+		feedItems, nextCursor, fetchErr = h.feedItemRepo.GetByAuthorIDs(ctx, q.CurrentUserID, followingIDs, q.PageSize, q.Cursor)
 		if fetchErr != nil {
 			return nil, fmt.Errorf("fetch following feed items: %w", fetchErr)
 		}
@@ -128,7 +134,7 @@ func (h *GetActivityFeedHandler) Handle(ctx context.Context, q GetActivityFeedQu
 
 		var followingRepoCursor string
 		var fetchErr error
-		feedItems, followingRepoCursor, fetchErr = h.feedItemRepo.GetByAuthorIDs(ctx, authorIDs, fetchLimit, q.Cursor)
+		feedItems, followingRepoCursor, fetchErr = h.feedItemRepo.GetByAuthorIDs(ctx, q.CurrentUserID, authorIDs, fetchLimit, q.Cursor)
 		if fetchErr != nil {
 			return nil, fmt.Errorf("fetch feed items: %w", fetchErr)
 		}
@@ -157,8 +163,8 @@ func (h *GetActivityFeedHandler) Handle(ctx context.Context, q GetActivityFeedQu
 		}
 
 		var trendingItems []*aggregate.FeedItem
-		if needed > 0 && h.trendingCache != nil {
-			trendingItems = h.fetchTrendingItems(ctx, q.CurrentUserID, existingMap, needed)
+		if q.Cursor == "" && needed > 0 && h.trendingCache != nil {
+			trendingItems = h.fetchTrendingItems(ctx, q.CurrentUserID, existingMap, needed, visible)
 		}
 		// Trending posts are on the page too: the fresh-public top-up must skip them.
 		for _, item := range trendingItems {
@@ -178,7 +184,7 @@ func (h *GetActivityFeedHandler) Handle(ctx context.Context, q GetActivityFeedQu
 					if len(trendingItems) >= needed {
 						break
 					}
-					if existingMap[pubItem.ID()] {
+					if existingMap[pubItem.ID()] || !visible(pubItem) {
 						continue
 					}
 					existingMap[pubItem.ID()] = true
@@ -210,9 +216,7 @@ func (h *GetActivityFeedHandler) Handle(ctx context.Context, q GetActivityFeedQu
 				}
 				combined = appendUniqueItems(combined, publicItems)
 				pubCursor = pCursor
-				if pubCursor == "" && len(publicItems) > 0 {
-					pubCursor = publicItems[len(publicItems)-1].CreatedAt().Format("2006-01-02T15:04:05.000000Z07:00")
-				}
+
 			}
 		}
 
@@ -221,16 +225,11 @@ func (h *GetActivityFeedHandler) Handle(ctx context.Context, q GetActivityFeedQu
 		// bỏ qua bộ lọc Bloom Filter để lấy các bài viết công khai mới nhất, tránh màn hình trắng trơn.
 		if len(combined) == 0 {
 			emergencyItems, emCursor, emErr := h.feedItemRepo.GetPublicFeedItems(ctx, q.PageSize, q.Cursor)
-			if emErr == nil && len(emergencyItems) == 0 && q.Cursor != "" {
-				// Nếu phân trang cũ đã cạn kiệt, quay về đầu dòng thời gian công khai
-				emergencyItems, emCursor, emErr = h.feedItemRepo.GetPublicFeedItems(ctx, q.PageSize, "")
-			}
+
 			if emErr == nil && len(emergencyItems) > 0 {
 				combined = emergencyItems
 				pubCursor = emCursor
-				if pubCursor == "" {
-					pubCursor = emergencyItems[len(emergencyItems)-1].CreatedAt().Format("2006-01-02T15:04:05.000000Z07:00")
-				}
+
 			}
 		}
 
@@ -256,7 +255,7 @@ func (h *GetActivityFeedHandler) Handle(ctx context.Context, q GetActivityFeedQu
 		hasMoreFollowing := consumedFollowing < totalAvailableFollowing || followingRepoCursor != ""
 		if consumedFollowing > 0 && hasMoreFollowing {
 			lastFollowing := followingItems[consumedFollowing-1]
-			nextCursor = lastFollowing.CreatedAt().Format("2006-01-02T15:04:05.000000Z07:00")
+			nextCursor = repository.FeedCursor(lastFollowing.CreatedAt(), lastFollowing.ID())
 		} else if pubCursor != "" {
 			nextCursor = pubCursor
 		}
@@ -265,14 +264,21 @@ func (h *GetActivityFeedHandler) Handle(ctx context.Context, q GetActivityFeedQu
 		feedItems, adsUsed = h.withAds(ctx, feedItems, adsUsed)
 		nextCursor = joinAdCursor(adsUsed, nextCursor)
 
-		// Ghi nhận các bài viết đã trả về vào Bloom Filter
-		if h.bloomFilter != nil && len(feedItems) > 0 && q.CurrentUserID != "" {
-			returnedIDs := make([]string, len(feedItems))
-			for i, item := range feedItems {
-				returnedIDs[i] = item.ID()
-			}
-			_ = h.bloomFilter.AddSeen(ctx, q.CurrentUserID, returnedIDs, 3*24*time.Hour)
+	}
+
+	visibleItems := make([]*aggregate.FeedItem, 0, len(feedItems))
+	for _, item := range feedItems {
+		if visible(item) {
+			visibleItems = append(visibleItems, item)
 		}
+	}
+	feedItems = visibleItems
+	if forYou && h.bloomFilter != nil && len(feedItems) > 0 && q.CurrentUserID != "" {
+		returnedIDs := make([]string, 0, len(feedItems))
+		for _, item := range feedItems {
+			returnedIDs = append(returnedIDs, item.ID())
+		}
+		_ = h.bloomFilter.AddSeen(ctx, q.CurrentUserID, returnedIDs, 3*24*time.Hour)
 	}
 
 	// Lấy thông tin user (Tên, Avatar) và tương tác của current user theo batch
@@ -367,11 +373,16 @@ func (h *GetActivityFeedHandler) filterUnseenItems(
 	return filtered
 }
 
+// trendingHydrationFactor sizes each trending batch as a multiple of the
+// items still wanted, so hidden posts rarely force a second read.
+const trendingHydrationFactor = 3
+
 func (h *GetActivityFeedHandler) fetchTrendingItems(
 	ctx context.Context,
 	userID string,
 	excludeIDs map[string]bool,
 	count int,
+	visible func(*aggregate.FeedItem) bool,
 ) []*aggregate.FeedItem {
 	if h.trendingCache == nil || count <= 0 {
 		return nil
@@ -404,20 +415,34 @@ func (h *GetActivityFeedHandler) fetchTrendingItems(
 		unseenIDs = candidateIDs
 	}
 
-	if len(unseenIDs) > count {
-		unseenIDs = unseenIDs[:count]
-	}
-
 	if len(unseenIDs) == 0 {
 		return nil
 	}
-
-	hydrated, err := h.feedItemRepo.GetByIDs(ctx, unseenIDs)
-	if err != nil || len(hydrated) == 0 {
-		return nil
+	items := make([]*aggregate.FeedItem, 0, count)
+	batchSize := count * trendingHydrationFactor
+	for start := 0; start < len(unseenIDs) && len(items) < count; start += batchSize {
+		batch := unseenIDs[start:min(start+batchSize, len(unseenIDs))]
+		hydrated, err := h.feedItemRepo.GetByIDs(ctx, batch)
+		if err != nil {
+			return items
+		}
+		byID := make(map[string]*aggregate.FeedItem, len(hydrated))
+		for _, item := range hydrated {
+			if visible(item) {
+				byID[item.ID()] = item
+			}
+		}
+		for _, id := range batch {
+			if item := byID[id]; item != nil {
+				items = append(items, item)
+				delete(byID, id)
+				if len(items) == count {
+					break
+				}
+			}
+		}
 	}
-
-	return hydrated
+	return items
 }
 
 func interleaveFeed(following, trending []*aggregate.FeedItem) []*aggregate.FeedItem {

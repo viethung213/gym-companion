@@ -2,58 +2,34 @@ package query
 
 import (
 	"context"
-	"fmt"
 	"time"
 
-	"github.com/viethung213/gym-companion/internal/social/domain/derror"
 	"github.com/viethung213/gym-companion/internal/social/domain/entity"
 	"github.com/viethung213/gym-companion/internal/social/domain/repository"
-	"github.com/viethung213/gym-companion/internal/social/domain/vo"
+	"github.com/viethung213/gym-companion/internal/social/domain/service"
 )
 
 // GetFeedItemHandler reads one post for its detail page, as the viewer may see it.
 type GetFeedItemHandler struct {
-	feedItemRepo     repository.FeedItemRepository
-	followRepo       repository.FollowRepository
+	access           *service.FeedAccess
 	interactionRepo  repository.InteractionRepository
 	userSnapshotRepo repository.UserSnapshotRepository
 }
 
 func NewGetFeedItemHandler(
-	feedItemRepo repository.FeedItemRepository,
-	followRepo repository.FollowRepository,
+	access *service.FeedAccess,
 	interactionRepo repository.InteractionRepository,
 	userSnapshotRepo repository.UserSnapshotRepository,
 ) *GetFeedItemHandler {
-	return &GetFeedItemHandler{
-		feedItemRepo: feedItemRepo, followRepo: followRepo,
-		interactionRepo: interactionRepo, userSnapshotRepo: userSnapshotRepo,
-	}
+	return &GetFeedItemHandler{access: access, interactionRepo: interactionRepo, userSnapshotRepo: userSnapshotRepo}
 }
 
 // Handle returns derror.ErrPostNotFound both for a missing post and for one the
 // viewer may not see, so a hidden post is never revealed.
 func (h *GetFeedItemHandler) Handle(ctx context.Context, viewerID, feedItemID string) (*FeedItemDTO, error) {
-	item, err := h.feedItemRepo.GetByID(ctx, feedItemID)
+	item, err := h.access.Load(ctx, viewerID, feedItemID)
 	if err != nil {
-		return nil, fmt.Errorf("read feed item: %w", err)
-	}
-	if item == nil {
-		return nil, derror.ErrPostNotFound
-	}
-	if item.UserID() != viewerID {
-		switch item.Visibility() {
-		case vo.VisibilityPrivate:
-			return nil, derror.ErrPostNotFound
-		case vo.VisibilityFollowersOnly:
-			follows, err := h.followRepo.IsFollowing(ctx, viewerID, item.UserID())
-			if err != nil {
-				return nil, fmt.Errorf("check follow: %w", err)
-			}
-			if !follows {
-				return nil, derror.ErrPostNotFound
-			}
-		}
+		return nil, err
 	}
 
 	dto := &FeedItemDTO{

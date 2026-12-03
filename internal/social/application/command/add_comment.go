@@ -12,6 +12,7 @@ import (
 	"github.com/viethung213/gym-companion/internal/social/domain/entity"
 	"github.com/viethung213/gym-companion/internal/social/domain/event"
 	"github.com/viethung213/gym-companion/internal/social/domain/repository"
+	"github.com/viethung213/gym-companion/internal/social/domain/service"
 )
 
 type AddCommentCommand struct {
@@ -43,6 +44,7 @@ type AddCommentResult struct {
 type AddCommentHandler struct {
 	interactionRepo  repository.InteractionRepository
 	feedItemRepo     repository.FeedItemRepository
+	access           *service.FeedAccess
 	userSnapshotRepo repository.UserSnapshotRepository
 	eventRecorder    port.EventRecorder
 	txManager        port.TransactionManager
@@ -51,6 +53,7 @@ type AddCommentHandler struct {
 func NewAddCommentHandler(
 	interactionRepo repository.InteractionRepository,
 	feedItemRepo repository.FeedItemRepository,
+	access *service.FeedAccess,
 	userSnapshotRepo repository.UserSnapshotRepository,
 	eventRecorder port.EventRecorder,
 	txManager port.TransactionManager,
@@ -58,6 +61,7 @@ func NewAddCommentHandler(
 	return &AddCommentHandler{
 		interactionRepo:  interactionRepo,
 		feedItemRepo:     feedItemRepo,
+		access:           access,
 		userSnapshotRepo: userSnapshotRepo,
 		eventRecorder:    eventRecorder,
 		txManager:        txManager,
@@ -96,8 +100,8 @@ func (h *AddCommentHandler) Handle(ctx context.Context, cmd AddCommentCommand) (
 		if err != nil {
 			return fmt.Errorf("get target feed item: %w", err)
 		}
-		if feedItem == nil {
-			return derror.ErrPostNotFound
+		if err := h.access.Check(txCtx, cmd.UserID, feedItem); err != nil {
+			return err
 		}
 
 		// 2. Kiểm tra người dùng tồn tại và lấy thông tin hiển thị

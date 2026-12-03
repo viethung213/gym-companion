@@ -9,6 +9,7 @@ import (
 	"github.com/viethung213/gym-companion/internal/social/domain/aggregate"
 	"github.com/viethung213/gym-companion/internal/social/domain/derror"
 	"github.com/viethung213/gym-companion/internal/social/domain/entity"
+	"github.com/viethung213/gym-companion/internal/social/domain/service"
 	"github.com/viethung213/gym-companion/internal/social/domain/vo"
 )
 
@@ -36,12 +37,14 @@ func feedItemHandler(t *testing.T) *GetFeedItemHandler {
 	t.Helper()
 	r, _ := entity.NewReaction("r-1", "fan", "public", vo.ReactionTypeFire, time.Now())
 	return NewGetFeedItemHandler(
-		&queryMockFeedItemRepo{items: []*aggregate.FeedItem{
-			postWith(t, "public", vo.VisibilityPublic),
-			postWith(t, "followers", vo.VisibilityFollowersOnly),
-			postWith(t, "private", vo.VisibilityPrivate),
-		}},
-		&followPairs{queryMockFollowRepo: &queryMockFollowRepo{}, pairs: map[string]bool{"fan>author": true}},
+		service.NewFeedAccess(
+			&queryMockFeedItemRepo{items: []*aggregate.FeedItem{
+				postWith(t, "public", vo.VisibilityPublic),
+				postWith(t, "followers", vo.VisibilityFollowersOnly),
+				postWith(t, "private", vo.VisibilityPrivate),
+			}},
+			&followPairs{queryMockFollowRepo: &queryMockFollowRepo{}, pairs: map[string]bool{"fan>author": true}},
+		),
 		&queryMockInteractionRepo{reactions: []*entity.Reaction{r}},
 		&mockUserSnapshotRepo{users: map[string]*entity.UserSnapshot{
 			"author": entity.NewUserSnapshot("author", "Author Name", "https://img/a.png", "user", time.Time{}),
@@ -89,8 +92,7 @@ func TestGetFeedItem_SponsoredKeepsItsContent(t *testing.T) {
 	now := time.Now().UTC()
 	ad := testAd(t, "ad-1", "Winter sale", now)
 	h := NewGetFeedItemHandler(
-		&queryMockFeedItemRepo{items: []*aggregate.FeedItem{ad}},
-		&followPairs{queryMockFollowRepo: &queryMockFollowRepo{}},
+		service.NewFeedAccess(&queryMockFeedItemRepo{items: []*aggregate.FeedItem{ad}}, &followPairs{queryMockFollowRepo: &queryMockFollowRepo{}}),
 		&queryMockInteractionRepo{},
 		&mockUserSnapshotRepo{users: map[string]*entity.UserSnapshot{}},
 	)
