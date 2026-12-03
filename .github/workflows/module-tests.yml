@@ -40,6 +40,9 @@ jobs:
               - 'proto/buf.*'
               - 'proto/buf.gen.yaml'
               - 'internal/gen/**'
+              - 'internal/shared/**'
+              - 'internal/gateway/**'
+              - 'proto/contracts/**'
               - '.github/workflows/module-tests.yml'
             core_extra:
               - 'cmd/core/**'
@@ -61,7 +64,7 @@ jobs:
               - 'proto/contracts/supporting/exercise/**'
             gamification:
               - 'internal/gamification/**'
-              - 'proto/contracts/core/gamification/**'
+              - 'proto/contracts/supporting/gamification/**'
             notification:
               - 'internal/notification/**'
               - 'proto/contracts/generic/notification/**'
@@ -86,7 +89,7 @@ jobs:
       - name: Compute Target Modules Matrix
         id: set-modules
         run: |
-          ALL_MODULES='["audio","auth","coaching","exercise","gamification","notification","nutrition","profile","shared","social","solo_match","workout_execution"]'
+          ALL_MODULES='["audio","auth","coaching","exercise","gamification","gateway","notification","nutrition","profile","shared","social","solo_match","workout_execution"]'
           
           BUILD_CORE=false
           BUILD_AI=false
