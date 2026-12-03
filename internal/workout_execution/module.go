@@ -82,7 +82,7 @@ func Initialize(ctx context.Context, deps ModuleDeps) (*workoutGRPC.GRPCHandler,
 	startSessionHandler := command.NewStartWorkoutSessionHandler(sessionRepo, planClient, eventRecorder, txManager)
 	startScheduledSessionHandler := command.NewStartScheduledWorkoutSessionHandler(sessionRepo, eventRecorder, txManager)
 	logSetHandler := command.NewLogWorkoutSetHandler(sessionRepo, eventRecorder, txManager)
-	catalogClient := catalogclient.NewConnectCatalogClient(deps.GatewayURL, nil)
+	catalogClient := catalogclient.NewConnectCatalogClient(deps.GatewayURL, deps.InternalSecret, nil)
 	completeSessionHandler := command.NewCompleteWorkoutSessionHandler(sessionRepo, loadGuard, catalogClient, eventRecorder, txManager)
 	shareSessionHandler := command.NewShareWorkoutSessionHandler(sessionRepo, motionRepo, eventRecorder, txManager)
 	abortSessionHandler := command.NewAbortWorkoutSessionHandler(sessionRepo, eventRecorder, txManager)
