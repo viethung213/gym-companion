@@ -37,6 +37,32 @@ func (noOpenInvites) OpenByInviter(context.Context, string) (*entity.Invite, err
 	return nil, nil
 }
 
+type openInvite struct{}
+
+func (openInvite) OpenByInviter(_ context.Context, userID string) (*entity.Invite, error) {
+	return &entity.Invite{Code: "open-code", InviterID: userID}, nil
+}
+
+func TestJoinQueueWithAnOpenInviteReturnsAlreadyExists(t *testing.T) {
+	ctx := context.WithValue(context.Background(), middleware.UserIDKey, "user_1")
+	matchRepo := &mockMatchRepo{matches: make(map[string]*aggregate.SoloMatch)}
+	snapshotRepo := &mockSnapshotRepo{snapshots: make(map[string]*entity.UserSnapshot)}
+	queuePort := &mockQueuePort{eventCh: make(chan *port.MatchFoundEvent, 1)}
+	handler := transportgrpc.NewHandler(
+		command.NewJoinMatchmakingQueueHandler(queuePort, matchRepo, testPlayers{}, openInvite{}),
+		command.NewCancelMatchmakingHandler(queuePort),
+		query.NewGetSoloMatchByIDHandler(matchRepo, snapshotRepo),
+		query.NewGetUserMatchHistoryHandler(matchRepo, snapshotRepo),
+		snapshotRepo,
+		query.NewGetActiveMatchHandler(matchRepo, snapshotRepo),
+		nil,
+	)
+	err := handler.JoinQueue(&solomatchv1message.JoinQueueRequest{}, &mockStreamServer{ctx: ctx})
+	if status.Code(err) != codes.AlreadyExists {
+		t.Fatalf("got %v, want AlreadyExists", err)
+	}
+}
+
 func (m *mockMatchRepo) Save(ctx context.Context, match *aggregate.SoloMatch) error {
 	m.matches[match.ID()] = match
 	return nil

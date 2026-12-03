@@ -183,12 +183,17 @@ func inviteRPCError(ctx context.Context, err error) error {
 	case errors.Is(err, derror.ErrInvalidInviteCode), errors.Is(err, derror.ErrInvalidInvitee),
 		errors.Is(err, derror.ErrInviteSelf):
 		return status.Error(codes.InvalidArgument, err.Error())
+	case errors.Is(err, derror.ErrInviteRecipientChanged):
+		return status.Error(codes.AlreadyExists, derror.ErrInviteRecipientChanged.Error())
 	case errors.Is(err, derror.ErrInviteRateLimited):
 		return status.Error(codes.ResourceExhausted, err.Error())
 	case errors.Is(err, context.DeadlineExceeded), errors.Is(err, derror.ErrUserBusy):
 		return status.Error(codes.Unavailable, "solo invite is still processing")
 	case errors.Is(err, context.Canceled):
 		return status.Error(codes.Canceled, "solo invite request cancelled")
+	case errors.Is(err, derror.ErrInviteInconsistent):
+		slog.ErrorContext(ctx, "Solo invite result is inconsistent", "error", err)
+		return status.Error(codes.Internal, "solo invite request failed")
 	default:
 		slog.ErrorContext(ctx, "Solo invite request failed", "error", err)
 		return status.Error(codes.Unavailable, "solo invite temporarily unavailable")

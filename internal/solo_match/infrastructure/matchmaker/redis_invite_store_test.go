@@ -92,6 +92,27 @@ func TestInviteStore_CreateReusesAndReplacesOpenLink(t *testing.T) {
 	}
 }
 
+func TestInviteStore_ChangeRecipientRequiresReplacement(t *testing.T) {
+	store, _ := newInviteStore(t)
+	ctx := context.Background()
+	first := openInvite("K7Q2M9XA", "alice")
+	first.InviteeID = "bob"
+	createOpenInvite(t, store, ctx, first)
+	second := openInvite("NZ8AC7XP", "alice")
+	second.InviteeID = "chris"
+	if _, _, err := store.Create(ctx, second, false); !errors.Is(err, derror.ErrInviteRecipientChanged) {
+		t.Fatalf("changing the recipient without confirmation: %v", err)
+	}
+	current, err := store.OpenByInviter(ctx, "alice")
+	if err != nil || current == nil || current.Code != first.Code || current.InviteeID != "bob" {
+		t.Fatalf("unconfirmed replacement changed the open invite: %+v, %v", current, err)
+	}
+	got, replaced, err := store.Create(ctx, second, true)
+	if err != nil || got == nil || got.InviteeID != "chris" || replaced != first.Code {
+		t.Fatalf("confirmed replacement = %+v, %q, %v", got, replaced, err)
+	}
+}
+
 func TestInviteStore_ConcurrentCreateReturnsOneOpenLink(t *testing.T) {
 	store, _ := newInviteStore(t)
 	ctx := context.Background()
