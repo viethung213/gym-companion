@@ -29,7 +29,7 @@ type RuntimeRoute struct {
 	ServiceID  string
 	PathPrefix string
 	LB         *balancer.LoadBalancer
-	Proxies    sync.Map // map[string]*httputil.ReverseProxy
+	Proxies    sync.Map // map[string]http.Handler
 }
 
 // Gateway manages dynamic routing, reverse proxying, and authentication.
