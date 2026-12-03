@@ -16,14 +16,14 @@ func (s *fakeSigner) PresignImageUpload(_ context.Context, key, _ string) (strin
 	return "https://storage.example.com/upload/" + key + "?sig=1", "https://cdn.example.com/" + key, nil
 }
 
-func uploadHandler() (*CreateSponsoredImageUploadHandler, *fakeSigner) {
+func uploadHandler() (*CreateImageUploadHandler, *fakeSigner) {
 	signer := &fakeSigner{}
-	return NewCreateSponsoredImageUploadHandler(signer), signer
+	return NewCreateImageUploadHandler(signer), signer
 }
 
 func TestImageUpload_AnyUserCanUpload(t *testing.T) {
 	h, signer := uploadHandler()
-	if _, _, err := h.Handle(context.Background(), "user-1", "a.png", "image/png"); err != nil {
+	if _, _, err := h.Handle(context.Background(), "user-1", "image/png"); err != nil {
 		t.Fatalf("err = %v, want nil for a regular user", err)
 	}
 	if len(signer.keys) != 1 || !strings.HasPrefix(signer.keys[0], "user-1/") {
@@ -34,21 +34,21 @@ func TestImageUpload_AnyUserCanUpload(t *testing.T) {
 func TestImageUpload_OnlyImages(t *testing.T) {
 	h, _ := uploadHandler()
 	for _, ct := range []string{"image/gif", "application/pdf", "text/html", ""} {
-		if _, _, err := h.Handle(context.Background(), "brand-1", "x", ct); !errors.Is(err, derror.ErrInvalidSponsoredContent) {
-			t.Errorf("%q: err = %v, want ErrInvalidSponsoredContent", ct, err)
+		if _, _, err := h.Handle(context.Background(), "brand-1", ct); !errors.Is(err, derror.ErrInvalidImageType) {
+			t.Errorf("%q: err = %v, want ErrInvalidImageType", ct, err)
 		}
 	}
 }
 
 func TestImageUpload_KeyIsTheServersChoice(t *testing.T) {
 	h, signer := uploadHandler()
-	upload, public, err := h.Handle(context.Background(), "brand-1", "../../etc/passwd.webp", "image/webp")
+	upload, public, err := h.Handle(context.Background(), "brand-1", "image/webp")
 	if err != nil {
 		t.Fatal(err)
 	}
 	key := signer.keys[0]
 	if !strings.HasPrefix(key, "brand-1/") || !strings.HasSuffix(key, ".webp") || strings.Contains(key, "..") || strings.Count(key, "/") != 1 {
-		t.Errorf("key = %q, want brand-1/<random>.webp whatever the file name", key)
+		t.Errorf("key = %q, want brand-1/<random>.webp", key)
 	}
 	if !strings.Contains(upload, key) || public != "https://cdn.example.com/"+key {
 		t.Errorf("urls = %s, %s", upload, public)

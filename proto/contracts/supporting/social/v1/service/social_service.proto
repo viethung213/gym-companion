@@ -135,9 +135,10 @@ service SocialService {
     };
   }
 
-  rpc CreateSponsoredImageUpload (contracts.supporting.social.v1.message.CreateSponsoredImageUploadRequest) returns (contracts.supporting.social.v1.message.CreateSponsoredImageUploadResponse) {
+  // Presigned URL để người dùng đã đăng nhập upload ảnh (ảnh bài viết, ảnh bìa quảng cáo) thẳng lên storage
+  rpc CreateImageUpload (contracts.supporting.social.v1.message.CreateImageUploadRequest) returns (contracts.supporting.social.v1.message.CreateImageUploadResponse) {
     option (google.api.http) = {
-      post: "/api/v1/social/sponsored-posts/image-uploads"
+      post: "/api/v1/social/image-uploads"
       body: "*"
     };
   }

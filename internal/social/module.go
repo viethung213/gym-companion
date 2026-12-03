@@ -151,10 +151,10 @@ func Initialize(ctx context.Context, deps ModuleDeps) (*socialGRPC.GRPCHandler, 
 		Update: command.NewUpdateSponsoredPostHandler(feedItemRepo, userSnapshotRepo, txManager, time.Now),
 		End:    command.NewEndSponsoredPostHandler(feedItemRepo, userSnapshotRepo, txManager, time.Now),
 		List:   query.NewListMySponsoredPostsHandler(feedItemRepo, userSnapshotRepo, time.Now),
-		Upload: command.NewCreateSponsoredImageUploadHandler(
+	}).WithGetFeedItem(query.NewGetFeedItemHandler(feedAccess, interactionRepo, userSnapshotRepo)).
+		WithImageUpload(command.NewCreateImageUploadHandler(
 			sharedStorage.NewS3Presigner(sharedStorage.S3ConfigFromEnv()).WithPrefix("social"),
-		),
-	}).WithGetFeedItem(query.NewGetFeedItemHandler(feedAccess, interactionRepo, userSnapshotRepo))
+		))
 
 	// Background workers (Kafka publisher & consumers)
 	var kafkaPub *socialKafka.Publisher

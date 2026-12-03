@@ -89,8 +89,7 @@ func sponsoredHandler() *socialGRPC.GRPCHandler {
 		Update: command.NewUpdateSponsoredPostHandler(repo, users, &mockTx{}, now),
 		End:    command.NewEndSponsoredPostHandler(repo, users, &mockTx{}, now),
 		List:   query.NewListMySponsoredPostsHandler(repo, users, now),
-		Upload: command.NewCreateSponsoredImageUploadHandler(adSigner{}),
-	})
+	}).WithImageUpload(command.NewCreateImageUploadHandler(adSigner{}))
 }
 
 func adRequest(ctaURL string) *socialv1message.CreateSponsoredPostRequest {
@@ -154,12 +153,12 @@ func TestSponsoredRPC_ErrorCodes(t *testing.T) {
 		t.Errorf("missing ad: %v, want NotFound", err)
 	}
 	for _, ctx := range []context.Context{brandCtx, userCtx} {
-		up, err := h.CreateSponsoredImageUpload(ctx, &socialv1message.CreateSponsoredImageUploadRequest{FileName: "a.png", ContentType: "image/png"})
+		up, err := h.CreateImageUpload(ctx, &socialv1message.CreateImageUploadRequest{FileName: "a.png", ContentType: "image/png"})
 		if err != nil || up.GetUploadUrl() == "" || up.GetPublicUrl() == "" {
 			t.Errorf("upload = %v, %v", up, err)
 		}
 	}
-	if _, err := h.CreateSponsoredImageUpload(context.Background(), &socialv1message.CreateSponsoredImageUploadRequest{FileName: "a.png", ContentType: "image/png"}); connectCode(err) != connect.CodeUnauthenticated {
+	if _, err := h.CreateImageUpload(context.Background(), &socialv1message.CreateImageUploadRequest{FileName: "a.png", ContentType: "image/png"}); connectCode(err) != connect.CodeUnauthenticated {
 		t.Errorf("anonymous upload: %v, want Unauthenticated", err)
 	}
 }
