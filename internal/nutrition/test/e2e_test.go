@@ -112,8 +112,15 @@ func TestE2E_FullUserJourney(t *testing.T) {
 		t.Fatal("[Step 2] expected non-empty food_item_id")
 	}
 
-	// ── Step 3: ApproveFoodItem ───────────────────────────────────────────────
-	approveResp, err := handler.ApproveFoodItem(ctx, &nutritionv1msg.ApproveFoodItemRequest{
+	// ── Step 3: ApproveFoodItem (Admin only) ──────────────────────────────────
+	if _, err = handler.ApproveFoodItem(ctx, &nutritionv1msg.ApproveFoodItemRequest{
+		FoodItemId: createResp.GetFoodItemId(),
+	}); grpcstatus.Code(err) != codes.PermissionDenied {
+		t.Fatalf("[Step 3] non-admin ApproveFoodItem: got code %v, want %v", grpcstatus.Code(err), codes.PermissionDenied)
+	}
+
+	adminCtx := middleware.WithActor(context.Background(), "e2e-admin-1", "Admin")
+	approveResp, err := handler.ApproveFoodItem(adminCtx, &nutritionv1msg.ApproveFoodItemRequest{
 		FoodItemId: createResp.GetFoodItemId(),
 	})
 	if err != nil {
@@ -194,9 +201,27 @@ func TestE2E_Validation_AllEndpoints(t *testing.T) {
 			codes.Unauthenticated,
 		},
 		{
+			"ApproveFoodItem unauthenticated",
+			func() error {
+				_, err := handler.ApproveFoodItem(ctx, &nutritionv1msg.ApproveFoodItemRequest{FoodItemId: "food-1"})
+				return err
+			},
+			codes.Unauthenticated,
+		},
+		{
+			"ApproveFoodItem non-admin forbidden",
+			func() error {
+				userCtx := middleware.WithActor(ctx, "e2e-member-1", "User")
+				_, err := handler.ApproveFoodItem(userCtx, &nutritionv1msg.ApproveFoodItemRequest{FoodItemId: "food-1"})
+				return err
+			},
+			codes.PermissionDenied,
+		},
+		{
 			"ApproveFoodItem empty food_item_id",
 			func() error {
-				_, err := handler.ApproveFoodItem(ctx, &nutritionv1msg.ApproveFoodItemRequest{FoodItemId: ""})
+				adminCtx := middleware.WithActor(ctx, "e2e-admin-1", "Admin")
+				_, err := handler.ApproveFoodItem(adminCtx, &nutritionv1msg.ApproveFoodItemRequest{FoodItemId: ""})
 				return err
 			},
 			codes.InvalidArgument,

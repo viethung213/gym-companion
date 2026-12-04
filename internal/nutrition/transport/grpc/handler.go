@@ -241,6 +241,13 @@ func (h *GRPCHandler) CreateFoodItem(ctx context.Context, req *nutritionv1msg.Cr
 }
 
 func (h *GRPCHandler) ApproveFoodItem(ctx context.Context, req *nutritionv1msg.ApproveFoodItemRequest) (*nutritionv1msg.ApproveFoodItemResponse, error) {
+	if _, err := middleware.RequireAdmin(ctx); err != nil {
+		if errors.Is(err, middleware.ErrForbidden) {
+			return nil, status.Error(codes.PermissionDenied, "admin permission required")
+		}
+		return nil, status.Error(codes.Unauthenticated, "authentication required")
+	}
+
 	if req.GetFoodItemId() == "" {
 		return nil, status.Error(codes.InvalidArgument, "food_item_id is required")
 	}
