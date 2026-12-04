@@ -6,7 +6,7 @@ import (
 	"time"
 
 	"github.com/viethung213/gym-companion/internal/solo_match/application/port"
-	"github.com/viethung213/gym-companion/internal/solo_match/domain/event"
+	"github.com/viethung213/gym-companion/internal/solo_match/domain/aggregate"
 	"github.com/viethung213/gym-companion/internal/solo_match/domain/repository"
 	"github.com/viethung213/gym-companion/internal/solo_match/domain/service"
 	valueobject "github.com/viethung213/gym-companion/internal/solo_match/domain/value_object"
@@ -69,56 +69,21 @@ func (h *RecordParticipantResultHandler) Handle(ctx context.Context, cmd RecordP
 			return fmt.Errorf("save match: %w", err)
 		}
 
-		if match.Status() == valueobject.MatchStatusCompleted {
-			p1 := match.Participants()[0]
-			p2 := match.Participants()[1]
-			var botUserID string
-			if h.botRepo != nil {
-				isBot1, bErr := h.botRepo.IsBot(txCtx, p1.UserID())
-				if bErr != nil {
-					return fmt.Errorf("check p1 is bot: %w", bErr)
-				}
-				if isBot1 {
-					botUserID = p1.UserID()
-				} else {
-					isBot2, bErr := h.botRepo.IsBot(txCtx, p2.UserID())
-					if bErr != nil {
-						return fmt.Errorf("check p2 is bot: %w", bErr)
-					}
-					if isBot2 {
-						botUserID = p2.UserID()
-					}
-				}
-			}
-
-			winnerID := ""
-			if match.WinnerID() != nil {
-				winnerID = *match.WinnerID()
-			}
-
-			endedAt := time.Now().UTC()
-			if match.EndedAt() != nil {
-				endedAt = *match.EndedAt()
-			}
-
-			ev := &event.SoloMatchCompleted{
-				MatchID:       match.ID(),
-				ExerciseID:    match.ExerciseID(),
-				ChallengeType: match.ChallengeType().String(),
-				WinnerID:      winnerID,
-				IsDraw:        match.IsDraw(),
-				Player1ID:     p1.UserID(),
-				Player1Score:  p1.Score().Value(),
-				Player2ID:     p2.UserID(),
-				Player2Score:  p2.Score().Value(),
-				BotUserID:     botUserID,
-				CompletedAt:   endedAt,
-			}
-			if err := h.eventRecorder.RecordEvents(txCtx, []any{ev}); err != nil {
-				return fmt.Errorf("record outbox event: %w", err)
-			}
+		if match.Status() != valueobject.MatchStatusCompleted {
+			return nil
 		}
-
-		return nil
+		return h.recordCompletion(txCtx, match, completedAt)
 	})
+}
+
+func (h *RecordParticipantResultHandler) recordCompletion(ctx context.Context, match *aggregate.SoloMatch, completedAt time.Time) error {
+	botUserID, err := botParticipantID(ctx, h.botRepo, match)
+	if err != nil {
+		return err
+	}
+	completed := completedEvent(match, botUserID, endedAtOf(match, completedAt))
+	if err := h.eventRecorder.RecordEvents(ctx, []any{completed}); err != nil {
+		return fmt.Errorf("record outbox event: %w", err)
+	}
+	return nil
 }

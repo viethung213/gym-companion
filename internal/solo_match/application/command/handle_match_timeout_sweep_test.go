@@ -8,6 +8,7 @@ import (
 
 	"github.com/viethung213/gym-companion/internal/solo_match/application/command"
 	"github.com/viethung213/gym-companion/internal/solo_match/domain/aggregate"
+	"github.com/viethung213/gym-companion/internal/solo_match/domain/event"
 	"github.com/viethung213/gym-companion/internal/solo_match/domain/service"
 	valueobject "github.com/viethung213/gym-companion/internal/solo_match/domain/value_object"
 )
@@ -16,12 +17,13 @@ import (
 type sweepRaceRepo struct {
 	timeoutMatchRepoMock
 	unready    []*aggregate.SoloMatch
+	unreadyErr error
 	inProgress []*aggregate.SoloMatch
 	saved      int
 }
 
 func (r *sweepRaceRepo) FindUnreadyExpiredMatches(context.Context, time.Time, int) ([]*aggregate.SoloMatch, error) {
-	return r.unready, nil
+	return r.unready, r.unreadyErr
 }
 
 func (r *sweepRaceRepo) FindExpiredInProgressMatches(context.Context, time.Time, int) ([]*aggregate.SoloMatch, error) {
@@ -107,5 +109,60 @@ func TestHandleMatchTimeout_BotLookupFailureRecordsNothing(t *testing.T) {
 	}
 	if len(pub.events) != 0 {
 		t.Fatalf("events recorded without knowing whether the loser is a bot: %d", len(pub.events))
+	}
+}
+
+type botSet map[string]bool
+
+func (b botSet) IsBot(_ context.Context, userID string) (bool, error) { return b[userID], nil }
+
+func (b botSet) GetRandomBotUserID(context.Context) (string, error) { return "", nil }
+
+func TestHandleMatchTimeout_ReportsTheBotWhenTheBotWon(t *testing.T) {
+	ctx := context.Background()
+	now := time.Now().UTC()
+	match := pendingMatch(t, "m_botwin", now)
+	must(t, match.ActivateRoom(now))
+	must(t, match.RecordParticipantResult("user_1", 10, now.Add(time.Minute), service.NewMatchResolver()))
+	repo := &timeoutMatchRepoMock{matches: map[string]*aggregate.SoloMatch{"m_botwin": match}}
+	pub := &timeoutEventPubMock{}
+
+	err := command.NewHandleMatchTimeoutHandler(repo, pub, &timeoutTxManagerMock{}, botSet{"user_1": true}).
+		Handle(ctx, command.HandleMatchTimeoutCommand{Now: now.Add(40 * time.Minute), Limit: 10})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if len(pub.events) != 2 {
+		t.Fatalf("expected Forfeited + Completed, got %d events", len(pub.events))
+	}
+	forfeited, ok1 := pub.events[0].(*event.SoloMatchForfeited)
+	completed, ok2 := pub.events[1].(*event.SoloMatchCompleted)
+	if !ok1 || !ok2 || forfeited.BotUserID != "user_1" || completed.BotUserID != "user_1" {
+		t.Fatalf("bot winner not reported: %+v %+v", pub.events[0], pub.events[1])
+	}
+	if forfeited.ForfeitedByID != "user_2" || forfeited.WinnerID != "user_1" {
+		t.Errorf("unexpected forfeit roles: %+v", forfeited)
+	}
+}
+
+func TestHandleMatchTimeout_OneLookupFailureDoesNotSkipTheOtherSweep(t *testing.T) {
+	ctx := context.Background()
+	now := time.Now().UTC()
+	stuck := pendingMatch(t, "m_stuck", now)
+	must(t, stuck.ActivateRoom(now))
+	lookupErr := errors.New("db down")
+	repo := &sweepRaceRepo{
+		timeoutMatchRepoMock: timeoutMatchRepoMock{matches: map[string]*aggregate.SoloMatch{"m_stuck": stuck}},
+		unreadyErr:           lookupErr,
+		inProgress:           []*aggregate.SoloMatch{stuck},
+	}
+
+	err := command.NewHandleMatchTimeoutHandler(repo, &timeoutEventPubMock{}, &timeoutTxManagerMock{}).
+		Handle(ctx, command.HandleMatchTimeoutCommand{Now: now.Add(40 * time.Minute), Limit: 10})
+	if !errors.Is(err, lookupErr) {
+		t.Fatalf("lookup failure must reach the worker, got %v", err)
+	}
+	if stuck.Status() != valueobject.MatchStatusCancelled {
+		t.Errorf("in-progress sweep was skipped: status %s", stuck.Status())
 	}
 }

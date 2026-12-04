@@ -56,33 +56,40 @@ func (h *HandleMatchTimeoutHandler) Handle(ctx context.Context, cmd HandleMatchT
 		limit = 50
 	}
 
-	// 1. Hủy các trận PENDING_READY quá hạn ready_deadline (60s check-in window)
-	unreadyMatches, uErr := h.matchRepo.FindUnreadyExpiredMatches(ctx, now, limit)
-	if uErr != nil {
-		return fmt.Errorf("find unready expired matches: %w", uErr)
-	}
-	for _, listed := range unreadyMatches {
-		if err := h.cancelNoShow(ctx, listed.ID(), now); err != nil {
-			slog.ErrorContext(ctx, "Failed to cancel expired match", slog.String("match_id", listed.ID()), slog.Any("error", err))
-		}
-	}
-
-	// 2. Xử lý các trận IN_PROGRESS quá thời gian tối đa (mặc định 35 phút)
 	inProgressThreshold := cmd.InProgressThreshold
 	if inProgressThreshold <= 0 {
 		inProgressThreshold = 35 * time.Minute
 	}
-	expiredMatches, eErr := h.matchRepo.FindExpiredInProgressMatches(ctx, now.Add(-inProgressThreshold), limit)
-	if eErr != nil {
-		slog.ErrorContext(ctx, "Find expired in-progress matches error", slog.Any("error", eErr))
-		return nil
+
+	// Hai lượt quét độc lập: lượt này lỗi không được chặn lượt kia.
+	return errors.Join(
+		h.sweep(ctx, "unready", now, func() ([]*aggregate.SoloMatch, error) {
+			return h.matchRepo.FindUnreadyExpiredMatches(ctx, now, limit)
+		}, h.cancelNoShow),
+		h.sweep(ctx, "in-progress", now, func() ([]*aggregate.SoloMatch, error) {
+			return h.matchRepo.FindExpiredInProgressMatches(ctx, now.Add(-inProgressThreshold), limit)
+		}, h.timeoutInProgress),
+	)
+}
+
+// sweep settles each listed match in its own transaction; one failing match is logged and does not stop the rest.
+func (h *HandleMatchTimeoutHandler) sweep(
+	ctx context.Context,
+	kind string,
+	now time.Time,
+	list func() ([]*aggregate.SoloMatch, error),
+	settle func(ctx context.Context, matchID string, now time.Time) error,
+) error {
+	matches, err := list()
+	if err != nil {
+		return fmt.Errorf("find %s expired matches: %w", kind, err)
 	}
-	for _, listed := range expiredMatches {
-		if err := h.timeoutInProgress(ctx, listed.ID(), now); err != nil {
-			slog.ErrorContext(ctx, "Failed to timeout expired in-progress match", slog.String("match_id", listed.ID()), slog.Any("error", err))
+	for _, listed := range matches {
+		if err := settle(ctx, listed.ID(), now); err != nil {
+			slog.ErrorContext(ctx, "Failed to settle expired match",
+				slog.String("kind", kind), slog.String("match_id", listed.ID()), slog.Any("error", err))
 		}
 	}
-
 	return nil
 }
 
@@ -147,28 +154,16 @@ func (h *HandleMatchTimeoutHandler) timeoutInProgress(ctx context.Context, match
 
 // recordTimeoutForfeit records the forfeit and completion of a match where only one player finished in time.
 func (h *HandleMatchTimeoutHandler) recordTimeoutForfeit(ctx context.Context, match *aggregate.SoloMatch, now time.Time) error {
-	endedAt := now.UTC()
-	winnerID := ""
-	if match.WinnerID() != nil {
-		winnerID = *match.WinnerID()
+	botUserID, err := botParticipantID(ctx, h.botRepo, match)
+	if err != nil {
+		return err
 	}
-	p1, p2 := match.Participants()[0], match.Participants()[1]
-	forfeitedByID := p1.UserID()
+	winnerID := winnerIDOf(match)
+	forfeitedByID := match.Participants()[0].UserID()
 	if forfeitedByID == winnerID {
-		forfeitedByID = p2.UserID()
+		forfeitedByID = match.Participants()[1].UserID()
 	}
-
-	var botUserID string
-	if h.botRepo != nil && winnerID != "" {
-		isBot, err := h.botRepo.IsBot(ctx, forfeitedByID)
-		if err != nil {
-			return fmt.Errorf("check forfeited player is bot: %w", err)
-		}
-		if isBot {
-			botUserID = forfeitedByID
-		}
-	}
-
+	endedAt := endedAtOf(match, now)
 	return h.eventRecorder.RecordEvents(ctx, []any{
 		&event.SoloMatchForfeited{
 			MatchID:       match.ID(),
@@ -178,17 +173,6 @@ func (h *HandleMatchTimeoutHandler) recordTimeoutForfeit(ctx context.Context, ma
 			Reason:        event.ReasonInProgressTimeout,
 			ForfeitedAt:   endedAt,
 		},
-		&event.SoloMatchCompleted{
-			MatchID:       match.ID(),
-			ExerciseID:    match.ExerciseID(),
-			ChallengeType: match.ChallengeType().String(),
-			WinnerID:      winnerID,
-			Player1ID:     p1.UserID(),
-			Player1Score:  p1.Score().Value(),
-			Player2ID:     p2.UserID(),
-			Player2Score:  p2.Score().Value(),
-			BotUserID:     botUserID,
-			CompletedAt:   endedAt,
-		},
+		completedEvent(match, botUserID, endedAt),
 	})
 }
