@@ -2,6 +2,7 @@ package command_test
 
 import (
 	"context"
+	"errors"
 	"testing"
 	"time"
 
@@ -38,7 +39,7 @@ func TestHandleMatchTimeout_DoesNotOverwriteConcurrentChanges(t *testing.T) {
 
 	t.Run("a match activated after the sweep listed it is not cancelled", func(t *testing.T) {
 		activated := pendingMatch(t, "m_race", now)
-		_ = activated.ActivateRoom(now.Add(59 * time.Second))
+		must(t, activated.ActivateRoom(now.Add(59*time.Second)))
 		repo := &sweepRaceRepo{
 			timeoutMatchRepoMock: timeoutMatchRepoMock{matches: map[string]*aggregate.SoloMatch{"m_race": activated}},
 			unready:              []*aggregate.SoloMatch{pendingMatch(t, "m_race", now)},
@@ -61,11 +62,11 @@ func TestHandleMatchTimeout_DoesNotOverwriteConcurrentChanges(t *testing.T) {
 	t.Run("a match finished after the sweep listed it keeps its result", func(t *testing.T) {
 		resolver := service.NewMatchResolver()
 		finished := pendingMatch(t, "m_done", now)
-		_ = finished.ActivateRoom(now)
-		_ = finished.RecordParticipantResult("user_1", 10, now.Add(time.Minute), resolver)
-		_ = finished.RecordParticipantResult("user_2", 5, now.Add(time.Minute), resolver)
+		must(t, finished.ActivateRoom(now))
+		must(t, finished.RecordParticipantResult("user_1", 10, now.Add(time.Minute), resolver))
+		must(t, finished.RecordParticipantResult("user_2", 5, now.Add(time.Minute), resolver))
 		stale := pendingMatch(t, "m_done", now)
-		_ = stale.ActivateRoom(now)
+		must(t, stale.ActivateRoom(now))
 		repo := &sweepRaceRepo{
 			timeoutMatchRepoMock: timeoutMatchRepoMock{matches: map[string]*aggregate.SoloMatch{"m_done": finished}},
 			inProgress:           []*aggregate.SoloMatch{stale},
@@ -81,4 +82,30 @@ func TestHandleMatchTimeout_DoesNotOverwriteConcurrentChanges(t *testing.T) {
 			t.Fatalf("sweep overwrote a finished match: saves=%d events=%d", repo.saved, len(pub.events))
 		}
 	})
+}
+
+type failingBotRepo struct{ err error }
+
+func (r failingBotRepo) IsBot(context.Context, string) (bool, error) { return false, r.err }
+
+func (r failingBotRepo) GetRandomBotUserID(context.Context) (string, error) { return "", r.err }
+
+func TestHandleMatchTimeout_BotLookupFailureRecordsNothing(t *testing.T) {
+	ctx := context.Background()
+	now := time.Now().UTC()
+	resolver := service.NewMatchResolver()
+	match := pendingMatch(t, "m_bot", now)
+	must(t, match.ActivateRoom(now))
+	must(t, match.RecordParticipantResult("user_1", 10, now.Add(time.Minute), resolver))
+	repo := &timeoutMatchRepoMock{matches: map[string]*aggregate.SoloMatch{"m_bot": match}}
+	pub := &timeoutEventPubMock{}
+
+	err := command.NewHandleMatchTimeoutHandler(repo, pub, &timeoutTxManagerMock{}, failingBotRepo{err: errors.New("db down")}).
+		Handle(ctx, command.HandleMatchTimeoutCommand{Now: now.Add(40 * time.Minute), Limit: 10})
+	if err != nil {
+		t.Fatalf("a sweep logs per-match failures, got %v", err)
+	}
+	if len(pub.events) != 0 {
+		t.Fatalf("events recorded without knowing whether the loser is a bot: %d", len(pub.events))
+	}
 }

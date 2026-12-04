@@ -9,7 +9,6 @@ import (
 	"github.com/viethung213/gym-companion/internal/solo_match/application/command"
 	"github.com/viethung213/gym-companion/internal/solo_match/domain/aggregate"
 	"github.com/viethung213/gym-companion/internal/solo_match/domain/derror"
-	"github.com/viethung213/gym-companion/internal/solo_match/domain/entity"
 	"github.com/viethung213/gym-companion/internal/solo_match/domain/event"
 	valueobject "github.com/viethung213/gym-companion/internal/solo_match/domain/value_object"
 )
@@ -22,19 +21,11 @@ func TestLeaveMatchHandler(t *testing.T) {
 		t.Helper()
 		repo := &abortMatchRepoMock{matches: make(map[string]*aggregate.SoloMatch)}
 		pub := &abortEventPubMock{}
-		p1, _ := entity.NewMatchParticipant("p_1", "m_leave", "user_1")
-		p2, _ := entity.NewMatchParticipant("p_2", "m_leave", "user_2")
-		match, err := aggregate.NewSoloMatchWithSource(
-			"m_leave", "ex_pushup", "Push-Up", valueobject.ChallengeTypeReps,
-			[]*entity.MatchParticipant{p1, p2}, valueobject.MatchSourceQueue, now,
-		)
-		if err != nil {
-			t.Fatalf("NewSoloMatch err: %v", err)
-		}
+		match := pendingMatch(t, "m_leave", now)
 		if started {
-			_ = match.ActivateRoom(now)
+			must(t, match.ActivateRoom(now))
 		}
-		_ = repo.Save(ctx, match)
+		must(t, repo.Save(ctx, match))
 		return command.NewLeaveMatchHandler(repo, pub, &abortTxManagerMock{}), repo, pub
 	}
 
@@ -51,7 +42,7 @@ func TestLeaveMatchHandler(t *testing.T) {
 			t.Fatalf("expected 1 event, got %d", len(pub.events))
 		}
 		ev, ok := pub.events[0].(*event.SoloMatchCancelled)
-		if !ok || ev.MatchID != "m_leave" || ev.Reason != command.CancelReasonParticipantLeft || !ev.CancelledAt.Equal(now) {
+		if !ok || ev.MatchID != "m_leave" || ev.Reason != event.ReasonParticipantLeft || !ev.CancelledAt.Equal(now) {
 			t.Errorf("unexpected event %+v", pub.events[0])
 		}
 	})

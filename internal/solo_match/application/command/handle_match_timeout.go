@@ -2,12 +2,14 @@ package command
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"time"
 
 	"github.com/viethung213/gym-companion/internal/solo_match/application/port"
 	"github.com/viethung213/gym-companion/internal/solo_match/domain/aggregate"
+	"github.com/viethung213/gym-companion/internal/solo_match/domain/derror"
 	"github.com/viethung213/gym-companion/internal/solo_match/domain/event"
 	"github.com/viethung213/gym-companion/internal/solo_match/domain/repository"
 	valueobject "github.com/viethung213/gym-companion/internal/solo_match/domain/value_object"
@@ -91,13 +93,24 @@ func (h *HandleMatchTimeoutHandler) cancelNoShow(ctx context.Context, matchID st
 		if err != nil {
 			return fmt.Errorf("find match: %w", err)
 		}
-		if match == nil || match.CancelOnNoShow(now) != nil {
+		if match == nil {
 			return nil
+		}
+		if err := match.CancelOnNoShow(now); err != nil {
+			if errors.Is(err, derror.ErrMatchNotPendingReady) || errors.Is(err, derror.ErrMatchNotTimedOutYet) {
+				return nil
+			}
+			return fmt.Errorf("cancel no-show match: %w", err)
 		}
 		if err := h.matchRepo.Save(txCtx, match); err != nil {
 			return fmt.Errorf("save match: %w", err)
 		}
-		return h.eventRecorder.RecordEvents(txCtx, []any{matchCancelledEvent(match, CancelReasonReadyTimeout, now)})
+		cancelled := &event.SoloMatchCancelled{
+			MatchID:     match.ID(),
+			Reason:      event.ReasonReadyTimeout,
+			CancelledAt: now.UTC(),
+		}
+		return h.eventRecorder.RecordEvents(txCtx, []any{cancelled})
 	})
 }
 
@@ -108,24 +121,36 @@ func (h *HandleMatchTimeoutHandler) timeoutInProgress(ctx context.Context, match
 		if err != nil {
 			return fmt.Errorf("find match: %w", err)
 		}
-		if match == nil || match.TimeoutInProgress(now) != nil {
+		if match == nil {
 			return nil
+		}
+		if err := match.TimeoutInProgress(now); err != nil {
+			if errors.Is(err, derror.ErrMatchNotActive) {
+				return nil
+			}
+			return fmt.Errorf("timeout in-progress match: %w", err)
 		}
 		if err := h.matchRepo.Save(txCtx, match); err != nil {
 			return fmt.Errorf("save match: %w", err)
 		}
 		if match.Status() != valueobject.MatchStatusForfeited {
-			return h.eventRecorder.RecordEvents(txCtx, []any{matchCancelledEvent(match, CancelReasonInProgressTimeout, now)})
+			cancelled := &event.SoloMatchCancelled{
+				MatchID:     match.ID(),
+				Reason:      event.ReasonInProgressTimeout,
+				CancelledAt: now.UTC(),
+			}
+			return h.eventRecorder.RecordEvents(txCtx, []any{cancelled})
 		}
-		return h.eventRecorder.RecordEvents(txCtx, h.timeoutForfeitEvents(txCtx, match, now))
+		events, err := h.timeoutForfeitEvents(txCtx, match, now)
+		if err != nil {
+			return err
+		}
+		return h.eventRecorder.RecordEvents(txCtx, events)
 	})
 }
 
-func (h *HandleMatchTimeoutHandler) timeoutForfeitEvents(ctx context.Context, match *aggregate.SoloMatch, now time.Time) []any {
+func (h *HandleMatchTimeoutHandler) timeoutForfeitEvents(ctx context.Context, match *aggregate.SoloMatch, now time.Time) ([]any, error) {
 	endedAt := now.UTC()
-	if match.EndedAt() != nil {
-		endedAt = *match.EndedAt()
-	}
 	winnerID := ""
 	if match.WinnerID() != nil {
 		winnerID = *match.WinnerID()
@@ -138,7 +163,11 @@ func (h *HandleMatchTimeoutHandler) timeoutForfeitEvents(ctx context.Context, ma
 
 	var botUserID string
 	if h.botRepo != nil && winnerID != "" {
-		if isBot, _ := h.botRepo.IsBot(ctx, forfeitedByID); isBot {
+		isBot, err := h.botRepo.IsBot(ctx, forfeitedByID)
+		if err != nil {
+			return nil, fmt.Errorf("check forfeited player is bot: %w", err)
+		}
+		if isBot {
 			botUserID = forfeitedByID
 		}
 	}
@@ -149,7 +178,7 @@ func (h *HandleMatchTimeoutHandler) timeoutForfeitEvents(ctx context.Context, ma
 			ForfeitedByID: forfeitedByID,
 			WinnerID:      winnerID,
 			BotUserID:     botUserID,
-			Reason:        CancelReasonInProgressTimeout,
+			Reason:        event.ReasonInProgressTimeout,
 			ForfeitedAt:   endedAt,
 		},
 		&event.SoloMatchCompleted{
@@ -164,5 +193,5 @@ func (h *HandleMatchTimeoutHandler) timeoutForfeitEvents(ctx context.Context, ma
 			BotUserID:     botUserID,
 			CompletedAt:   endedAt,
 		},
-	}
+	}, nil
 }

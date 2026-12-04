@@ -7,6 +7,7 @@ import (
 
 	"github.com/viethung213/gym-companion/internal/solo_match/application/port"
 	"github.com/viethung213/gym-companion/internal/solo_match/domain/derror"
+	"github.com/viethung213/gym-companion/internal/solo_match/domain/event"
 	"github.com/viethung213/gym-companion/internal/solo_match/domain/repository"
 )
 
@@ -52,7 +53,12 @@ func (h *LeaveMatchHandler) Handle(ctx context.Context, cmd LeaveMatchCommand) e
 		if err := h.matchRepo.Save(txCtx, match); err != nil {
 			return fmt.Errorf("save match: %w", err)
 		}
-		if err := h.eventRecorder.RecordEvents(txCtx, []any{matchCancelledEvent(match, CancelReasonParticipantLeft, now)}); err != nil {
+		cancelled := &event.SoloMatchCancelled{
+			MatchID:     match.ID(),
+			Reason:      event.ReasonParticipantLeft,
+			CancelledAt: now.UTC(),
+		}
+		if err := h.eventRecorder.RecordEvents(txCtx, []any{cancelled}); err != nil {
 			return fmt.Errorf("record outbox events: %w", err)
 		}
 		return nil

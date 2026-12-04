@@ -363,8 +363,14 @@ func TestSoloMatch_LeaveBeforeStart(t *testing.T) {
 	now := time.Now().UTC()
 	newPending := func(t *testing.T) *aggregate.SoloMatch {
 		t.Helper()
-		p1, _ := entity.NewMatchParticipant("p1", "m_leave", "u1")
-		p2, _ := entity.NewMatchParticipant("p2", "m_leave", "u2")
+		p1, err := entity.NewMatchParticipant("p1", "m_leave", "u1")
+		if err != nil {
+			t.Fatalf("NewMatchParticipant err: %v", err)
+		}
+		p2, err := entity.NewMatchParticipant("p2", "m_leave", "u2")
+		if err != nil {
+			t.Fatalf("NewMatchParticipant err: %v", err)
+		}
 		match, err := aggregate.NewSoloMatchWithSource(
 			"m_leave", "ex_1", "Push Up", valueobject.ChallengeTypeReps,
 			[]*entity.MatchParticipant{p1, p2}, valueobject.MatchSourceQueue, now,
@@ -406,7 +412,9 @@ func TestSoloMatch_LeaveBeforeStart(t *testing.T) {
 
 	t.Run("a started match cannot be left this way", func(t *testing.T) {
 		match := newPending(t)
-		_ = match.ActivateRoom(now)
+		if err := match.ActivateRoom(now); err != nil {
+			t.Fatalf("ActivateRoom err: %v", err)
+		}
 		if err := match.LeaveBeforeStart("u1", now); !errors.Is(err, derror.ErrMatchNotPendingReady) {
 			t.Fatalf("got %v, want ErrMatchNotPendingReady", err)
 		}

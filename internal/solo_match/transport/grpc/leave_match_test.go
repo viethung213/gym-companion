@@ -37,6 +37,13 @@ func (r failingLeaveRepo) FindByIDForUpdate(context.Context, string) (*aggregate
 	return nil, r.err
 }
 
+func mustSetup(t *testing.T, err error) {
+	t.Helper()
+	if err != nil {
+		t.Fatalf("setup failed: %v", err)
+	}
+}
+
 type leaveTx struct{}
 
 func (leaveTx) WithTransaction(ctx context.Context, fn func(context.Context) error) error {
@@ -48,16 +55,19 @@ func TestLeaveMatch(t *testing.T) {
 	newHandler := func(t *testing.T, started bool) (*transportgrpc.Handler, *mockMatchRepo) {
 		t.Helper()
 		repo := &mockMatchRepo{matches: make(map[string]*aggregate.SoloMatch)}
-		p1, _ := entity.NewMatchParticipant("p1", "m_leave", "user_1")
-		p2, _ := entity.NewMatchParticipant("p2", "m_leave", "user_2")
-		match, _ := aggregate.NewSoloMatchWithSource(
+		p1, err := entity.NewMatchParticipant("p1", "m_leave", "user_1")
+		mustSetup(t, err)
+		p2, err := entity.NewMatchParticipant("p2", "m_leave", "user_2")
+		mustSetup(t, err)
+		match, err := aggregate.NewSoloMatchWithSource(
 			"m_leave", "ex_1", "Push Up", valueobject.ChallengeTypeReps,
 			[]*entity.MatchParticipant{p1, p2}, valueobject.MatchSourceQueue, now,
 		)
+		mustSetup(t, err)
 		if started {
-			_ = match.ActivateRoom(now)
+			mustSetup(t, match.ActivateRoom(now))
 		}
-		_ = repo.Save(context.Background(), match)
+		mustSetup(t, repo.Save(context.Background(), match))
 		leave := command.NewLeaveMatchHandler(repo, &leaveRecorder{}, leaveTx{})
 		return transportgrpc.NewHandler(nil, nil, leave, nil, nil, nil, nil, nil), repo
 	}

@@ -40,10 +40,19 @@ func (t *countingTx) WithTransaction(ctx context.Context, fn func(context.Contex
 	return fn(ctx)
 }
 
+func must(t *testing.T, err error) {
+	t.Helper()
+	if err != nil {
+		t.Fatalf("setup failed: %v", err)
+	}
+}
+
 func pendingMatch(t *testing.T, id string, now time.Time) *aggregate.SoloMatch {
 	t.Helper()
-	p1, _ := entity.NewMatchParticipant("p1", id, "user_1")
-	p2, _ := entity.NewMatchParticipant("p2", id, "user_2")
+	p1, err := entity.NewMatchParticipant("p1", id, "user_1")
+	must(t, err)
+	p2, err := entity.NewMatchParticipant("p2", id, "user_2")
+	must(t, err)
 	match, err := aggregate.NewSoloMatchWithSource(
 		id, "ex_1", "Push Up", valueobject.ChallengeTypeReps,
 		[]*entity.MatchParticipant{p1, p2}, valueobject.MatchSourceQueue, now,
