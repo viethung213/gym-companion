@@ -290,8 +290,9 @@ func TestGRPCHandler_Integration(t *testing.T) {
 		t.Fatalf("expected non-empty FoodItemId")
 	}
 
-	// 4. ApproveFoodItem
-	approveResp, err := handler.ApproveFoodItem(ctx, &nutritionv1msg.ApproveFoodItemRequest{
+	// 4. ApproveFoodItem (requires Admin)
+	adminCtx := middleware.WithActor(ctx, "grpc-admin-1", "Admin")
+	approveResp, err := handler.ApproveFoodItem(adminCtx, &nutritionv1msg.ApproveFoodItemRequest{
 		FoodItemId: createResp.FoodItemId,
 	})
 	if err != nil {
@@ -741,6 +742,120 @@ func TestGRPCHandler_UserAllergiesCRUD(t *testing.T) {
 	}
 	if len(getRespMD.GetAllergies()) != 0 {
 		t.Fatalf("expected 0 allergies for new gateway user, got %d", len(getRespMD.GetAllergies()))
+	}
+}
+
+func TestGRPCHandler_ApproveFoodItem_AdminAuth(t *testing.T) {
+	t.Parallel()
+
+	type give struct {
+		ctx        context.Context
+		foodItemID string
+	}
+
+	tests := []struct {
+		name string
+		give give
+		want codes.Code
+	}{
+		{
+			name: "unauthenticated",
+			give: give{
+				ctx:        context.Background(),
+				foodItemID: "food-1",
+			},
+			want: codes.Unauthenticated,
+		},
+		{
+			name: "guest rejected",
+			give: give{
+				ctx:        middleware.WithActor(context.Background(), "guest", "anonymous"),
+				foodItemID: "food-1",
+			},
+			want: codes.Unauthenticated,
+		},
+		{
+			name: "regular user forbidden",
+			give: give{
+				ctx:        middleware.WithActor(context.Background(), "user-1", "User"),
+				foodItemID: "food-1",
+			},
+			want: codes.PermissionDenied,
+		},
+		{
+			name: "coach forbidden",
+			give: give{
+				ctx:        middleware.WithActor(context.Background(), "coach-1", "Coach"),
+				foodItemID: "food-1",
+			},
+			want: codes.PermissionDenied,
+		},
+		{
+			name: "admin empty food_item_id",
+			give: give{
+				ctx:        middleware.WithActor(context.Background(), "admin-1", "Admin"),
+				foodItemID: "",
+			},
+			want: codes.InvalidArgument,
+		},
+		{
+			name: "admin approves successfully",
+			give: give{
+				ctx:        middleware.WithActor(context.Background(), "admin-1", "Admin"),
+				foodItemID: "food-1",
+			},
+			want: codes.OK,
+		},
+		{
+			name: "lowercase admin approves successfully",
+			give: give{
+				ctx:        middleware.WithActor(context.Background(), "admin-2", "admin"),
+				foodItemID: "food-1",
+			},
+			want: codes.OK,
+		},
+	}
+
+	for _, tt := range tests {
+		tt := tt
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			foodRepo := &mockFoodRepoForTransport{items: make(map[string]*aggregate.FoodItem)}
+			item, err := aggregate.NewFoodItem(
+				"food-1", "Ức gà", "PROTEIN", 165, 31, 0, 3.6,
+				nil, "", "", false, 13000, "BUDGET",
+			)
+			if err != nil {
+				t.Fatalf("new food item: %v", err)
+			}
+			if err := item.SubmitForApproval(); err != nil {
+				t.Fatalf("submit for approval: %v", err)
+			}
+			_ = foodRepo.Save(context.Background(), item)
+
+			handler := grpc.NewGRPCHandler(
+				nil, nil, nil,
+				command.NewCreateFoodItemHandler(foodRepo),
+				command.NewApproveFoodItemHandler(foodRepo),
+				nil, nil, nil, nil, nil,
+			)
+
+			resp, err := handler.ApproveFoodItem(tt.give.ctx, &nutritionv1msg.ApproveFoodItemRequest{
+				FoodItemId: tt.give.foodItemID,
+			})
+			if got := status.Code(err); got != tt.want {
+				t.Fatalf("got status code %v, want %v (err=%v)", got, tt.want, err)
+			}
+			if tt.want == codes.OK {
+				if !resp.GetSuccess() {
+					t.Errorf("got success %v, want true", resp.GetSuccess())
+				}
+				if got, want := resp.GetStatus(), "Active"; got != want {
+					t.Errorf("got status %q, want %q", got, want)
+				}
+			}
+		})
 	}
 }
 
