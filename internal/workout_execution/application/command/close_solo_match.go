@@ -20,7 +20,6 @@ const (
 
 type CloseSoloMatchCommand struct {
 	MatchID string
-	Reason  string
 }
 
 // CloseSoloMatchHandler shuts the workout side of a match that solo_match cancelled.

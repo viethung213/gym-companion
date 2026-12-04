@@ -72,7 +72,7 @@ func TestCloseSoloMatch_AbortsInProgressSessionsAndMarksClosed(t *testing.T) {
 	h := NewCloseSoloMatchHandler(live, bots, repo, recorder, tx)
 	h.settle = 0
 
-	if err := h.Handle(context.Background(), CloseSoloMatchCommand{MatchID: "m1", Reason: "PARTICIPANT_LEFT"}); err != nil {
+	if err := h.Handle(context.Background(), CloseSoloMatchCommand{MatchID: "m1"}); err != nil {
 		t.Fatalf("Handle: %v", err)
 	}
 

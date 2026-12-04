@@ -71,7 +71,7 @@ func (c *SoloMatchCancelledConsumer) HandleMessage(ctx context.Context, rawPaylo
 		slog.String("match_id", data.MatchID),
 		slog.String("reason", data.Reason),
 	)
-	if err := c.closeMatch.Handle(ctx, command.CloseSoloMatchCommand{MatchID: data.MatchID, Reason: data.Reason}); err != nil {
+	if err := c.closeMatch.Handle(ctx, command.CloseSoloMatchCommand{MatchID: data.MatchID}); err != nil {
 		return fmt.Errorf("solo match cancelled consumer: close match %s: %w", data.MatchID, err)
 	}
 
