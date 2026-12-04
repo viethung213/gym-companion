@@ -37,6 +37,26 @@ type mockLiveSyncPort struct {
 	regErr        error
 	isReady       bool
 	activeMatches map[string]port.ActiveMatchConfig
+	closed        map[string]bool
+	// closedAnswers, when set, answers IsMatchClosed calls in order before falling back to closed.
+	closedAnswers []bool
+}
+
+func (m *mockLiveSyncPort) MarkMatchClosed(_ context.Context, matchID string) error {
+	if m.closed == nil {
+		m.closed = make(map[string]bool)
+	}
+	m.closed[matchID] = true
+	return nil
+}
+
+func (m *mockLiveSyncPort) IsMatchClosed(_ context.Context, matchID string) (bool, error) {
+	if len(m.closedAnswers) > 0 {
+		answer := m.closedAnswers[0]
+		m.closedAnswers = m.closedAnswers[1:]
+		return answer, nil
+	}
+	return m.closed[matchID], nil
 }
 
 func (m *mockLiveSyncPort) RegisterParticipant(ctx context.Context, matchID, userID, exerciseID string) error {

@@ -41,6 +41,10 @@ func (m *mockLiveSync) RegisterParticipant(ctx context.Context, matchID, userID,
 func (m *mockLiveSync) UnregisterParticipant(ctx context.Context, matchID, userID string) error {
 	return nil
 }
+func (m *mockLiveSync) MarkMatchClosed(context.Context, string) error { return nil }
+
+func (m *mockLiveSync) IsMatchClosed(context.Context, string) (bool, error) { return false, nil }
+
 func (m *mockLiveSync) IsMatchReady(ctx context.Context, matchID string) (bool, error) {
 	return true, nil
 }

@@ -109,6 +109,10 @@ func (m *mockBotLiveSyncHub) GetOpponentProgress(_ context.Context, _, _ string)
 	return nil, nil
 }
 
+func (m *mockBotLiveSyncHub) MarkMatchClosed(context.Context, string) error { return nil }
+
+func (m *mockBotLiveSyncHub) IsMatchClosed(context.Context, string) (bool, error) { return false, nil }
+
 func (m *mockBotLiveSyncHub) IsMatchReady(_ context.Context, _ string) (bool, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()

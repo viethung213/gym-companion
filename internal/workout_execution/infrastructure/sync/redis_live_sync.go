@@ -17,6 +17,8 @@ import (
 
 const (
 	defaultRoomTTL = 2 * time.Hour
+	// closedMatchTTL outlives every room key, so a late join still sees the match as closed.
+	closedMatchTTL = 24 * time.Hour
 
 	// registerScript atomically checks room membership, exercise compatibility, and capacity.
 	// Returns 0 on success, 1 if room is full, 2 if exercise mismatches.
@@ -400,6 +402,22 @@ func (h *RedisLiveSyncHub) DelRoom(ctx context.Context, matchID string) error {
 
 	return h.client.Del(ctx, partKey, progKey, metaKey, "solo_match:"+matchID+":ready").Err()
 }
+
+// MarkMatchClosed sets the closed marker; DelRoom leaves it in place.
+func (h *RedisLiveSyncHub) MarkMatchClosed(ctx context.Context, matchID string) error {
+	return h.client.Set(ctx, closedMatchKey(matchID), "1", closedMatchTTL).Err()
+}
+
+// IsMatchClosed reports whether the closed marker is set.
+func (h *RedisLiveSyncHub) IsMatchClosed(ctx context.Context, matchID string) (bool, error) {
+	n, err := h.client.Exists(ctx, closedMatchKey(matchID)).Result()
+	if err != nil {
+		return false, fmt.Errorf("redis check closed match: %w", err)
+	}
+	return n > 0, nil
+}
+
+func closedMatchKey(matchID string) string { return "solo_match:" + matchID + ":closed" }
 
 // SetActiveUserMatch stores the active match config for a user with TTL.
 func (h *RedisLiveSyncHub) SetActiveUserMatch(ctx context.Context, userID string, cfg port.ActiveMatchConfig) error {
