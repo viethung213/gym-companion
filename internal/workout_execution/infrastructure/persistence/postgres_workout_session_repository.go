@@ -453,53 +453,21 @@ func (r *PostgresMotionSpecificationRepository) Delete(ctx context.Context, exer
 	return nil
 }
 
+// Predicates shared by List/Search and GetStats.
+const (
+	motionSpecHasRules   = "local_rules_url IS NOT NULL AND local_rules_url != ''"
+	motionSpecHasVoice   = "dialogue_engine_url IS NOT NULL AND dialogue_engine_url != ''"
+	motionSpecConfigured = "((" + motionSpecHasRules + ") OR (" + motionSpecHasVoice + "))"
+)
+
 func (r *PostgresMotionSpecificationRepository) List(ctx context.Context, limit, offset int) ([]*aggregate.MotionSpecification, int, error) {
-	if limit <= 0 {
-		limit = 20
-	} else if limit > 100 {
-		limit = 100
-	}
-	if offset < 0 {
-		offset = 0
-	}
-	db := GetDB(ctx, r.db)
-
-	var total int64
-	if err := db.Model(&MotionSpecificationModel{}).Count(&total).Error; err != nil {
-		return nil, 0, fmt.Errorf("failed to count motion specifications: %w", err)
-	}
-
-	var models []MotionSpecificationModel
-	err := db.Limit(limit).Offset(offset).Order("exercise_id ASC").Find(&models).Error
-	if err != nil {
-		return nil, 0, fmt.Errorf("failed to list motion specifications: %w", err)
-	}
-
-	locale := i18n.FromContext(ctx)
-	specs := make([]*aggregate.MotionSpecification, len(models))
-	for i, m := range models {
-		specs[i] = aggregate.RestoreMotionSpecification(
-			m.ExerciseID, i18n.ParseLocalizedText(m.ExerciseName).Resolve(locale), m.OnnxPoseURL, m.OnnxReidURL,
-			m.LocalRulesURL, m.DialogueEngineURL, m.RecommendedCameraAngle, m.IsReady,
-			m.CreatedAt, m.UpdatedAt,
-		)
-	}
-
-	return specs, int(total), nil
+	return r.Search(ctx, "", limit, offset)
 }
 
 func (r *PostgresMotionSpecificationRepository) Search(ctx context.Context, keyword string, limit, offset int) ([]*aggregate.MotionSpecification, int, error) {
-	if limit <= 0 {
-		limit = 20
-	} else if limit > 100 {
-		limit = 100
-	}
-	if offset < 0 {
-		offset = 0
-	}
 	db := GetDB(ctx, r.db)
 
-	query := db.Model(&MotionSpecificationModel{})
+	query := db.Model(&MotionSpecificationModel{}).Where(motionSpecConfigured)
 
 	trimmedKW := strings.TrimSpace(keyword)
 	if trimmedKW != "" {
@@ -542,12 +510,12 @@ func (r *PostgresMotionSpecificationRepository) GetStats(ctx context.Context) (t
 	}
 
 	var activeRulesCount int64
-	if err := db.Model(&MotionSpecificationModel{}).Where("local_rules_url IS NOT NULL AND local_rules_url != ''").Count(&activeRulesCount).Error; err != nil {
+	if err := db.Model(&MotionSpecificationModel{}).Where(motionSpecHasRules).Count(&activeRulesCount).Error; err != nil {
 		return 0, 0, 0, 0, fmt.Errorf("failed counting active rules: %w", err)
 	}
 
 	var activeVoiceCount int64
-	if err := db.Model(&MotionSpecificationModel{}).Where("dialogue_engine_url IS NOT NULL AND dialogue_engine_url != ''").Count(&activeVoiceCount).Error; err != nil {
+	if err := db.Model(&MotionSpecificationModel{}).Where(motionSpecHasVoice).Count(&activeVoiceCount).Error; err != nil {
 		return 0, 0, 0, 0, fmt.Errorf("failed counting active voice files: %w", err)
 	}
 

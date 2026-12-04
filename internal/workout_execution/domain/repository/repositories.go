@@ -36,6 +36,7 @@ type MotionSpecificationRepository interface {
 	Save(ctx context.Context, spec *aggregate.MotionSpecification) error
 	FindByExerciseID(ctx context.Context, exerciseID string) (*aggregate.MotionSpecification, error)
 	Delete(ctx context.Context, exerciseID string) error
+	// List and Search return only configured specs (with a pose rules or voice file), ordered by exercise ID.
 	List(ctx context.Context, limit, offset int) ([]*aggregate.MotionSpecification, int, error)
 	Search(ctx context.Context, keyword string, limit, offset int) ([]*aggregate.MotionSpecification, int, error)
 	GetStats(ctx context.Context) (total int, activeRules int, activeVoice int, readySpecs int, err error)

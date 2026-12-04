@@ -197,10 +197,14 @@ func TestPostgresMotionSpecificationRepository_Integration(t *testing.T) {
 		t.Errorf("expected derror.ErrMotionSpecNotFound for missing MotionSpec, got %v, %v", missingSpec, err)
 	}
 
-	// Test Search partial substring match in exercise name
-	specWithChoice := aggregate.NewDraftMotionSpecification("ex-bench-press", "Barbell Bench Press", "http://detector.onnx", "http://skeleton.onnx")
-	if err := repo.Save(ctx, specWithChoice); err != nil {
-		t.Fatalf("Failed to save specWithChoice: %v", err)
+	// A spec with only a voice file is configured; a draft without rules or voice is not listed.
+	voiceOnly := aggregate.RestoreMotionSpecification("ex-bench-press", "Barbell Bench Press", "http://detector.onnx", "http://skeleton.onnx", "", "http://dialogue.json", "side", false, time.Now().UTC(), time.Now().UTC())
+	if err := repo.Save(ctx, voiceOnly); err != nil {
+		t.Fatalf("Failed to save voice-only spec: %v", err)
+	}
+	draft := aggregate.NewDraftMotionSpecification("ex-bench-dip", "Bench Dip", "http://detector.onnx", "http://skeleton.onnx")
+	if err := repo.Save(ctx, draft); err != nil {
+		t.Fatalf("Failed to save draft spec: %v", err)
 	}
 
 	// Search with lowercase partial substring "bench" (matches "Barbell Bench Press")
@@ -223,13 +227,22 @@ func TestPostgresMotionSpecificationRepository_Integration(t *testing.T) {
 		t.Errorf("expected 0 results when searching by ID keyword 'ex-bench', got total=%d, count=%d", totalIDOnly, len(idOnlySpecs))
 	}
 
-	// Search with empty keyword returns all specifications
+	// Search with empty keyword returns every configured specification
 	allSpecs, totalAll, err := repo.Search(ctx, "", 10, 0)
 	if err != nil {
 		t.Fatalf("Search with empty keyword failed: %v", err)
 	}
 	if totalAll != 2 || len(allSpecs) != 2 {
 		t.Errorf("got totalAll=%d, count=%d; want 2", totalAll, len(allSpecs))
+	}
+
+	// List pages through configured specifications only, ordered by exercise ID
+	page2, totalListed, err := repo.List(ctx, 1, 1)
+	if err != nil {
+		t.Fatalf("List failed: %v", err)
+	}
+	if totalListed != 2 || len(page2) != 1 || page2[0].ExerciseID() != "ex-deadlift" {
+		t.Errorf("List(1, 1) = total %d, %d items; want total 2 and ex-deadlift", totalListed, len(page2))
 	}
 }
 

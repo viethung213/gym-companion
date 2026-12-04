@@ -8,15 +8,18 @@ import (
 	"github.com/viethung213/gym-companion/internal/workout_execution/domain/repository"
 )
 
+// SearchMotionSpecificationsQuery selects one page of configured motion specs matching Keyword. Page is one-based.
 type SearchMotionSpecificationsQuery struct {
-	Keyword string
-	Limit   int
-	Offset  int
+	Keyword  string
+	Page     int
+	PageSize int
 }
 
+// SearchMotionSpecificationsQueryResult is one page of matches; NextPage is 0 on the last page.
 type SearchMotionSpecificationsQueryResult struct {
 	Items      []*aggregate.MotionSpecification
 	TotalCount int
+	NextPage   int
 }
 
 type SearchMotionSpecificationsQueryHandler struct {
@@ -35,16 +38,7 @@ func (h *SearchMotionSpecificationsQueryHandler) Handle(
 	ctx context.Context,
 	q SearchMotionSpecificationsQuery,
 ) (*SearchMotionSpecificationsQueryResult, error) {
-	limit := q.Limit
-	if limit <= 0 {
-		limit = 20
-	}
-
-	offset := q.Offset
-	if offset < 0 {
-		offset = 0
-	}
-
+	limit, offset := motionSpecWindow(q.Page, q.PageSize)
 	items, total, err := h.motionRepo.Search(ctx, q.Keyword, limit, offset)
 	if err != nil {
 		return nil, fmt.Errorf("search motion specs query: %w", err)
@@ -53,5 +47,6 @@ func (h *SearchMotionSpecificationsQueryHandler) Handle(
 	return &SearchMotionSpecificationsQueryResult{
 		Items:      items,
 		TotalCount: total,
+		NextPage:   nextMotionSpecPage(q.Page, limit, total),
 	}, nil
 }

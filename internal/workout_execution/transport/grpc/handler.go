@@ -3,6 +3,7 @@ package grpc
 import (
 	"context"
 	"errors"
+	"strconv"
 	"strings"
 	"time"
 
@@ -773,16 +774,36 @@ func (h *GRPCHandler) DeleteMotionSpecification(ctx context.Context, req *workou
 	}, nil
 }
 
-// ListMotionSpecifications lists MotionSpecifications with pagination.
+// motionSpecPage reads the one-based page number sent as page_token; empty means the first page.
+func motionSpecPage(token string) (int, error) {
+	if token == "" {
+		return 1, nil
+	}
+	page, err := strconv.ParseInt(token, 10, 32)
+	if err != nil || page < 1 {
+		return 0, status.Error(codes.InvalidArgument, "invalid motion specification page token")
+	}
+	return int(page), nil
+}
+
+// motionSpecPageToken encodes the next page number; 0 (no next page) becomes an empty token.
+func motionSpecPageToken(page int) string {
+	if page == 0 {
+		return ""
+	}
+	return strconv.Itoa(page)
+}
+
+// ListMotionSpecifications lists configured MotionSpecifications with pagination.
 func (h *GRPCHandler) ListMotionSpecifications(ctx context.Context, req *workoutexecutionv1message.ListMotionSpecificationsRequest) (*workoutexecutionv1message.ListMotionSpecificationsResponse, error) {
-	pageSize := req.GetPageSize()
-	if pageSize <= 0 {
-		pageSize = 20
+	page, err := motionSpecPage(req.GetPageToken())
+	if err != nil {
+		return nil, err
 	}
 
 	res, err := h.listMotionSpecsQuery.Handle(ctx, query.ListMotionSpecificationsQuery{
-		Limit:  int(pageSize),
-		Offset: 0,
+		Page:     page,
+		PageSize: int(req.GetPageSize()),
 	})
 	if err != nil {
 		return nil, toGRPCError("ListMotionSpecifications failed", err)
@@ -804,20 +825,21 @@ func (h *GRPCHandler) ListMotionSpecifications(ctx context.Context, req *workout
 	return &workoutexecutionv1message.ListMotionSpecificationsResponse{
 		MotionSpecifications: pbList,
 		TotalCount:           int32(res.TotalCount),
+		NextPageToken:        motionSpecPageToken(res.NextPage),
 	}, nil
 }
 
-// SearchMotionSpecifications searches MotionSpecifications by exercise name or ID.
+// SearchMotionSpecifications searches configured MotionSpecifications by exercise name.
 func (h *GRPCHandler) SearchMotionSpecifications(ctx context.Context, req *workoutexecutionv1message.SearchMotionSpecificationsRequest) (*workoutexecutionv1message.SearchMotionSpecificationsResponse, error) {
-	pageSize := req.GetPageSize()
-	if pageSize <= 0 {
-		pageSize = 20
+	page, err := motionSpecPage(req.GetPageToken())
+	if err != nil {
+		return nil, err
 	}
 
 	res, err := h.searchMotionSpecsQuery.Handle(ctx, query.SearchMotionSpecificationsQuery{
-		Keyword: req.GetKeyword(),
-		Limit:   int(pageSize),
-		Offset:  0,
+		Keyword:  req.GetKeyword(),
+		Page:     page,
+		PageSize: int(req.GetPageSize()),
 	})
 	if err != nil {
 		return nil, toGRPCError("SearchMotionSpecifications failed", err)
@@ -839,6 +861,7 @@ func (h *GRPCHandler) SearchMotionSpecifications(ctx context.Context, req *worko
 	return &workoutexecutionv1message.SearchMotionSpecificationsResponse{
 		MotionSpecifications: pbList,
 		TotalCount:           int32(res.TotalCount),
+		NextPageToken:        motionSpecPageToken(res.NextPage),
 	}, nil
 }
 
