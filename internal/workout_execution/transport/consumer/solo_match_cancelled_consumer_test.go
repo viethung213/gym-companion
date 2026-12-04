@@ -58,7 +58,9 @@ func (m *mockCancelledLiveSync) GetOpponentProgress(_ context.Context, _, _ stri
 
 func (m *mockCancelledLiveSync) MarkMatchClosed(context.Context, string) error { return nil }
 
-func (m *mockCancelledLiveSync) IsMatchClosed(context.Context, string) (bool, error) { return false, nil }
+func (m *mockCancelledLiveSync) IsMatchClosed(context.Context, string) (bool, error) {
+	return false, nil
+}
 
 func (m *mockCancelledLiveSync) IsMatchReady(_ context.Context, _ string) (bool, error) {
 	return false, nil
