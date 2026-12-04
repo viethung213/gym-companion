@@ -142,6 +142,23 @@ func mapInitSessionError(err error, errFactory streamErrorFactory) error {
 	}
 }
 
+// matchCancelledResponse tells the client the match is over; session is nil when the player never entered.
+func matchCancelledResponse(session *service.MotionRefereeSession) *workoutexecutionv1message.StreamSoloMatchTrackingResponse {
+	resp := &workoutexecutionv1message.StreamSoloMatchTrackingResponse{
+		IsValidForm:    true,
+		MyStatus:       workoutexecutionv1message.ParticipantStreamStatus_PARTICIPANT_STREAM_STATUS_UNSPECIFIED,
+		IsCompleted:    true,
+		OpponentStatus: workoutexecutionv1message.ParticipantStreamStatus_PARTICIPANT_STREAM_STATUS_UNSPECIFIED,
+		MatchEnded:     true,
+		Timestamp:      timestamppb.Now(),
+	}
+	if session != nil {
+		resp.MyConfirmedValue = session.ConfirmedValue()
+		resp.MyFormScore = session.AverageFormScore()
+	}
+	return resp
+}
+
 // runSoloMatchTrackingLoop coordinates the single source of truth streaming loop for both gRPC and ConnectRPC.
 func runSoloMatchTrackingLoop(
 	ctx context.Context,
@@ -292,6 +309,14 @@ func runSoloMatchTrackingLoop(
 					cfg.TimeCeilingSeconds,
 					cfg.PlanId,
 				)
+				if errors.Is(initErr, apperror.ErrSoloMatchClosed) {
+					slog.InfoContext(streamCtx, "Rejected entry to a cancelled solo match",
+						slog.String("match_id", cfg.MatchId),
+						slog.String("user_id", userID),
+						slog.Any("err", initErr),
+					)
+					return safeSend(matchCancelledResponse(nil))
+				}
 				if initErr != nil {
 					return mapInitSessionError(initErr, errFactory)
 				}
@@ -338,19 +363,8 @@ func runSoloMatchTrackingLoop(
 							}
 
 							if prog.Status == "CANCELLED" {
-								resp := &workoutexecutionv1message.StreamSoloMatchTrackingResponse{
-									MyConfirmedValue:        session.ConfirmedValue(),
-									MyFormScore:             session.AverageFormScore(),
-									IsValidForm:             true,
-									MyStatus:                workoutexecutionv1message.ParticipantStreamStatus_PARTICIPANT_STREAM_STATUS_UNSPECIFIED,
-									IsCompleted:             true,
-									OpponentValue:           0,
-									OpponentStatus:          workoutexecutionv1message.ParticipantStreamStatus_PARTICIPANT_STREAM_STATUS_UNSPECIFIED,
-									RemainingCeilingSeconds: 0,
-									MatchEnded:              true,
-									Timestamp:               timestamppb.Now(),
-								}
-								_ = safeSend(resp)
+								soloTrackingService.MarkMatchCancelled(session)
+								_ = safeSend(matchCancelledResponse(session))
 								cancelStream()
 								return
 							}

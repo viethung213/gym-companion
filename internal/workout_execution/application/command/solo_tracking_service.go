@@ -2,6 +2,7 @@ package command
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"strings"
@@ -113,6 +114,9 @@ func (s *SoloTrackingService) InitializeSession(
 	if planID == "" {
 		return nil, nil, fmt.Errorf("%w: plan_id is required", apperror.ErrInvalidInput)
 	}
+	if err = s.rejectClosedMatch(ctx, matchID, userID); err != nil {
+		return nil, nil, err
+	}
 
 	timerKey := matchID + ":" + userID
 	if oldCancel, ok := s.disconnectCancelers.LoadAndDelete(timerKey); ok && oldCancel != nil {
@@ -171,7 +175,15 @@ func (s *SoloTrackingService) InitializeSession(
 		}
 	}
 
-	if err = s.initWorkoutSessionInDB(ctx, referee, userID, planID); err != nil {
+	if err = s.initWorkoutSessionInDB(ctx, referee, matchID, userID, planID); err != nil {
+		return nil, nil, err
+	}
+	// Checked again after the session is saved: a close that landed meanwhile either is seen
+	// here or finds the saved session itself.
+	if err = s.rejectClosedMatch(ctx, matchID, userID); err != nil {
+		if errors.Is(err, apperror.ErrSoloMatchClosed) && referee.WorkoutSessionID() != "" {
+			err = errors.Join(err, s.closedSessions().abort(ctx, referee.WorkoutSessionID()))
+		}
 		return nil, nil, err
 	}
 
@@ -215,6 +227,42 @@ func (s *SoloTrackingService) InitializeSession(
 	}
 
 	return referee, rule, nil
+}
+
+// rejectClosedMatch refuses entry to a match solo_match has closed and drops the user's reconnect pointer to it.
+func (s *SoloTrackingService) rejectClosedMatch(ctx context.Context, matchID, userID string) error {
+	if s.liveSync == nil {
+		return nil
+	}
+	closed, err := s.liveSync.IsMatchClosed(ctx, matchID)
+	if err != nil {
+		return fmt.Errorf("check solo match closed: %w", err)
+	}
+	if !closed {
+		return nil
+	}
+	if active, getErr := s.liveSync.GetActiveUserMatch(ctx, userID); getErr == nil && active != nil && active.MatchID == matchID {
+		if clearErr := s.liveSync.ClearActiveUserMatch(ctx, userID); clearErr != nil {
+			slog.WarnContext(ctx, "failed to clear active match pointer of closed match",
+				slog.String("match_id", matchID),
+				slog.String("user_id", userID),
+				slog.Any("err", clearErr),
+			)
+		}
+	}
+	return apperror.ErrSoloMatchClosed
+}
+
+func (s *SoloTrackingService) closedSessions() closedMatchSessions {
+	return closedMatchSessions{repo: s.sessionRepo, recorder: s.eventRecorder, tx: s.txManager}
+}
+
+// MarkMatchCancelled stops further work for a participant of a cancelled match: CloseSoloMatch
+// already aborted the session, so no grace timer or finalize may report it again.
+func (s *SoloTrackingService) MarkMatchCancelled(referee *service.MotionRefereeSession) {
+	if referee != nil {
+		referee.MarkFinalized()
+	}
 }
 
 // ProcessFrame evaluates landmarks against the rule, updates referee state, syncs progress, and returns realtime feedback.

@@ -7,6 +7,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/viethung213/gym-companion/internal/workout_execution/application/apperror"
+	"github.com/viethung213/gym-companion/internal/workout_execution/application/port"
 	"github.com/viethung213/gym-companion/internal/workout_execution/domain/aggregate"
 	"github.com/viethung213/gym-companion/internal/workout_execution/domain/derror"
 	domainEvent "github.com/viethung213/gym-companion/internal/workout_execution/domain/event"
@@ -233,6 +235,7 @@ func TestSoloTrackingPersistence_ReuseExistingActiveSessionSamePlan(t *testing.T
 	if err != nil {
 		t.Fatalf("create existing session error: %v", err)
 	}
+	existingSess.WithSoloMatchID("match-reuse")
 	_ = sessionRepo.Save(ctx, existingSess)
 
 	svc := NewSoloTrackingService(ruleProv, nil, nil, outbox, sessionRepo, nil)
@@ -313,5 +316,123 @@ func TestSoloTrackingPersistence_NilRepo_WritesOutboxDirectly(t *testing.T) {
 	}
 	if soloEv.MatchID != "match-nil-repo" {
 		t.Errorf("expected MatchID match-nil-repo, got %s", soloEv.MatchID)
+	}
+}
+
+func TestSoloTrackingPersistence_DoesNotReuseSessionOfAnotherMatch(t *testing.T) {
+	ctx := context.Background()
+	sessionRepo := newMockSoloSessionRepo()
+	other, err := aggregate.NewWorkoutSession("other-match-session", "user-1", "plan-same")
+	if err != nil {
+		t.Fatalf("create session: %v", err)
+	}
+	other.WithSoloMatchID("match-old")
+	_ = sessionRepo.Save(ctx, other)
+	svc := NewSoloTrackingService(&mockRuleProvider{rule: sampleRepRule("squat_01")}, nil, nil, &mockOutboxWriter{}, sessionRepo, nil)
+
+	_, _, err = svc.InitializeSession(ctx, "match-new", "user-1", "squat_01", vo.ChallengeTypeReps, 300, "plan-same")
+	if !errors.Is(err, derror.ErrActiveSessionAlreadyExists) {
+		t.Fatalf("err = %v; want ErrActiveSessionAlreadyExists", err)
+	}
+}
+
+func TestInitializeSession_LinksSessionToMatch(t *testing.T) {
+	ctx := context.Background()
+	sessionRepo := newMockSoloSessionRepo()
+	svc := NewSoloTrackingService(&mockRuleProvider{rule: sampleRepRule("squat_01")}, nil, &mockLiveSyncPort{}, &mockOutboxWriter{}, sessionRepo, nil)
+
+	referee, _, err := svc.InitializeSession(ctx, "match-1", "user-1", "squat_01", vo.ChallengeTypeReps, 300, "plan-1")
+	if err != nil {
+		t.Fatalf("InitializeSession: %v", err)
+	}
+	if got := sessionRepo.sessions[referee.WorkoutSessionID()].SoloMatchID(); got != "match-1" {
+		t.Fatalf("session solo match = %q; want match-1", got)
+	}
+}
+
+func TestInitializeSession_RejectsClosedMatchBeforeWriting(t *testing.T) {
+	ctx := context.Background()
+	live := &mockLiveSyncPort{closed: map[string]bool{"match-1": true}}
+	sessionRepo := newMockSoloSessionRepo()
+	svc := NewSoloTrackingService(&mockRuleProvider{rule: sampleRepRule("squat_01")}, nil, live, &mockOutboxWriter{}, sessionRepo, nil)
+
+	_, _, err := svc.InitializeSession(ctx, "match-1", "user-1", "squat_01", vo.ChallengeTypeReps, 300, "plan-1")
+	if !errors.Is(err, apperror.ErrSoloMatchClosed) {
+		t.Fatalf("err = %v; want ErrSoloMatchClosed", err)
+	}
+	if len(live.participants) != 0 || len(sessionRepo.sessions) != 0 {
+		t.Fatalf("a closed match must not get a room member or a session: participants=%v sessions=%d",
+			live.participants, len(sessionRepo.sessions))
+	}
+}
+
+func TestInitializeSession_AbortsWhenClosedDuringJoin(t *testing.T) {
+	ctx := context.Background()
+	live := &mockLiveSyncPort{closedAnswers: []bool{false, true}}
+	sessionRepo := newMockSoloSessionRepo()
+	outbox := &mockOutboxWriter{}
+	svc := NewSoloTrackingService(&mockRuleProvider{rule: sampleRepRule("squat_01")}, nil, live, outbox, sessionRepo, nil)
+
+	_, _, err := svc.InitializeSession(ctx, "match-1", "user-1", "squat_01", vo.ChallengeTypeReps, 300, "plan-1")
+	if !errors.Is(err, apperror.ErrSoloMatchClosed) {
+		t.Fatalf("err = %v; want ErrSoloMatchClosed", err)
+	}
+	if len(sessionRepo.sessions) != 1 {
+		t.Fatalf("sessions = %d; want the one saved before the close was seen", len(sessionRepo.sessions))
+	}
+	for _, sess := range sessionRepo.sessions {
+		if sess.Status() != aggregate.StatusAborted {
+			t.Fatalf("session status = %s; want ABORTED", sess.Status())
+		}
+	}
+	if countEvents[*domainEvent.SoloTrackingAborted](outbox.events) != 0 {
+		t.Fatal("a cancelled match must not report SoloTrackingAborted back to solo")
+	}
+	if len(live.participants) != 0 {
+		t.Fatalf("participant must be unregistered, got %v", live.participants)
+	}
+	if _, ok := live.activeMatches["user-1"]; ok {
+		t.Fatal("active match pointer must not survive a closed match")
+	}
+}
+
+func TestInitializeSession_ReconnectToClosedMatchClearsPointer(t *testing.T) {
+	ctx := context.Background()
+	live := &mockLiveSyncPort{
+		closed: map[string]bool{"match-1": true},
+		activeMatches: map[string]port.ActiveMatchConfig{
+			"user-1": {MatchID: "match-1", PlanID: "plan-1", ExerciseID: "squat_01", ChallengeType: "REPS"},
+		},
+	}
+	svc := NewSoloTrackingService(&mockRuleProvider{rule: sampleRepRule("squat_01")}, nil, live, &mockOutboxWriter{}, newMockSoloSessionRepo(), nil)
+
+	_, _, err := svc.InitializeSession(ctx, "", "user-1", "", "", 0, "")
+	if !errors.Is(err, apperror.ErrSoloMatchClosed) {
+		t.Fatalf("err = %v; want ErrSoloMatchClosed", err)
+	}
+	if _, ok := live.activeMatches["user-1"]; ok {
+		t.Fatal("reconnect pointer to a closed match must be cleared")
+	}
+}
+
+func TestMarkMatchCancelled_StopsDisconnectHandling(t *testing.T) {
+	ctx := context.Background()
+	live := &mockLiveSyncPort{}
+	svc := NewSoloTrackingService(&mockRuleProvider{rule: sampleRepRule("squat_01")}, nil, live, &mockOutboxWriter{}, newMockSoloSessionRepo(), nil)
+	referee, _, err := svc.InitializeSession(ctx, "match-1", "user-1", "squat_01", vo.ChallengeTypeReps, 300, "plan-1")
+	if err != nil {
+		t.Fatalf("InitializeSession: %v", err)
+	}
+
+	svc.MarkMatchCancelled(referee)
+
+	if !referee.IsFinalized() {
+		t.Fatal("a cancelled match must finalize the referee")
+	}
+	if err := svc.HandleParticipantDisconnect(ctx, referee, "match-1", "user-1", "squat_01", "plan-1"); err != nil {
+		t.Fatalf("HandleParticipantDisconnect: %v", err)
+	}
+	if _, scheduled := svc.disconnectCancelers.Load("match-1:user-1"); scheduled {
+		t.Fatal("no grace timer may run for a cancelled match")
 	}
 }
