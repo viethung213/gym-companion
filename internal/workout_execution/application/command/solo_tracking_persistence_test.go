@@ -41,6 +41,16 @@ func (m *mockSoloSessionRepo) FindByIDForUpdate(ctx context.Context, id string) 
 	return m.sessions[id], nil
 }
 
+func (m *mockSoloSessionRepo) FindInProgressBySoloMatchID(_ context.Context, matchID string) ([]*aggregate.WorkoutSession, error) {
+	var found []*aggregate.WorkoutSession
+	for _, session := range m.sessions {
+		if session.SoloMatchID() == matchID && session.Status() == aggregate.StatusInProgress {
+			found = append(found, session)
+		}
+	}
+	return found, nil
+}
+
 func (m *mockSoloSessionRepo) FindActiveSessionByUserID(ctx context.Context, userID string) (*aggregate.WorkoutSession, error) {
 	return m.activeSession, nil
 }

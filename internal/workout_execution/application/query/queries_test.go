@@ -154,6 +154,10 @@ func (m *mockSessionRepo) FindByIDForUpdate(ctx context.Context, id string) (*ag
 
 }
 
+func (m *mockSessionRepo) FindInProgressBySoloMatchID(context.Context, string) ([]*aggregate.WorkoutSession, error) {
+	return nil, nil
+}
+
 func (m *mockSessionRepo) FindActiveSessionByUserID(ctx context.Context, userID string) (*aggregate.WorkoutSession, error) {
 
 	return nil, nil

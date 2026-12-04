@@ -13,6 +13,8 @@ type WorkoutSessionRepository interface {
 	FindByID(ctx context.Context, id string) (*aggregate.WorkoutSession, error)
 	FindByIDForUpdate(ctx context.Context, id string) (*aggregate.WorkoutSession, error)
 	FindActiveSessionByUserID(ctx context.Context, userID string) (*aggregate.WorkoutSession, error)
+	// FindInProgressBySoloMatchID returns the IN_PROGRESS sessions started for a solo match.
+	FindInProgressBySoloMatchID(ctx context.Context, matchID string) ([]*aggregate.WorkoutSession, error)
 	FindTimedOutSessions(ctx context.Context, maxDurationMinutes int) ([]*aggregate.WorkoutSession, error)
 	FindHistoryByUserID(ctx context.Context, userID string, limit, offset int) ([]*aggregate.WorkoutSession, error)
 	// FindSessionsWithCriticalInactivity returns IN_PROGRESS sessions that

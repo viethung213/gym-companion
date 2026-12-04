@@ -28,6 +28,7 @@ type WorkoutSessionModel struct {
 	UpdatedAt        time.Time            `gorm:"column:updated_at"`
 	Version          int                  `gorm:"column:version;default:1"`
 	IsShared         bool                 `gorm:"column:is_shared;default:false"`
+	SoloMatchID      *string              `gorm:"column:solo_match_id"`
 	Sets             []WorkoutSetLogModel `gorm:"foreignKey:SessionID;constraint:OnDelete:CASCADE"`
 	Errors           []SessionErrorModel  `gorm:"foreignKey:SessionID;constraint:OnDelete:CASCADE"`
 }
@@ -188,6 +189,7 @@ func SessionToPersistence(session *aggregate.WorkoutSession) *WorkoutSessionMode
 		UpdatedAt:        session.UpdatedAt(),
 		Version:          session.Version(),
 		IsShared:         session.IsShared(),
+		SoloMatchID:      optionalString(session.SoloMatchID()),
 		Sets:             make([]WorkoutSetLogModel, 0, len(session.Sets())),
 		Errors:           make([]SessionErrorModel, 0, len(session.Errors())),
 	}
@@ -294,7 +296,17 @@ func SessionToDomain(m *WorkoutSessionModel) *aggregate.WorkoutSession {
 		m.IsShared, m.Version,
 	)
 	sess.WithSummary(vo.NewSessionSummary(m.TotalSets, m.TotalVolume, m.AverageFormScore, m.AverageRPE))
+	if m.SoloMatchID != nil {
+		sess.WithSoloMatchID(*m.SoloMatchID)
+	}
 	return sess
+}
+
+func optionalString(value string) *string {
+	if value == "" {
+		return nil
+	}
+	return &value
 }
 
 func PersonalRecordToPersistence(pr *aggregate.PersonalRecord) *PersonalRecordModel {
