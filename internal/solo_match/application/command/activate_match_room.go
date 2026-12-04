@@ -47,7 +47,7 @@ func (h *ActivateMatchRoomHandler) Handle(ctx context.Context, cmd ActivateMatch
 			return nil
 		}
 
-		if err = match.ActivateRoom(startedAt); err != nil {
+		if err := match.ActivateRoom(startedAt); err != nil {
 			if errors.Is(err, derror.ErrMatchNotEligibleForActivation) {
 				slog.InfoContext(ctx, "Match is not eligible for activation, skipping late room ready",
 					slog.String("match_id", match.ID()), slog.Any("status", match.Status()))
@@ -55,7 +55,7 @@ func (h *ActivateMatchRoomHandler) Handle(ctx context.Context, cmd ActivateMatch
 			}
 			return fmt.Errorf("activate room: %w", err)
 		}
-		if err = h.matchRepo.Save(txCtx, match); err != nil {
+		if err := h.matchRepo.Save(txCtx, match); err != nil {
 			return fmt.Errorf("save activated match: %w", err)
 		}
 		slog.InfoContext(ctx, "Match activated", slog.String("match_id", match.ID()), slog.Any("started_at", match.StartedAt()))

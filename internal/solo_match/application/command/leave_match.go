@@ -47,10 +47,10 @@ func (h *LeaveMatchHandler) Handle(ctx context.Context, cmd LeaveMatchCommand) e
 			return derror.ErrSoloMatchNotFound
 		}
 
-		if err = match.LeaveBeforeStart(cmd.UserID, now); err != nil {
+		if err := match.LeaveBeforeStart(cmd.UserID, now); err != nil {
 			return err
 		}
-		if err = h.matchRepo.Save(txCtx, match); err != nil {
+		if err := h.matchRepo.Save(txCtx, match); err != nil {
 			return fmt.Errorf("save match: %w", err)
 		}
 		cancelled := &event.SoloMatchCancelled{
@@ -58,7 +58,7 @@ func (h *LeaveMatchHandler) Handle(ctx context.Context, cmd LeaveMatchCommand) e
 			Reason:      event.ReasonParticipantLeft,
 			CancelledAt: now.UTC(),
 		}
-		if err = h.eventRecorder.RecordEvents(txCtx, []any{cancelled}); err != nil {
+		if err := h.eventRecorder.RecordEvents(txCtx, []any{cancelled}); err != nil {
 			return fmt.Errorf("record outbox events: %w", err)
 		}
 		return nil

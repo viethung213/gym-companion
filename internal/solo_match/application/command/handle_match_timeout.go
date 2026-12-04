@@ -96,13 +96,13 @@ func (h *HandleMatchTimeoutHandler) cancelNoShow(ctx context.Context, matchID st
 		if match == nil {
 			return nil
 		}
-		if err = match.CancelOnNoShow(now); err != nil {
+		if err := match.CancelOnNoShow(now); err != nil {
 			if errors.Is(err, derror.ErrMatchNotPendingReady) || errors.Is(err, derror.ErrMatchNotTimedOutYet) {
 				return nil
 			}
 			return fmt.Errorf("cancel no-show match: %w", err)
 		}
-		if err = h.matchRepo.Save(txCtx, match); err != nil {
+		if err := h.matchRepo.Save(txCtx, match); err != nil {
 			return fmt.Errorf("save match: %w", err)
 		}
 		cancelled := &event.SoloMatchCancelled{
@@ -124,13 +124,13 @@ func (h *HandleMatchTimeoutHandler) timeoutInProgress(ctx context.Context, match
 		if match == nil {
 			return nil
 		}
-		if err = match.TimeoutInProgress(now); err != nil {
+		if err := match.TimeoutInProgress(now); err != nil {
 			if errors.Is(err, derror.ErrMatchNotActive) {
 				return nil
 			}
 			return fmt.Errorf("timeout in-progress match: %w", err)
 		}
-		if err = h.matchRepo.Save(txCtx, match); err != nil {
+		if err := h.matchRepo.Save(txCtx, match); err != nil {
 			return fmt.Errorf("save match: %w", err)
 		}
 		if match.Status() != valueobject.MatchStatusForfeited {
@@ -141,15 +141,12 @@ func (h *HandleMatchTimeoutHandler) timeoutInProgress(ctx context.Context, match
 			}
 			return h.eventRecorder.RecordEvents(txCtx, []any{cancelled})
 		}
-		events, err := h.timeoutForfeitEvents(txCtx, match, now)
-		if err != nil {
-			return err
-		}
-		return h.eventRecorder.RecordEvents(txCtx, events)
+		return h.recordTimeoutForfeit(txCtx, match, now)
 	})
 }
 
-func (h *HandleMatchTimeoutHandler) timeoutForfeitEvents(ctx context.Context, match *aggregate.SoloMatch, now time.Time) ([]any, error) {
+// recordTimeoutForfeit records the forfeit and completion of a match where only one player finished in time.
+func (h *HandleMatchTimeoutHandler) recordTimeoutForfeit(ctx context.Context, match *aggregate.SoloMatch, now time.Time) error {
 	endedAt := now.UTC()
 	winnerID := ""
 	if match.WinnerID() != nil {
@@ -165,14 +162,14 @@ func (h *HandleMatchTimeoutHandler) timeoutForfeitEvents(ctx context.Context, ma
 	if h.botRepo != nil && winnerID != "" {
 		isBot, err := h.botRepo.IsBot(ctx, forfeitedByID)
 		if err != nil {
-			return nil, fmt.Errorf("check forfeited player is bot: %w", err)
+			return fmt.Errorf("check forfeited player is bot: %w", err)
 		}
 		if isBot {
 			botUserID = forfeitedByID
 		}
 	}
 
-	return []any{
+	return h.eventRecorder.RecordEvents(ctx, []any{
 		&event.SoloMatchForfeited{
 			MatchID:       match.ID(),
 			ForfeitedByID: forfeitedByID,
@@ -193,5 +190,5 @@ func (h *HandleMatchTimeoutHandler) timeoutForfeitEvents(ctx context.Context, ma
 			BotUserID:     botUserID,
 			CompletedAt:   endedAt,
 		},
-	}, nil
+	})
 }
