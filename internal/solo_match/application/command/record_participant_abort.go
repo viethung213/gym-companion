@@ -47,6 +47,9 @@ func (h *RecordParticipantAbortHandler) Handle(ctx context.Context, cmd RecordPa
 		if match == nil {
 			return fmt.Errorf("match %s not found", cmd.MatchID)
 		}
+		if ignoreLateWorkoutEvent(txCtx, match, "abort", cmd.UserID) {
+			return nil
+		}
 
 		if err := match.ForfeitParticipant(cmd.UserID, cmd.Reason); err != nil {
 			return fmt.Errorf("forfeit participant: %w", err)

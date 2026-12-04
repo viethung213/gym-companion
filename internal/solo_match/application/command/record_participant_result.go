@@ -60,6 +60,9 @@ func (h *RecordParticipantResultHandler) Handle(ctx context.Context, cmd RecordP
 		if match == nil {
 			return fmt.Errorf("match %s not found", cmd.MatchID)
 		}
+		if ignoreLateWorkoutEvent(txCtx, match, "result", cmd.UserID) {
+			return nil
+		}
 
 		if err := match.RecordParticipantResult(cmd.UserID, cmd.ScoreValue, completedAt, h.resolver); err != nil {
 			return fmt.Errorf("record participant result: %w", err)

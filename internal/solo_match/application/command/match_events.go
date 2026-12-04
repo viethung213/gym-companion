@@ -3,6 +3,7 @@ package command
 import (
 	"context"
 	"fmt"
+	"log/slog"
 	"time"
 
 	"github.com/viethung213/gym-companion/internal/solo_match/domain/aggregate"
@@ -58,4 +59,19 @@ func completedEvent(match *aggregate.SoloMatch, botUserID string, completedAt ti
 		BotUserID:     botUserID,
 		CompletedAt:   completedAt,
 	}
+}
+
+// ignoreLateWorkoutEvent reports whether a workout result or abort arrived after the match ended,
+// for example after a cancel; it is dropped instead of retried. A match that has not started yet
+// is not ignored, because its room activation may still be on the way.
+func ignoreLateWorkoutEvent(ctx context.Context, match *aggregate.SoloMatch, kind, userID string) bool {
+	if !match.Status().IsFinal() {
+		return false
+	}
+	slog.InfoContext(ctx, "Ignoring workout event for an ended match",
+		slog.String("kind", kind),
+		slog.String("match_id", match.ID()),
+		slog.String("user_id", userID),
+		slog.Any("status", match.Status()))
+	return true
 }
