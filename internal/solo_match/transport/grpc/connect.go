@@ -66,6 +66,13 @@ func (c *ConnectSoloMatchHandler) CancelQueue(
 	return res, nil
 }
 
+func (c *ConnectSoloMatchHandler) LeaveMatch(
+	ctx context.Context,
+	req *solomatchv1message.LeaveMatchRequest,
+) (*solomatchv1message.LeaveMatchResponse, error) {
+	return c.grpcHandler.LeaveMatch(ctx, req)
+}
+
 func (c *ConnectSoloMatchHandler) GetActiveMatch(
 	ctx context.Context,
 	req *solomatchv1message.GetActiveMatchRequest,

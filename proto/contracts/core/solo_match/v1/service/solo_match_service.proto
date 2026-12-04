@@ -99,6 +99,15 @@ service SoloMatchService {
     };
   }
 
+  // Rời trận đã ghép nhưng chưa bắt đầu (PENDING_READY): trận bị hủy, không ai thắng
+  rpc LeaveMatch(contracts.core.solo_match.v1.message.LeaveMatchRequest)
+      returns (contracts.core.solo_match.v1.message.LeaveMatchResponse) {
+    option (google.api.http) = {
+      post: "/api/v1/solo-matches/{match_id}/leave"
+      body: "*"
+    };
+  }
+
   // Lấy trận đấu đang hoạt động của người dùng để khôi phục trạng thái khi reload
   rpc GetActiveMatch(contracts.core.solo_match.v1.message.GetActiveMatchRequest) 
       returns (contracts.core.solo_match.v1.message.GetActiveMatchResponse) {

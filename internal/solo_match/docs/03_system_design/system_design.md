@@ -190,6 +190,7 @@ Hệ thống tận dụng RAM của Redis để phục vụ hàng đợi tìm tr
 Toàn bộ dịch vụ được sinh mã từ file Protobuf duy nhất tại `/proto/contracts/core/solo_match/v1/service/solo_match_service.proto`:
 - `rpc JoinQueue(JoinQueueRequest) returns (stream JoinQueueResponse);`
 - `rpc CancelQueue(CancelQueueRequest) returns (CancelQueueResponse);`
+- `rpc LeaveMatch(LeaveMatchRequest) returns (LeaveMatchResponse);`: rời trận `PENDING_READY`, trận bị huỷ.
 - `rpc GetMatch(GetMatchRequest) returns (GetMatchResponse);`
 - `rpc GetMatchHistory(GetMatchHistoryRequest) returns (GetMatchHistoryResponse);`
 - Tương thích song song cả **gRPC HTTP/2 thuần** và **ConnectRPC (HTTP/1.1 & HTTP/2 JSON/Protobuf)**.

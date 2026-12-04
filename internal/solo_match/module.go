@@ -97,6 +97,7 @@ func Initialize(ctx context.Context, deps ModuleDeps) (*grpc.Handler, func(), er
 	inviteStore := matchmaker.NewRedisInviteStore(redisClient)
 	joinQueueHandler := command.NewJoinMatchmakingQueueHandler(queuePort, matchRepo, txManager, inviteStore)
 	cancelQueueHandler := command.NewCancelMatchmakingHandler(queuePort)
+	leaveMatchHandler := command.NewLeaveMatchHandler(matchRepo, eventRecorder, txManager)
 	recordResultHandler := command.NewRecordParticipantResultHandler(matchRepo, eventRecorder, txManager, matchResolver, botRepo)
 	recordAbortHandler := command.NewRecordParticipantAbortHandler(matchRepo, eventRecorder, txManager, botRepo)
 	timeoutHandler := command.NewHandleMatchTimeoutHandler(matchRepo, eventRecorder, txManager, botRepo)
@@ -115,6 +116,7 @@ func Initialize(ctx context.Context, deps ModuleDeps) (*grpc.Handler, func(), er
 	grpcHandler := grpc.NewHandler(
 		joinQueueHandler,
 		cancelQueueHandler,
+		leaveMatchHandler,
 		getMatchHandler,
 		getHistoryHandler,
 		snapshotRepo,

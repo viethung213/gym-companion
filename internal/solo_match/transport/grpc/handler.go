@@ -25,6 +25,7 @@ type Handler struct {
 	solomatchv1service.UnimplementedSoloMatchServiceServer
 	joinQueueHandler      *command.JoinMatchmakingQueueHandler
 	cancelQueueHandler    *command.CancelMatchmakingHandler
+	leaveMatchHandler     *command.LeaveMatchHandler
 	getMatchHandler       *query.GetSoloMatchByIDHandler
 	getHistoryHandler     *query.GetUserMatchHistoryHandler
 	snapshotRepo          repository.UserSnapshotRepository
@@ -37,6 +38,7 @@ var _ solomatchv1service.SoloMatchServiceServer = (*Handler)(nil)
 func NewHandler(
 	joinQueueHandler *command.JoinMatchmakingQueueHandler,
 	cancelQueueHandler *command.CancelMatchmakingHandler,
+	leaveMatchHandler *command.LeaveMatchHandler,
 	getMatchHandler *query.GetSoloMatchByIDHandler,
 	getHistoryHandler *query.GetUserMatchHistoryHandler,
 	snapshotRepo repository.UserSnapshotRepository,
@@ -46,6 +48,7 @@ func NewHandler(
 	return &Handler{
 		joinQueueHandler:      joinQueueHandler,
 		cancelQueueHandler:    cancelQueueHandler,
+		leaveMatchHandler:     leaveMatchHandler,
 		getMatchHandler:       getMatchHandler,
 		getHistoryHandler:     getHistoryHandler,
 		snapshotRepo:          snapshotRepo,
@@ -187,6 +190,33 @@ func (h *Handler) CancelQueue(
 	}
 
 	return &solomatchv1message.CancelQueueResponse{Success: true}, nil
+}
+
+// LeaveMatch cancels a matched duel the caller no longer wants, as long as it has not started.
+func (h *Handler) LeaveMatch(
+	ctx context.Context,
+	req *solomatchv1message.LeaveMatchRequest,
+) (*solomatchv1message.LeaveMatchResponse, error) {
+	actor, err := middleware.RequireAuthenticated(ctx)
+	if err != nil {
+		return nil, status.Error(codes.Unauthenticated, "user authentication required")
+	}
+	if req.GetMatchId() == "" {
+		return nil, status.Error(codes.InvalidArgument, derror.ErrEmptyMatchID.Error())
+	}
+
+	err = h.leaveMatchHandler.Handle(ctx, command.LeaveMatchCommand{MatchID: req.GetMatchId(), UserID: actor.UserID})
+	switch {
+	case err == nil:
+		return &solomatchv1message.LeaveMatchResponse{}, nil
+	case errors.Is(err, derror.ErrSoloMatchNotFound), errors.Is(err, derror.ErrParticipantNotFound):
+		return nil, status.Error(codes.NotFound, derror.ErrSoloMatchNotFound.Error())
+	case errors.Is(err, derror.ErrMatchNotPendingReady):
+		return nil, status.Error(codes.FailedPrecondition, "match has already started or ended")
+	default:
+		slog.ErrorContext(ctx, "Leave match failed", slog.String("match_id", req.GetMatchId()), slog.Any("error", err))
+		return nil, status.Error(codes.Internal, "leave match failed")
+	}
 }
 
 func (h *Handler) GetActiveMatch(

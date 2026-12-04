@@ -1,10 +1,12 @@
 package aggregate_test
 
 import (
+	"errors"
 	"testing"
 	"time"
 
 	"github.com/viethung213/gym-companion/internal/solo_match/domain/aggregate"
+	"github.com/viethung213/gym-companion/internal/solo_match/domain/derror"
 	"github.com/viethung213/gym-companion/internal/solo_match/domain/entity"
 	"github.com/viethung213/gym-companion/internal/solo_match/domain/service"
 	valueobject "github.com/viethung213/gym-companion/internal/solo_match/domain/value_object"
@@ -353,6 +355,60 @@ func TestSoloMatch_TimeoutInProgress(t *testing.T) {
 		// Still in PENDING_READY
 		if err := match.TimeoutInProgress(now.Add(36 * time.Minute)); err == nil {
 			t.Errorf("expected error timing out non in-progress match, got nil")
+		}
+	})
+}
+
+func TestSoloMatch_LeaveBeforeStart(t *testing.T) {
+	now := time.Now().UTC()
+	newPending := func(t *testing.T) *aggregate.SoloMatch {
+		t.Helper()
+		p1, _ := entity.NewMatchParticipant("p1", "m_leave", "u1")
+		p2, _ := entity.NewMatchParticipant("p2", "m_leave", "u2")
+		match, err := aggregate.NewSoloMatchWithSource(
+			"m_leave", "ex_1", "Push Up", valueobject.ChallengeTypeReps,
+			[]*entity.MatchParticipant{p1, p2}, valueobject.MatchSourceQueue, now,
+		)
+		if err != nil {
+			t.Fatalf("NewSoloMatch err: %v", err)
+		}
+		return match
+	}
+
+	t.Run("a participant cancels a match that has not started, without a winner", func(t *testing.T) {
+		match := newPending(t)
+		if err := match.LeaveBeforeStart("u1", now.Add(5*time.Second)); err != nil {
+			t.Fatalf("LeaveBeforeStart err: %v", err)
+		}
+		if match.Status() != valueobject.MatchStatusCancelled {
+			t.Errorf("got status %v, want CANCELLED", match.Status())
+		}
+		if match.WinnerID() != nil {
+			t.Errorf("expected no winner, got %v", *match.WinnerID())
+		}
+		if match.EndedAt() == nil || !match.EndedAt().Equal(now.Add(5*time.Second)) {
+			t.Errorf("expected endedAt at leave time, got %v", match.EndedAt())
+		}
+		if err := match.ActivateRoom(now.Add(10 * time.Second)); err == nil {
+			t.Errorf("expected a left match to never activate")
+		}
+	})
+
+	t.Run("someone outside the match cannot cancel it", func(t *testing.T) {
+		match := newPending(t)
+		if err := match.LeaveBeforeStart("stranger", now); !errors.Is(err, derror.ErrParticipantNotFound) {
+			t.Fatalf("got %v, want ErrParticipantNotFound", err)
+		}
+		if match.Status() != valueobject.MatchStatusPendingReady {
+			t.Errorf("status changed to %v", match.Status())
+		}
+	})
+
+	t.Run("a started match cannot be left this way", func(t *testing.T) {
+		match := newPending(t)
+		_ = match.ActivateRoom(now)
+		if err := match.LeaveBeforeStart("u1", now); !errors.Is(err, derror.ErrMatchNotPendingReady) {
+			t.Fatalf("got %v, want ErrMatchNotPendingReady", err)
 		}
 	})
 }

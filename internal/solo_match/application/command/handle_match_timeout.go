@@ -69,18 +69,7 @@ func (h *HandleMatchTimeoutHandler) Handle(ctx context.Context, cmd HandleMatchT
 				return sErr
 			}
 
-			endedAt := now.UTC()
-			if match.EndedAt() != nil {
-				endedAt = *match.EndedAt()
-			}
-
-			cancelledEv := &event.SoloMatchCancelled{
-				MatchID:     match.ID(),
-				Reason:      "READY_TIMEOUT",
-				CancelledAt: endedAt,
-			}
-
-			return h.eventRecorder.RecordEvents(txCtx, []any{cancelledEv})
+			return h.eventRecorder.RecordEvents(txCtx, []any{matchCancelledEvent(match, CancelReasonReadyTimeout, now)})
 		}); txErr != nil {
 			slog.ErrorContext(ctx, "Failed to cancel expired match", slog.String("match_id", match.ID()), slog.Any("error", txErr))
 		}
@@ -146,7 +135,7 @@ func (h *HandleMatchTimeoutHandler) Handle(ctx context.Context, cmd HandleMatchT
 						ForfeitedByID: forfeitedByID,
 						WinnerID:      winnerID,
 						BotUserID:     botUserID,
-						Reason:        "IN_PROGRESS_TIMEOUT",
+						Reason:        CancelReasonInProgressTimeout,
 						ForfeitedAt:   endedAt,
 					}
 
@@ -167,12 +156,7 @@ func (h *HandleMatchTimeoutHandler) Handle(ctx context.Context, cmd HandleMatchT
 					}
 					eventsToPublish = []any{forfeitedEv, completedEv}
 				} else {
-					cancelledEv := &event.SoloMatchCancelled{
-						MatchID:     match.ID(),
-						Reason:      "IN_PROGRESS_TIMEOUT",
-						CancelledAt: endedAt,
-					}
-					eventsToPublish = []any{cancelledEv}
+					eventsToPublish = []any{matchCancelledEvent(match, CancelReasonInProgressTimeout, now)}
 				}
 
 				return h.eventRecorder.RecordEvents(txCtx, eventsToPublish)
