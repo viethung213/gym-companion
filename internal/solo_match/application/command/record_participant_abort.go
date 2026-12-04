@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/viethung213/gym-companion/internal/solo_match/application/port"
+	"github.com/viethung213/gym-companion/internal/solo_match/domain/aggregate"
 	"github.com/viethung213/gym-companion/internal/solo_match/domain/event"
 	"github.com/viethung213/gym-companion/internal/solo_match/domain/repository"
 )
@@ -46,6 +47,9 @@ func (h *RecordParticipantAbortHandler) Handle(ctx context.Context, cmd RecordPa
 		if match == nil {
 			return fmt.Errorf("match %s not found", cmd.MatchID)
 		}
+		if ignoreLateWorkoutEvent(txCtx, match, "abort", cmd.UserID) {
+			return nil
+		}
 
 		if err := match.ForfeitParticipant(cmd.UserID, cmd.Reason); err != nil {
 			return fmt.Errorf("forfeit participant: %w", err)
@@ -55,64 +59,26 @@ func (h *RecordParticipantAbortHandler) Handle(ctx context.Context, cmd RecordPa
 			return fmt.Errorf("save match: %w", err)
 		}
 
-		p1 := match.Participants()[0]
-		p2 := match.Participants()[1]
-
-		var opponentID string
-		if p1.UserID() == cmd.UserID {
-			opponentID = p2.UserID()
-		} else {
-			opponentID = p1.UserID()
-		}
-
-		var botUserID string
-		if h.botRepo != nil && opponentID != "" {
-			isBot, bErr := h.botRepo.IsBot(txCtx, opponentID)
-			if bErr != nil {
-				return fmt.Errorf("check opponent is bot: %w", bErr)
-			}
-			if isBot {
-				botUserID = opponentID
-			}
-		}
-
-		winnerID := ""
-		if match.WinnerID() != nil {
-			winnerID = *match.WinnerID()
-		}
-
-		endedAt := time.Now().UTC()
-		if match.EndedAt() != nil {
-			endedAt = *match.EndedAt()
-		}
-
-		forfeitedEv := &event.SoloMatchForfeited{
-			MatchID:       match.ID(),
-			ForfeitedByID: cmd.UserID,
-			WinnerID:      winnerID,
-			BotUserID:     botUserID,
-			Reason:        cmd.Reason,
-			ForfeitedAt:   endedAt,
-		}
-
-		completedEv := &event.SoloMatchCompleted{
-			MatchID:       match.ID(),
-			ExerciseID:    match.ExerciseID(),
-			ChallengeType: match.ChallengeType().String(),
-			WinnerID:      winnerID,
-			IsDraw:        false,
-			Player1ID:     p1.UserID(),
-			Player1Score:  p1.Score().Value(),
-			Player2ID:     p2.UserID(),
-			Player2Score:  p2.Score().Value(),
-			BotUserID:     botUserID,
-			CompletedAt:   endedAt,
-		}
-
-		if err := h.eventRecorder.RecordEvents(txCtx, []any{forfeitedEv, completedEv}); err != nil {
-			return fmt.Errorf("record outbox events: %w", err)
-		}
-
-		return nil
+		return h.recordForfeit(txCtx, match, cmd)
 	})
+}
+
+func (h *RecordParticipantAbortHandler) recordForfeit(ctx context.Context, match *aggregate.SoloMatch, cmd RecordParticipantAbortCommand) error {
+	botUserID, err := botParticipantID(ctx, h.botRepo, match)
+	if err != nil {
+		return err
+	}
+	endedAt := endedAtOf(match, time.Now())
+	forfeited := &event.SoloMatchForfeited{
+		MatchID:       match.ID(),
+		ForfeitedByID: cmd.UserID,
+		WinnerID:      winnerIDOf(match),
+		BotUserID:     botUserID,
+		Reason:        cmd.Reason,
+		ForfeitedAt:   endedAt,
+	}
+	if err := h.eventRecorder.RecordEvents(ctx, []any{forfeited, completedEvent(match, botUserID, endedAt)}); err != nil {
+		return fmt.Errorf("record outbox events: %w", err)
+	}
+	return nil
 }

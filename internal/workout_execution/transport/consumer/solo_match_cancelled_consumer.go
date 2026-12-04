@@ -6,8 +6,8 @@ import (
 	"fmt"
 	"log/slog"
 	"strings"
-	"time"
 
+	"github.com/viethung213/gym-companion/internal/workout_execution/application/command"
 	"github.com/viethung213/gym-companion/internal/workout_execution/application/port"
 )
 
@@ -16,27 +16,18 @@ type soloMatchCancelledData struct {
 	Reason  string `json:"reason,omitempty"`
 }
 
-// BotCanceler defines interface to stop a running bot goroutine for a given match.
-type BotCanceler interface {
-	CancelBot(matchID string)
-}
-
-// SoloMatchCancelledConsumer listens to SoloMatchCancelled events from solo_match module
-// and performs cleanup: cancels bot runner and deletes Redis room keys.
+// SoloMatchCancelledConsumer turns SoloMatchCancelled events into CloseSoloMatch commands.
 type SoloMatchCancelledConsumer struct {
-	liveSync      port.SoloMatchLiveSyncPort
-	botCanceler   BotCanceler
+	closeMatch    *command.CloseSoloMatchHandler
 	outboxLogRepo port.OutboxLogRepository
 }
 
 func NewSoloMatchCancelledConsumer(
-	liveSync port.SoloMatchLiveSyncPort,
-	botCanceler BotCanceler,
+	closeMatch *command.CloseSoloMatchHandler,
 	outboxLogRepo port.OutboxLogRepository,
 ) *SoloMatchCancelledConsumer {
 	return &SoloMatchCancelledConsumer{
-		liveSync:      liveSync,
-		botCanceler:   botCanceler,
+		closeMatch:    closeMatch,
 		outboxLogRepo: outboxLogRepo,
 	}
 }
@@ -76,33 +67,12 @@ func (c *SoloMatchCancelledConsumer) HandleMessage(ctx context.Context, rawPaylo
 		return nil
 	}
 
-	slog.InfoContext(ctx, "Received SoloMatchCancelled, purging room and canceling bot",
+	slog.InfoContext(ctx, "Received SoloMatchCancelled, closing match room",
 		slog.String("match_id", data.MatchID),
 		slog.String("reason", data.Reason),
 	)
-
-	// 1. Broadcast thông báo CANCELLED vào phòng Redis để client đang kết nối gRPC stream nhận được
-	if c.liveSync != nil {
-		cancelProg := port.ParticipantProgress{
-			UserID: "SYSTEM",
-			Status: "CANCELLED",
-		}
-		if pubErr := c.liveSync.PublishMyProgress(ctx, data.MatchID, cancelProg); pubErr != nil {
-			slog.WarnContext(ctx, "Failed to broadcast cancel progress for match", slog.String("match_id", data.MatchID), slog.String("error", pubErr.Error()))
-		}
-	}
-
-	// 2. Hủy bot runner nếu có
-	if c.botCanceler != nil {
-		c.botCanceler.CancelBot(data.MatchID)
-	}
-
-	// 3. Xóa sạch phòng trên Redis (chờ 100ms để thông báo pub/sub kịp chuyển tới client)
-	if c.liveSync != nil {
-		time.Sleep(100 * time.Millisecond)
-		if delErr := c.liveSync.DelRoom(ctx, data.MatchID); delErr != nil {
-			slog.WarnContext(ctx, "Failed to del Redis room for cancelled match", slog.String("match_id", data.MatchID), slog.String("error", delErr.Error()))
-		}
+	if err := c.closeMatch.Handle(ctx, command.CloseSoloMatchCommand{MatchID: data.MatchID}); err != nil {
+		return fmt.Errorf("solo match cancelled consumer: close match %s: %w", data.MatchID, err)
 	}
 
 	if c.outboxLogRepo != nil && env.ID != "" {

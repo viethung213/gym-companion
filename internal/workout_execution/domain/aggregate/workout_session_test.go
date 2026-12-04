@@ -688,7 +688,7 @@ func TestWorkoutSession_AverageRPECountsRatedSetsOnly(t *testing.T) {
 func TestWorkoutSession_AbortEventCarriesTheReasonCategoryOnly(t *testing.T) {
 	for reason, want := range map[string]string{
 		"pain: Đau nhói lưng dưới": "pain", "out-of-time": "out-of-time", " Pain ": "pain",
-		"NEW_SOLO_MATCH_STARTED": "new_solo_match_started", "": "other",
+		"NEW_SOLO_MATCH_STARTED": "new_solo_match_started", "solo_match_cancelled": "solo_match_cancelled", "": "other",
 		// Reproduces the review finding: free text without a colon went out whole.
 		"Đau lưng dưới khi deadlift": "other",
 	} {

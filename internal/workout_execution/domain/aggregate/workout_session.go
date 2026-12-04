@@ -119,6 +119,7 @@ type WorkoutSession struct {
 	updatedAt    time.Time
 	version      int
 	isShared     bool
+	soloMatchID  string
 	domainEvents []interface{}
 }
 
@@ -447,6 +448,15 @@ func (s *WorkoutSession) WeightedExerciseIDs() []string {
 	return ids
 }
 
+// WithSoloMatchID links the session to the solo match it was started for.
+func (s *WorkoutSession) WithSoloMatchID(matchID string) *WorkoutSession {
+	s.soloMatchID = matchID
+	return s
+}
+
+// SoloMatchID returns the solo match the session belongs to, or "" for a regular workout.
+func (s *WorkoutSession) SoloMatchID() string { return s.soloMatchID }
+
 // WithSummary sets pre-computed summary statistics for sessions loaded without sets.
 func (s *WorkoutSession) WithSummary(summary vo.SessionSummary) *WorkoutSession {
 	s.summary = &summary
@@ -557,7 +567,7 @@ func (s *WorkoutSession) RecordBodyMetricUpdate(weightKg float32) {
 // text (the athlete's own words, health data) never goes out with it.
 func knownAbortCategory(category string) bool {
 	switch category {
-	case "pain", "out-of-time", "uncomfortable", "user_cancelled", "new_solo_match_started":
+	case "pain", "out-of-time", "uncomfortable", "user_cancelled", "new_solo_match_started", "solo_match_cancelled":
 		return true
 	default:
 		return false

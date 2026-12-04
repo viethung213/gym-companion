@@ -36,6 +36,7 @@ func TestConnectSoloMatchHandler(t *testing.T) {
 	grpcHandler := transportgrpc.NewHandler(
 		joinHandler,
 		cancelHandler,
+		nil,
 		getMatchHandler,
 		getHistoryHandler,
 		mockSnapshotRepo,

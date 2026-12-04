@@ -292,13 +292,39 @@ func (m *SoloMatch) CancelOnNoShow(now time.Time) error {
 		return derror.ErrMatchNotTimedOutYet
 	}
 
+	m.cancelBeforeStart(now)
+	return nil
+}
+
+// LeaveBeforeStart cancels a match that has not started because one participant left; nobody wins or loses.
+func (m *SoloMatch) LeaveBeforeStart(userID string, now time.Time) error {
+	if m.status != valueobject.MatchStatusPendingReady {
+		return derror.ErrMatchNotPendingReady
+	}
+	if !m.hasParticipant(userID) {
+		return derror.ErrParticipantNotFound
+	}
+
+	m.cancelBeforeStart(now)
+	return nil
+}
+
+func (m *SoloMatch) hasParticipant(userID string) bool {
+	for _, p := range m.participants {
+		if p.UserID() == userID {
+			return true
+		}
+	}
+	return false
+}
+
+func (m *SoloMatch) cancelBeforeStart(now time.Time) {
 	m.status = valueobject.MatchStatusCancelled
 	ended := now.UTC()
 	m.endedAt = &ended
 	for _, p := range m.participants {
 		p.SetResult(valueobject.MatchResultForfeited)
 	}
-	return nil
 }
 
 // TimeoutInProgress settles or cancels an in-progress match exceeding maximum duration ceiling.

@@ -97,6 +97,7 @@ func Initialize(ctx context.Context, deps ModuleDeps) (*grpc.Handler, func(), er
 	inviteStore := matchmaker.NewRedisInviteStore(redisClient)
 	joinQueueHandler := command.NewJoinMatchmakingQueueHandler(queuePort, matchRepo, txManager, inviteStore)
 	cancelQueueHandler := command.NewCancelMatchmakingHandler(queuePort)
+	leaveMatchHandler := command.NewLeaveMatchHandler(matchRepo, eventRecorder, txManager)
 	recordResultHandler := command.NewRecordParticipantResultHandler(matchRepo, eventRecorder, txManager, matchResolver, botRepo)
 	recordAbortHandler := command.NewRecordParticipantAbortHandler(matchRepo, eventRecorder, txManager, botRepo)
 	timeoutHandler := command.NewHandleMatchTimeoutHandler(matchRepo, eventRecorder, txManager, botRepo)
@@ -115,6 +116,7 @@ func Initialize(ctx context.Context, deps ModuleDeps) (*grpc.Handler, func(), er
 	grpcHandler := grpc.NewHandler(
 		joinQueueHandler,
 		cancelQueueHandler,
+		leaveMatchHandler,
 		getMatchHandler,
 		getHistoryHandler,
 		snapshotRepo,
@@ -176,7 +178,7 @@ func Initialize(ctx context.Context, deps ModuleDeps) (*grpc.Handler, func(), er
 	if deps.KafkaRegistry != nil {
 		workoutCompletedConsumer := consumer.NewWorkoutCompletedConsumer(recordResultHandler, outboxLogRepo)
 		workoutAbortedConsumer := consumer.NewWorkoutAbortedConsumer(recordAbortHandler, outboxLogRepo)
-		soloMatchRoomReadyConsumer := consumer.NewSoloMatchRoomReadyConsumer(matchRepo, outboxLogRepo)
+		soloMatchRoomReadyConsumer := consumer.NewSoloMatchRoomReadyConsumer(command.NewActivateMatchRoomHandler(matchRepo, txManager), outboxLogRepo)
 		userRegisteredConsumer := consumer.NewUserRegisteredConsumer(syncSnapshotHandler, outboxLogRepo)
 		userIdentityUpdatedConsumer := consumer.NewUserIdentityUpdatedConsumer(syncSnapshotHandler, outboxLogRepo)
 		xpEarnedConsumer := consumer.NewXpEarnedConsumer(syncSnapshotHandler, outboxLogRepo)

@@ -3,15 +3,13 @@ package consumer
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"log/slog"
 	"strings"
 	"time"
 
+	"github.com/viethung213/gym-companion/internal/solo_match/application/command"
 	"github.com/viethung213/gym-companion/internal/solo_match/application/port"
-	"github.com/viethung213/gym-companion/internal/solo_match/domain/derror"
-	"github.com/viethung213/gym-companion/internal/solo_match/domain/repository"
 )
 
 type soloMatchRoomReadyData struct {
@@ -22,17 +20,17 @@ type soloMatchRoomReadyData struct {
 // SoloMatchRoomReadyConsumer listens to SoloMatchRoomReady events from workout_execution
 // and activates the match from PENDING_READY to IN_PROGRESS.
 type SoloMatchRoomReadyConsumer struct {
-	matchRepo     repository.SoloMatchRepository
+	handler       *command.ActivateMatchRoomHandler
 	outboxLogRepo port.OutboxLogRepository
 }
 
 // NewSoloMatchRoomReadyConsumer constructs a new SoloMatchRoomReadyConsumer.
 func NewSoloMatchRoomReadyConsumer(
-	matchRepo repository.SoloMatchRepository,
+	handler *command.ActivateMatchRoomHandler,
 	outboxLogRepo port.OutboxLogRepository,
 ) *SoloMatchRoomReadyConsumer {
 	return &SoloMatchRoomReadyConsumer{
-		matchRepo:     matchRepo,
+		handler:       handler,
 		outboxLogRepo: outboxLogRepo,
 	}
 }
@@ -74,31 +72,14 @@ func (c *SoloMatchRoomReadyConsumer) HandleMessage(ctx context.Context, rawPaylo
 		return nil
 	}
 
-	startedAt := time.Now().UTC()
+	var startedAt time.Time
 	if data.StartedAt != "" {
 		if parsed, err := time.Parse(time.RFC3339, data.StartedAt); err == nil {
 			startedAt = parsed
 		}
 	}
 
-	var procErr error
-	match, err := c.matchRepo.FindByID(ctx, data.MatchID)
-	if err != nil {
-		procErr = fmt.Errorf("find match by id: %w", err)
-	} else if match == nil {
-		slog.WarnContext(ctx, "Match not found for SoloMatchRoomReady event, skipping", slog.String("match_id", data.MatchID))
-	} else if actErr := match.ActivateRoom(startedAt); actErr != nil {
-		if errors.Is(actErr, derror.ErrMatchNotEligibleForActivation) {
-			slog.InfoContext(ctx, "Match is not eligible for activation, skipping late room ready event",
-				slog.String("match_id", match.ID()), slog.Any("status", match.Status()))
-		} else {
-			procErr = fmt.Errorf("activate room: %w", actErr)
-		}
-	} else if saveErr := c.matchRepo.Save(ctx, match); saveErr != nil {
-		procErr = fmt.Errorf("save activated match: %w", saveErr)
-	} else {
-		slog.InfoContext(ctx, "Match activated", slog.String("match_id", match.ID()), slog.Any("started_at", match.StartedAt()))
-	}
+	procErr := c.handler.Handle(ctx, command.ActivateMatchRoomCommand{MatchID: data.MatchID, StartedAt: startedAt})
 
 	if c.outboxLogRepo != nil && env.ID != "" {
 		status := "PROCESSED"

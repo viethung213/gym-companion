@@ -32,6 +32,13 @@ type SoloMatchLiveSyncPort interface {
 	// UnregisterParticipant removes a participant when their stream ends.
 	UnregisterParticipant(ctx context.Context, matchID, userID string) error
 
+	// MarkMatchClosed records that solo_match ended the match, so nobody may enter its room again.
+	// The marker outlives DelRoom.
+	MarkMatchClosed(ctx context.Context, matchID string) error
+
+	// IsMatchClosed reports whether MarkMatchClosed was called for the match.
+	IsMatchClosed(ctx context.Context, matchID string) (bool, error)
+
 	// IsMatchReady checks whether both participants have joined the match room.
 	IsMatchReady(ctx context.Context, matchID string) (bool, error)
 

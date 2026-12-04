@@ -71,7 +71,14 @@ func (e *SoloMatchForfeited) OccurredAt() time.Time {
 	return e.ForfeitedAt
 }
 
-// SoloMatchCancelled phát ra khi trận đấu bị hủy do quá hạn điểm danh vào phòng
+// Lý do đi kèm SoloMatchCancelled và SoloMatchForfeited.
+const (
+	ReasonReadyTimeout      = "READY_TIMEOUT"       // Hết hạn check-in mà chưa đủ người vào phòng
+	ReasonInProgressTimeout = "IN_PROGRESS_TIMEOUT" // Trận đang đấu vượt thời gian tối đa
+	ReasonParticipantLeft   = "PARTICIPANT_LEFT"    // Người chơi rời trận trước khi bắt đầu
+)
+
+// SoloMatchCancelled phát ra khi trận đấu bị hủy: quá hạn điểm danh, quá thời gian tối đa, hoặc người chơi rời trước khi bắt đầu
 type SoloMatchCancelled struct {
 	MatchID     string
 	Reason      string

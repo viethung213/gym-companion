@@ -828,3 +828,51 @@ func TestStreamSoloMatchTracking(t *testing.T) {
 		}
 	})
 }
+
+func TestStreamSoloMatchTracking_EnteringCancelledMatchEndsStream(t *testing.T) {
+	ruleProvider := infraRule.NewCachedRuleProvider(nil, nil)
+	ruleProvider.SetRule("exercise_plank_01", &vo.ExerciseMotionRule{
+		ExerciseID:    "exercise_plank_01",
+		ChallengeType: vo.ChallengeTypeDuration,
+		Rules:         []vo.RuleCriterion{{Metric: "spine_alignment"}},
+	})
+	mr := miniredis.RunT(t)
+	liveSync := infraSync.NewRedisLiveSyncHub(redis.NewClient(&redis.Options{Addr: mr.Addr()}), time.Hour)
+	soloService := command.NewSoloTrackingService(ruleProvider, service.NewDefaultRuleEvaluator(), liveSync, &testOutboxWriter{}, nil, nil)
+	h := grpc.NewGRPCHandler(
+		nil, nil, nil, nil, nil, nil, nil,
+		nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil,
+		soloService,
+		nil,
+	)
+	ctx := context.WithValue(context.Background(), middleware.UserIDKey, "user-late")
+	if err := liveSync.MarkMatchClosed(ctx, "match-closed"); err != nil {
+		t.Fatalf("MarkMatchClosed: %v", err)
+	}
+	stream := &mockStreamServer{
+		ctx: ctx,
+		queue: []*workoutexecutionv1message.StreamSoloMatchTrackingRequest{{
+			Payload: &workoutexecutionv1message.StreamSoloMatchTrackingRequest_Config{
+				Config: &workoutexecutionv1message.SoloTrackingConfig{
+					MatchId:       "match-closed",
+					ExerciseId:    "exercise_plank_01",
+					ChallengeType: workoutexecutionv1message.SoloChallengeType_SOLO_CHALLENGE_TYPE_DURATION,
+					PlanId:        "plan-late",
+				},
+			},
+		}},
+	}
+
+	if err := h.StreamSoloMatchTracking(stream); err != nil {
+		t.Fatalf("entering a cancelled match must end the stream cleanly, got %v", err)
+	}
+	if len(stream.sent) != 1 || !stream.sent[0].GetMatchEnded() {
+		t.Fatalf("sent = %v; want a single match-ended response", stream.sent)
+	}
+	if n, _ := liveSync.ParticipantCount(ctx, "match-closed"); n != 0 {
+		t.Fatalf("room members = %d; want none", n)
+	}
+	if active, _ := liveSync.GetActiveUserMatch(ctx, "user-late"); active != nil {
+		t.Fatalf("active match pointer = %+v; want none", active)
+	}
+}

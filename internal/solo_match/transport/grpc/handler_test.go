@@ -51,6 +51,7 @@ func TestJoinQueueWithAnOpenInviteReturnsAlreadyExists(t *testing.T) {
 	handler := transportgrpc.NewHandler(
 		command.NewJoinMatchmakingQueueHandler(queuePort, matchRepo, testPlayers{}, openInvite{}),
 		command.NewCancelMatchmakingHandler(queuePort),
+		nil,
 		query.NewGetSoloMatchByIDHandler(matchRepo, snapshotRepo),
 		query.NewGetUserMatchHistoryHandler(matchRepo, snapshotRepo),
 		snapshotRepo,
@@ -188,6 +189,7 @@ func TestGRPCHandler(t *testing.T) {
 	handler := transportgrpc.NewHandler(
 		joinQueueHandler,
 		cancelQueueHandler,
+		nil,
 		getMatchHandler,
 		getHistoryHandler,
 		snapshotRepo,
@@ -245,7 +247,7 @@ func TestGRPCHandler(t *testing.T) {
 	errEventCh := make(chan *port.MatchFoundEvent, 1)
 	errQueuePort := &mockQueuePort{eventCh: errEventCh}
 	errJoinHandler := command.NewJoinMatchmakingQueueHandler(errQueuePort, matchRepo, testPlayers{}, noOpenInvites{})
-	errHandler := transportgrpc.NewHandler(errJoinHandler, cancelQueueHandler, getMatchHandler, getHistoryHandler, snapshotRepo, getActiveMatchHandler, nil)
+	errHandler := transportgrpc.NewHandler(errJoinHandler, cancelQueueHandler, nil, getMatchHandler, getHistoryHandler, snapshotRepo, getActiveMatchHandler, nil)
 	go func() {
 		time.Sleep(50 * time.Millisecond)
 		errEventCh <- &port.MatchFoundEvent{

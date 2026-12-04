@@ -329,3 +329,48 @@ func TestPostgresWorkoutSessionRepository_CanceledContext(t *testing.T) {
 		t.Error("expected error on canceled context FindByExerciseID")
 	}
 }
+
+func TestPostgresWorkoutSessionRepository_FindInProgressBySoloMatchID(t *testing.T) {
+	db := getTestDB(t)
+	truncateTables(db)
+	defer truncateTables(db)
+
+	repo := infraPostgres.NewPostgresWorkoutSessionRepository(db)
+	ctx := context.Background()
+
+	save := func(matchID string) *aggregate.WorkoutSession {
+		t.Helper()
+		sess, err := aggregate.NewWorkoutSession(uuid.NewString(), uuid.NewString(), uuid.NewString())
+		if err != nil {
+			t.Fatalf("new session: %v", err)
+		}
+		sess.WithSoloMatchID(matchID)
+		if err := repo.Save(ctx, sess); err != nil {
+			t.Fatalf("save session: %v", err)
+		}
+		return sess
+	}
+	waiting := save("m1")
+	finished := save("m1")
+	if err := finished.Abort("done"); err != nil {
+		t.Fatalf("end session: %v", err)
+	}
+	if err := repo.Save(ctx, finished); err != nil {
+		t.Fatalf("save ended session: %v", err)
+	}
+	save("m2")
+	save("")
+
+	found, err := repo.FindInProgressBySoloMatchID(ctx, "m1")
+	if err != nil {
+		t.Fatalf("FindInProgressBySoloMatchID: %v", err)
+	}
+	if len(found) != 1 || found[0].ID() != waiting.ID() || found[0].SoloMatchID() != "m1" {
+		t.Fatalf("got %+v; want only the in-progress session of m1", found)
+	}
+
+	none, err := repo.FindInProgressBySoloMatchID(ctx, "")
+	if err != nil || len(none) != 0 {
+		t.Fatalf("empty match id: got %v, %v; want none", none, err)
+	}
+}

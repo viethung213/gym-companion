@@ -2,11 +2,14 @@ package command
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"time"
 
 	"github.com/viethung213/gym-companion/internal/solo_match/application/port"
+	"github.com/viethung213/gym-companion/internal/solo_match/domain/aggregate"
+	"github.com/viethung213/gym-companion/internal/solo_match/domain/derror"
 	"github.com/viethung213/gym-companion/internal/solo_match/domain/event"
 	"github.com/viethung213/gym-companion/internal/solo_match/domain/repository"
 	valueobject "github.com/viethung213/gym-companion/internal/solo_match/domain/value_object"
@@ -53,134 +56,123 @@ func (h *HandleMatchTimeoutHandler) Handle(ctx context.Context, cmd HandleMatchT
 		limit = 50
 	}
 
-	// 1. Quét và hủy các trận PENDING_READY quá hạn ready_deadline (60s check-in window)
-	unreadyMatches, uErr := h.matchRepo.FindUnreadyExpiredMatches(ctx, now, limit)
-	if uErr != nil {
-		return fmt.Errorf("find unready expired matches: %w", uErr)
-	}
-
-	for _, match := range unreadyMatches {
-		if cErr := match.CancelOnNoShow(now); cErr != nil {
-			continue
-		}
-
-		if txErr := h.txManager.WithTransaction(ctx, func(txCtx context.Context) error {
-			if sErr := h.matchRepo.Save(txCtx, match); sErr != nil {
-				return sErr
-			}
-
-			endedAt := now.UTC()
-			if match.EndedAt() != nil {
-				endedAt = *match.EndedAt()
-			}
-
-			cancelledEv := &event.SoloMatchCancelled{
-				MatchID:     match.ID(),
-				Reason:      "READY_TIMEOUT",
-				CancelledAt: endedAt,
-			}
-
-			return h.eventRecorder.RecordEvents(txCtx, []any{cancelledEv})
-		}); txErr != nil {
-			slog.ErrorContext(ctx, "Failed to cancel expired match", slog.String("match_id", match.ID()), slog.Any("error", txErr))
-		}
-	}
-
-	// 2. Quét và xử lý các trận IN_PROGRESS quá hạn thời gian tối đa (mặc định 35 phút)
 	inProgressThreshold := cmd.InProgressThreshold
 	if inProgressThreshold <= 0 {
 		inProgressThreshold = 35 * time.Minute
 	}
-	startedBefore := now.Add(-inProgressThreshold)
 
-	expiredMatches, eErr := h.matchRepo.FindExpiredInProgressMatches(ctx, startedBefore, limit)
-	if eErr != nil {
-		slog.ErrorContext(ctx, "Find expired in-progress matches error", slog.Any("error", eErr))
-	} else {
-		for _, match := range expiredMatches {
-			if tErr := match.TimeoutInProgress(now); tErr != nil {
-				continue
-			}
+	// Hai lượt quét độc lập: lượt này lỗi không được chặn lượt kia.
+	return errors.Join(
+		h.sweep(ctx, "unready", now, func() ([]*aggregate.SoloMatch, error) {
+			return h.matchRepo.FindUnreadyExpiredMatches(ctx, now, limit)
+		}, h.cancelNoShow),
+		h.sweep(ctx, "in-progress", now, func() ([]*aggregate.SoloMatch, error) {
+			return h.matchRepo.FindExpiredInProgressMatches(ctx, now.Add(-inProgressThreshold), limit)
+		}, h.timeoutInProgress),
+	)
+}
 
-			if txErr := h.txManager.WithTransaction(ctx, func(txCtx context.Context) error {
-				if sErr := h.matchRepo.Save(txCtx, match); sErr != nil {
-					return sErr
-				}
-
-				endedAt := now.UTC()
-				if match.EndedAt() != nil {
-					endedAt = *match.EndedAt()
-				}
-
-				var eventsToPublish []any
-				if match.Status() == valueobject.MatchStatusForfeited {
-					winnerID := ""
-					if match.WinnerID() != nil {
-						winnerID = *match.WinnerID()
-					}
-
-					var botUserID string
-					if h.botRepo != nil && winnerID != "" {
-						p1 := match.Participants()[0]
-						p2 := match.Participants()[1]
-						otherID := p1.UserID()
-						if otherID == winnerID {
-							otherID = p2.UserID()
-						}
-						isBot, _ := h.botRepo.IsBot(txCtx, otherID)
-						if isBot {
-							botUserID = otherID
-						}
-					}
-
-					forfeitedByID := ""
-					for _, p := range match.Participants() {
-						if p.UserID() != winnerID {
-							forfeitedByID = p.UserID()
-							break
-						}
-					}
-
-					forfeitedEv := &event.SoloMatchForfeited{
-						MatchID:       match.ID(),
-						ForfeitedByID: forfeitedByID,
-						WinnerID:      winnerID,
-						BotUserID:     botUserID,
-						Reason:        "IN_PROGRESS_TIMEOUT",
-						ForfeitedAt:   endedAt,
-					}
-
-					p1 := match.Participants()[0]
-					p2 := match.Participants()[1]
-					completedEv := &event.SoloMatchCompleted{
-						MatchID:       match.ID(),
-						ExerciseID:    match.ExerciseID(),
-						ChallengeType: match.ChallengeType().String(),
-						WinnerID:      winnerID,
-						IsDraw:        false,
-						Player1ID:     p1.UserID(),
-						Player1Score:  p1.Score().Value(),
-						Player2ID:     p2.UserID(),
-						Player2Score:  p2.Score().Value(),
-						BotUserID:     botUserID,
-						CompletedAt:   endedAt,
-					}
-					eventsToPublish = []any{forfeitedEv, completedEv}
-				} else {
-					cancelledEv := &event.SoloMatchCancelled{
-						MatchID:     match.ID(),
-						Reason:      "IN_PROGRESS_TIMEOUT",
-						CancelledAt: endedAt,
-					}
-					eventsToPublish = []any{cancelledEv}
-				}
-
-				return h.eventRecorder.RecordEvents(txCtx, eventsToPublish)
-			}); txErr != nil {
-				slog.ErrorContext(ctx, "Failed to timeout expired in-progress match", slog.String("match_id", match.ID()), slog.Any("error", txErr))
-			}
+// sweep settles each listed match in its own transaction; one failing match is logged and does not stop the rest.
+func (h *HandleMatchTimeoutHandler) sweep(
+	ctx context.Context,
+	kind string,
+	now time.Time,
+	list func() ([]*aggregate.SoloMatch, error),
+	settle func(ctx context.Context, matchID string, now time.Time) error,
+) error {
+	matches, err := list()
+	if err != nil {
+		return fmt.Errorf("find %s expired matches: %w", kind, err)
+	}
+	for _, listed := range matches {
+		if err := settle(ctx, listed.ID(), now); err != nil {
+			slog.ErrorContext(ctx, "Failed to settle expired match",
+				slog.String("kind", kind), slog.String("match_id", listed.ID()), slog.Any("error", err))
 		}
 	}
-
 	return nil
+}
+
+// cancelNoShow re-reads the match under lock: the listed copy may be stale if it was activated or left meanwhile.
+func (h *HandleMatchTimeoutHandler) cancelNoShow(ctx context.Context, matchID string, now time.Time) error {
+	return h.txManager.WithTransaction(ctx, func(txCtx context.Context) error {
+		match, err := h.matchRepo.FindByIDForUpdate(txCtx, matchID)
+		if err != nil {
+			return fmt.Errorf("find match: %w", err)
+		}
+		if match == nil {
+			return nil
+		}
+		if err := match.CancelOnNoShow(now); err != nil {
+			if errors.Is(err, derror.ErrMatchNotPendingReady) || errors.Is(err, derror.ErrMatchNotTimedOutYet) {
+				return nil
+			}
+			return fmt.Errorf("cancel no-show match: %w", err)
+		}
+		if err := h.matchRepo.Save(txCtx, match); err != nil {
+			return fmt.Errorf("save match: %w", err)
+		}
+		cancelled := &event.SoloMatchCancelled{
+			MatchID:     match.ID(),
+			Reason:      event.ReasonReadyTimeout,
+			CancelledAt: now.UTC(),
+		}
+		return h.eventRecorder.RecordEvents(txCtx, []any{cancelled})
+	})
+}
+
+// timeoutInProgress re-reads the match under lock: the listed copy may be stale if a result was recorded meanwhile.
+func (h *HandleMatchTimeoutHandler) timeoutInProgress(ctx context.Context, matchID string, now time.Time) error {
+	return h.txManager.WithTransaction(ctx, func(txCtx context.Context) error {
+		match, err := h.matchRepo.FindByIDForUpdate(txCtx, matchID)
+		if err != nil {
+			return fmt.Errorf("find match: %w", err)
+		}
+		if match == nil {
+			return nil
+		}
+		if err := match.TimeoutInProgress(now); err != nil {
+			if errors.Is(err, derror.ErrMatchNotActive) {
+				return nil
+			}
+			return fmt.Errorf("timeout in-progress match: %w", err)
+		}
+		if err := h.matchRepo.Save(txCtx, match); err != nil {
+			return fmt.Errorf("save match: %w", err)
+		}
+		if match.Status() != valueobject.MatchStatusForfeited {
+			cancelled := &event.SoloMatchCancelled{
+				MatchID:     match.ID(),
+				Reason:      event.ReasonInProgressTimeout,
+				CancelledAt: now.UTC(),
+			}
+			return h.eventRecorder.RecordEvents(txCtx, []any{cancelled})
+		}
+		return h.recordTimeoutForfeit(txCtx, match, now)
+	})
+}
+
+// recordTimeoutForfeit records the forfeit and completion of a match where only one player finished in time.
+func (h *HandleMatchTimeoutHandler) recordTimeoutForfeit(ctx context.Context, match *aggregate.SoloMatch, now time.Time) error {
+	botUserID, err := botParticipantID(ctx, h.botRepo, match)
+	if err != nil {
+		return err
+	}
+	winnerID := winnerIDOf(match)
+	forfeitedByID := match.Participants()[0].UserID()
+	if forfeitedByID == winnerID {
+		forfeitedByID = match.Participants()[1].UserID()
+	}
+	endedAt := endedAtOf(match, now)
+	return h.eventRecorder.RecordEvents(ctx, []any{
+		&event.SoloMatchForfeited{
+			MatchID:       match.ID(),
+			ForfeitedByID: forfeitedByID,
+			WinnerID:      winnerID,
+			BotUserID:     botUserID,
+			Reason:        event.ReasonInProgressTimeout,
+			ForfeitedAt:   endedAt,
+		},
+		completedEvent(match, botUserID, endedAt),
+	})
 }

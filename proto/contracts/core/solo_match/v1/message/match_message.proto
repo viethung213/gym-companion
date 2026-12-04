@@ -18,6 +18,12 @@ message CancelQueueResponse {
   bool success = 1;
 }
 
+message LeaveMatchRequest {
+  string match_id = 1;
+}
+
+message LeaveMatchResponse {}
+
 enum MatchStreamEventType {
   MATCH_STREAM_EVENT_TYPE_UNSPECIFIED = 0;
   MATCH_STREAM_EVENT_TYPE_QUEUED = 1;       // Đang trong hàng đợi, báo thời gian đếm

@@ -105,6 +105,12 @@ flowchart TD
   - Gửi `ERROR:<msg>` qua Pub/Sub tới vé liên quan.
   - Stream gửi `MATCH_STREAM_EVENT_TYPE_CANCELLED` kèm thông báo lỗi.
 
+#### Nhánh 1.7: Người chơi rời trận đã ghép trước khi bắt đầu (`LeaveMatch`)
+- Chỉ áp dụng khi trận còn `PENDING_READY` (đã ghép, chưa vào arena đủ người); trận đã `IN_PROGRESS` thì trả `FAILED_PRECONDITION`, lúc đó chỉ còn bỏ cuộc (forfeit).
+- Người gọi phải là người chơi trong trận, nếu không trả `NOT_FOUND`.
+- Trận chuyển `CANCELLED` ngay, không ai thắng, không cộng/trừ điểm; không phạt người rời.
+- Ghi `SoloMatchCancelled` (`reason = PARTICIPANT_LEFT`) vào Outbox để arena xoá phòng và dừng bot ngay, không chờ hết 60s.
+
 ---
 
 ### 3.2. Quản Lý Vòng Đời & Kích Hoạt Trận Đấu

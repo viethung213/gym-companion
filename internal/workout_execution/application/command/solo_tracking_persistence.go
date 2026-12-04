@@ -19,7 +19,7 @@ import (
 func (s *SoloTrackingService) initWorkoutSessionInDB(
 	ctx context.Context,
 	referee *service.SoloRefereeSession,
-	userID, planID string,
+	matchID, userID, planID string,
 ) error {
 	if s.sessionRepo == nil {
 		return nil
@@ -31,7 +31,7 @@ func (s *SoloTrackingService) initWorkoutSessionInDB(
 			return fmt.Errorf("find active session: %w", err)
 		}
 		if active != nil {
-			if active.PlanID() == planID {
+			if active.PlanID() == planID && active.SoloMatchID() == matchID {
 				referee.SetWorkoutSessionID(active.ID())
 				return nil
 			}
@@ -43,6 +43,7 @@ func (s *SoloTrackingService) initWorkoutSessionInDB(
 		if err != nil {
 			return fmt.Errorf("create workout session: %w", err)
 		}
+		workoutSess.WithSoloMatchID(matchID)
 		if err := s.sessionRepo.Save(txCtx, workoutSess); err != nil {
 			return fmt.Errorf("save workout session: %w", err)
 		}

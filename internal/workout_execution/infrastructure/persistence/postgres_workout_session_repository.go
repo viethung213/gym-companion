@@ -142,6 +142,26 @@ func (r *PostgresWorkoutSessionRepository) FindActiveSessionByUserID(ctx context
 	return SessionToDomain(&model), nil
 }
 
+func (r *PostgresWorkoutSessionRepository) FindInProgressBySoloMatchID(
+	ctx context.Context, matchID string,
+) ([]*aggregate.WorkoutSession, error) {
+	if matchID == "" {
+		return nil, nil
+	}
+	var models []WorkoutSessionModel
+	err := GetDB(ctx, r.db).
+		Where("solo_match_id = ? AND status = ?", matchID, "IN_PROGRESS").
+		Find(&models).Error
+	if err != nil {
+		return nil, fmt.Errorf("failed to find solo match sessions: %w", err)
+	}
+	res := make([]*aggregate.WorkoutSession, len(models))
+	for i := range models {
+		res[i] = SessionToDomain(&models[i])
+	}
+	return res, nil
+}
+
 func (r *PostgresWorkoutSessionRepository) LockUserStart(ctx context.Context, userID string) error {
 	if GetTx(ctx) == nil {
 		return errors.New("workout start lock requires a transaction")

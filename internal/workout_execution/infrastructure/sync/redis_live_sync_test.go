@@ -384,3 +384,29 @@ func TestRedisLiveSyncHub_ActiveUserMatch(t *testing.T) {
 		t.Errorf("expected active user match pointer %s to be purged by DelRoom", userKey)
 	}
 }
+
+func TestRedisLiveSyncHub_MatchClosedMarker(t *testing.T) {
+	hub, mr := setupTestRedis(t)
+	ctx := context.Background()
+
+	closed, err := hub.IsMatchClosed(ctx, "m1")
+	if err != nil || closed {
+		t.Fatalf("open match: got %v, %v; want false, nil", closed, err)
+	}
+	if err := hub.MarkMatchClosed(ctx, "m1"); err != nil {
+		t.Fatalf("MarkMatchClosed: %v", err)
+	}
+	if err := hub.DelRoom(ctx, "m1"); err != nil {
+		t.Fatalf("DelRoom: %v", err)
+	}
+	closed, err = hub.IsMatchClosed(ctx, "m1")
+	if err != nil || !closed {
+		t.Fatalf("closed match after DelRoom: got %v, %v; want true, nil", closed, err)
+	}
+	if ttl := mr.TTL("solo_match:m1:closed"); ttl <= defaultRoomTTL {
+		t.Fatalf("closed marker TTL = %v; want longer than the room TTL %v", ttl, defaultRoomTTL)
+	}
+	if other, _ := hub.IsMatchClosed(ctx, "m2"); other {
+		t.Fatal("closing m1 must not close m2")
+	}
+}

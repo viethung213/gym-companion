@@ -3,9 +3,11 @@ package consumer_test
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"sync"
 	"testing"
 
+	"github.com/viethung213/gym-companion/internal/workout_execution/application/command"
 	"github.com/viethung213/gym-companion/internal/workout_execution/application/port"
 	"github.com/viethung213/gym-companion/internal/workout_execution/transport/consumer"
 )
@@ -22,6 +24,7 @@ type mockCancelledLiveSync struct {
 	mu                  sync.Mutex
 	publishedProgresses []port.ParticipantProgress
 	deletedRooms        []string
+	delErr              error
 }
 
 var _ port.SoloMatchLiveSyncPort = (*mockCancelledLiveSync)(nil)
@@ -53,6 +56,12 @@ func (m *mockCancelledLiveSync) GetOpponentProgress(_ context.Context, _, _ stri
 	return nil, nil
 }
 
+func (m *mockCancelledLiveSync) MarkMatchClosed(context.Context, string) error { return nil }
+
+func (m *mockCancelledLiveSync) IsMatchClosed(context.Context, string) (bool, error) {
+	return false, nil
+}
+
 func (m *mockCancelledLiveSync) IsMatchReady(_ context.Context, _ string) (bool, error) {
 	return false, nil
 }
@@ -61,7 +70,7 @@ func (m *mockCancelledLiveSync) DelRoom(_ context.Context, matchID string) error
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.deletedRooms = append(m.deletedRooms, matchID)
-	return nil
+	return m.delErr
 }
 
 func (m *mockCancelledLiveSync) SetActiveUserMatch(_ context.Context, _ string, _ port.ActiveMatchConfig) error {
@@ -85,7 +94,7 @@ func TestSoloMatchCancelledConsumer_Success(t *testing.T) {
 	liveSync := &mockCancelledLiveSync{}
 	botCanceler := &mockBotCanceler{}
 
-	c := consumer.NewSoloMatchCancelledConsumer(liveSync, botCanceler, nil)
+	c := consumer.NewSoloMatchCancelledConsumer(command.NewCloseSoloMatchHandler(liveSync, botCanceler, nil, nil, nil), nil)
 
 	payload := map[string]interface{}{
 		"specversion": "1.0",
@@ -115,12 +124,29 @@ func TestSoloMatchCancelledConsumer_Success(t *testing.T) {
 	}
 }
 
+func TestSoloMatchCancelledConsumer_ReturnsCleanupErrorForRetry(t *testing.T) {
+	liveSync := &mockCancelledLiveSync{delErr: errors.New("redis down")}
+	c := consumer.NewSoloMatchCancelledConsumer(command.NewCloseSoloMatchHandler(liveSync, &mockBotCanceler{}, nil, nil, nil), nil)
+	raw, err := json.Marshal(map[string]any{
+		"id":   "evt_cancel_retry",
+		"type": "contracts.core.solo_match.v1.soloMatchCancelled",
+		"data": map[string]any{"matchId": "match_cancel_retry"},
+	})
+	if err != nil {
+		t.Fatalf("marshal error: %v", err)
+	}
+
+	if err := c.HandleMessage(context.Background(), raw); err == nil {
+		t.Fatal("a failed room cleanup must be returned so the event is retried")
+	}
+}
+
 func TestSoloMatchCancelledConsumer_IgnoredUnrelatedEvent(t *testing.T) {
 	ctx := context.Background()
 	liveSync := &mockCancelledLiveSync{}
 	botCanceler := &mockBotCanceler{}
 
-	c := consumer.NewSoloMatchCancelledConsumer(liveSync, botCanceler, nil)
+	c := consumer.NewSoloMatchCancelledConsumer(command.NewCloseSoloMatchHandler(liveSync, botCanceler, nil, nil, nil), nil)
 
 	payload := map[string]interface{}{
 		"type": "contracts.core.user.v1.userRegistered",
