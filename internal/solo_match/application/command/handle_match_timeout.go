@@ -96,13 +96,13 @@ func (h *HandleMatchTimeoutHandler) cancelNoShow(ctx context.Context, matchID st
 		if match == nil {
 			return nil
 		}
-		if err := match.CancelOnNoShow(now); err != nil {
+		if err = match.CancelOnNoShow(now); err != nil {
 			if errors.Is(err, derror.ErrMatchNotPendingReady) || errors.Is(err, derror.ErrMatchNotTimedOutYet) {
 				return nil
 			}
 			return fmt.Errorf("cancel no-show match: %w", err)
 		}
-		if err := h.matchRepo.Save(txCtx, match); err != nil {
+		if err = h.matchRepo.Save(txCtx, match); err != nil {
 			return fmt.Errorf("save match: %w", err)
 		}
 		cancelled := &event.SoloMatchCancelled{
@@ -124,13 +124,13 @@ func (h *HandleMatchTimeoutHandler) timeoutInProgress(ctx context.Context, match
 		if match == nil {
 			return nil
 		}
-		if err := match.TimeoutInProgress(now); err != nil {
+		if err = match.TimeoutInProgress(now); err != nil {
 			if errors.Is(err, derror.ErrMatchNotActive) {
 				return nil
 			}
 			return fmt.Errorf("timeout in-progress match: %w", err)
 		}
-		if err := h.matchRepo.Save(txCtx, match); err != nil {
+		if err = h.matchRepo.Save(txCtx, match); err != nil {
 			return fmt.Errorf("save match: %w", err)
 		}
 		if match.Status() != valueobject.MatchStatusForfeited {
