@@ -178,7 +178,7 @@ func Initialize(ctx context.Context, deps ModuleDeps) (*grpc.Handler, func(), er
 	if deps.KafkaRegistry != nil {
 		workoutCompletedConsumer := consumer.NewWorkoutCompletedConsumer(recordResultHandler, outboxLogRepo)
 		workoutAbortedConsumer := consumer.NewWorkoutAbortedConsumer(recordAbortHandler, outboxLogRepo)
-		soloMatchRoomReadyConsumer := consumer.NewSoloMatchRoomReadyConsumer(matchRepo, outboxLogRepo)
+		soloMatchRoomReadyConsumer := consumer.NewSoloMatchRoomReadyConsumer(command.NewActivateMatchRoomHandler(matchRepo, txManager), outboxLogRepo)
 		userRegisteredConsumer := consumer.NewUserRegisteredConsumer(syncSnapshotHandler, outboxLogRepo)
 		userIdentityUpdatedConsumer := consumer.NewUserIdentityUpdatedConsumer(syncSnapshotHandler, outboxLogRepo)
 		xpEarnedConsumer := consumer.NewXpEarnedConsumer(syncSnapshotHandler, outboxLogRepo)

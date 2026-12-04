@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/viethung213/gym-companion/internal/solo_match/application/command"
 	"github.com/viethung213/gym-companion/internal/solo_match/domain/aggregate"
 	"github.com/viethung213/gym-companion/internal/solo_match/domain/entity"
 	valueobject "github.com/viethung213/gym-companion/internal/solo_match/domain/value_object"
@@ -55,6 +56,12 @@ func (m *roomReadyMockMatchRepo) ListByUserID(_ context.Context, _ string, _, _ 
 	return nil, nil
 }
 
+type roomReadyTx struct{}
+
+func (roomReadyTx) WithTransaction(ctx context.Context, fn func(context.Context) error) error {
+	return fn(ctx)
+}
+
 func buildPendingReadyMatch(matchID string) *aggregate.SoloMatch {
 	p1, _ := entity.NewMatchParticipant("p1", matchID, "user-1")
 	p2, _ := entity.NewMatchParticipant("p2", matchID, "user-2")
@@ -81,7 +88,7 @@ func TestSoloMatchRoomReadyConsumer_Success(t *testing.T) {
 		},
 	}
 
-	c := consumer.NewSoloMatchRoomReadyConsumer(repo, nil)
+	c := consumer.NewSoloMatchRoomReadyConsumer(command.NewActivateMatchRoomHandler(repo, roomReadyTx{}), nil)
 
 	startedTime := time.Now().UTC().Add(-2 * time.Second)
 	payload := map[string]interface{}{
@@ -131,7 +138,7 @@ func TestSoloMatchRoomReadyConsumer_TerminalStateRule_CancelledMatchNeverReactiv
 		},
 	}
 
-	c := consumer.NewSoloMatchRoomReadyConsumer(repo, nil)
+	c := consumer.NewSoloMatchRoomReadyConsumer(command.NewActivateMatchRoomHandler(repo, roomReadyTx{}), nil)
 
 	// Event phòng sẵn sàng đến muộn
 	payload := map[string]interface{}{
@@ -158,7 +165,7 @@ func TestSoloMatchRoomReadyConsumer_TerminalStateRule_CancelledMatchNeverReactiv
 
 func TestSoloMatchRoomReadyConsumer_IgnoredNonMatchingEvent(t *testing.T) {
 	repo := &roomReadyMockMatchRepo{matches: make(map[string]*aggregate.SoloMatch)}
-	c := consumer.NewSoloMatchRoomReadyConsumer(repo, nil)
+	c := consumer.NewSoloMatchRoomReadyConsumer(command.NewActivateMatchRoomHandler(repo, roomReadyTx{}), nil)
 
 	payload := map[string]interface{}{
 		"type": "contracts.core.user.v1.userRegistered",
@@ -203,7 +210,7 @@ func TestSoloMatchRoomReadyConsumer_OutboxLog_SuccessAndFailed(t *testing.T) {
 			saved:     make(map[string]string),
 			errMsg:    make(map[string]string),
 		}
-		c := consumer.NewSoloMatchRoomReadyConsumer(repo, outboxLog)
+		c := consumer.NewSoloMatchRoomReadyConsumer(command.NewActivateMatchRoomHandler(repo, roomReadyTx{}), outboxLog)
 
 		evtID := "evt-succ-1"
 		payload := map[string]interface{}{
@@ -238,7 +245,7 @@ func TestSoloMatchRoomReadyConsumer_OutboxLog_SuccessAndFailed(t *testing.T) {
 			saved:     make(map[string]string),
 			errMsg:    make(map[string]string),
 		}
-		c := consumer.NewSoloMatchRoomReadyConsumer(repo, outboxLog)
+		c := consumer.NewSoloMatchRoomReadyConsumer(command.NewActivateMatchRoomHandler(repo, roomReadyTx{}), outboxLog)
 
 		evtID := "evt-fail-1"
 		payload := map[string]interface{}{
@@ -273,7 +280,7 @@ func TestSoloMatchRoomReadyConsumer_OutboxLog_SuccessAndFailed(t *testing.T) {
 			saved:     make(map[string]string),
 			errMsg:    make(map[string]string),
 		}
-		c := consumer.NewSoloMatchRoomReadyConsumer(repo, outboxLog)
+		c := consumer.NewSoloMatchRoomReadyConsumer(command.NewActivateMatchRoomHandler(repo, roomReadyTx{}), outboxLog)
 
 		payload := map[string]interface{}{
 			"specversion": "1.0",
