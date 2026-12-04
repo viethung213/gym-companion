@@ -404,7 +404,7 @@ func copyStringSlice(in []string) []string {
 // else is "other", so no free text from the athlete is stored here.
 func knownAbortCategory(category string) bool {
 	switch category {
-	case "pain", "out-of-time", "uncomfortable", "user_cancelled", "new_solo_match_started":
+	case "pain", "out-of-time", "uncomfortable", "user_cancelled", "new_solo_match_started", "solo_match_cancelled":
 		return true
 	default:
 		return false

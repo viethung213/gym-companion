@@ -162,7 +162,8 @@ func Initialize(ctx context.Context, deps ModuleDeps) (*workoutGRPC.GRPCHandler,
 	exerciseCreatedConsumer := workoutConsumer.NewExerciseCreatedConsumer(motionRepo, outboxLogRepo)
 	prConsumer := workoutConsumer.NewPREventConsumer(prProcessHandler)
 	soloMatchStartedConsumer := workoutConsumer.NewSoloMatchStartedConsumer(soloBotManager, outboxLogRepo)
-	soloMatchCancelledConsumer := workoutConsumer.NewSoloMatchCancelledConsumer(liveSync, soloBotManager, outboxLogRepo)
+	closeSoloMatchHandler := command.NewCloseSoloMatchHandler(liveSync, soloBotManager, sessionRepo, eventRecorder, txManager)
+	soloMatchCancelledConsumer := workoutConsumer.NewSoloMatchCancelledConsumer(closeSoloMatchHandler, outboxLogRepo)
 
 	workerCtx, cancelWorkers := context.WithCancel(ctx)
 	var wg sync.WaitGroup
