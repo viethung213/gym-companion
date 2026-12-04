@@ -205,17 +205,27 @@ func (h *Handler) LeaveMatch(
 		return nil, status.Error(codes.InvalidArgument, derror.ErrEmptyMatchID.Error())
 	}
 
-	err = h.leaveMatchHandler.Handle(ctx, command.LeaveMatchCommand{MatchID: req.GetMatchId(), UserID: actor.UserID})
+	cmd := command.LeaveMatchCommand{MatchID: req.GetMatchId(), UserID: actor.UserID}
+	if err := h.leaveMatchHandler.Handle(ctx, cmd); err != nil {
+		return nil, leaveMatchRPCError(ctx, req.GetMatchId(), err)
+	}
+	return &solomatchv1message.LeaveMatchResponse{}, nil
+}
+
+// leaveMatchRPCError hides whether a match exists from non-participants and logs only real failures.
+func leaveMatchRPCError(ctx context.Context, matchID string, err error) error {
 	switch {
-	case err == nil:
-		return &solomatchv1message.LeaveMatchResponse{}, nil
 	case errors.Is(err, derror.ErrSoloMatchNotFound), errors.Is(err, derror.ErrParticipantNotFound):
-		return nil, status.Error(codes.NotFound, derror.ErrSoloMatchNotFound.Error())
+		return status.Error(codes.NotFound, derror.ErrSoloMatchNotFound.Error())
 	case errors.Is(err, derror.ErrMatchNotPendingReady):
-		return nil, status.Error(codes.FailedPrecondition, "match has already started or ended")
+		return status.Error(codes.FailedPrecondition, "match has already started or ended")
+	case errors.Is(err, context.Canceled):
+		return status.Error(codes.Canceled, "leave match request cancelled")
+	case errors.Is(err, context.DeadlineExceeded):
+		return status.Error(codes.DeadlineExceeded, "leave match request timed out")
 	default:
-		slog.ErrorContext(ctx, "Leave match failed", slog.String("match_id", req.GetMatchId()), slog.Any("error", err))
-		return nil, status.Error(codes.Internal, "leave match failed")
+		slog.ErrorContext(ctx, "Leave match failed", slog.String("match_id", matchID), slog.Any("error", err))
+		return status.Error(codes.Internal, "leave match failed")
 	}
 }
 

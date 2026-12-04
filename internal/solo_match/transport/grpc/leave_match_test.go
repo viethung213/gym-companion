@@ -2,6 +2,7 @@ package grpc_test
 
 import (
 	"context"
+	"errors"
 	"testing"
 	"time"
 
@@ -25,6 +26,15 @@ func (r *leaveRecorder) RecordEvents(_ context.Context, events []any) error {
 
 func (r *leaveRecorder) PublishEvents(_ context.Context, events []any) error {
 	return r.RecordEvents(context.Background(), events)
+}
+
+type failingLeaveRepo struct {
+	*mockMatchRepo
+	err error
+}
+
+func (r failingLeaveRepo) FindByIDForUpdate(context.Context, string) (*aggregate.SoloMatch, error) {
+	return nil, r.err
 }
 
 type leaveTx struct{}
@@ -82,6 +92,26 @@ func TestLeaveMatch(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			h, _ := newHandler(t, tc.started)
 			_, err := h.LeaveMatch(tc.ctx, &solomatchv1message.LeaveMatchRequest{MatchId: tc.matchID})
+			if status.Code(err) != tc.want {
+				t.Fatalf("got %v, want %s", err, tc.want)
+			}
+		})
+	}
+
+	for _, tc := range []struct {
+		name string
+		err  error
+		want codes.Code
+	}{
+		{"client went away", context.Canceled, codes.Canceled},
+		{"request timed out", context.DeadlineExceeded, codes.DeadlineExceeded},
+		{"storage failed", errors.New("db down"), codes.Internal},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			repo := failingLeaveRepo{mockMatchRepo: &mockMatchRepo{matches: map[string]*aggregate.SoloMatch{}}, err: tc.err}
+			leave := command.NewLeaveMatchHandler(repo, &leaveRecorder{}, leaveTx{})
+			h := transportgrpc.NewHandler(nil, nil, leave, nil, nil, nil, nil, nil)
+			_, err := h.LeaveMatch(as("user_1"), &solomatchv1message.LeaveMatchRequest{MatchId: "m_leave"})
 			if status.Code(err) != tc.want {
 				t.Fatalf("got %v, want %s", err, tc.want)
 			}
