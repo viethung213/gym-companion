@@ -74,25 +74,26 @@ func newClient(t *testing.T, h *exerciseHandler) *catalogclient.ConnectCatalogCl
 	return catalogclient.NewConnectCatalogClient(httpServer.URL, secret, httpServer.Client())
 }
 
-var (
-	plank = &exercisemsg.ExerciseInfo{
-		Id:              "plank",
-		PrimaryMuscle:   exercisemsg.MuscleGroup_MUSCLE_GROUP_ABDOMINALS,
-		MeasurementType: exercisemsg.ExerciseMeasurementType_EXERCISE_MEASUREMENT_TYPE_DURATION,
+// testCatalog holds a timed exercise, a rep exercise, and one with no muscle group.
+func testCatalog() map[string]*exercisemsg.ExerciseInfo {
+	return map[string]*exercisemsg.ExerciseInfo{
+		"plank": {
+			Id:              "plank",
+			PrimaryMuscle:   exercisemsg.MuscleGroup_MUSCLE_GROUP_ABDOMINALS,
+			MeasurementType: exercisemsg.ExerciseMeasurementType_EXERCISE_MEASUREMENT_TYPE_DURATION,
+		},
+		"squat": {
+			Id:              "squat",
+			PrimaryMuscle:   exercisemsg.MuscleGroup_MUSCLE_GROUP_QUADRICEPS,
+			MeasurementType: exercisemsg.ExerciseMeasurementType_EXERCISE_MEASUREMENT_TYPE_REPS,
+		},
+		"unsorted": {Id: "unsorted"},
 	}
-	squat = &exercisemsg.ExerciseInfo{
-		Id:              "squat",
-		PrimaryMuscle:   exercisemsg.MuscleGroup_MUSCLE_GROUP_QUADRICEPS,
-		MeasurementType: exercisemsg.ExerciseMeasurementType_EXERCISE_MEASUREMENT_TYPE_REPS,
-	}
-	unsorted = &exercisemsg.ExerciseInfo{Id: "unsorted"}
-)
+}
 
 func TestConnectCatalogClient_LookupExercises(t *testing.T) {
 	t.Parallel()
-	handler := &exerciseHandler{catalog: map[string]*exercisemsg.ExerciseInfo{
-		"plank": plank, "squat": squat, "unsorted": unsorted,
-	}}
+	handler := &exerciseHandler{catalog: testCatalog()}
 	client := newClient(t, handler)
 
 	got, err := client.LookupExercises(t.Context(), []string{"plank", "squat", "removed", "squat", "unsorted"})
@@ -118,7 +119,9 @@ func TestConnectCatalogClient_LookupExercises(t *testing.T) {
 
 func TestConnectCatalogClient_LookupExercisesUsesCache(t *testing.T) {
 	t.Parallel()
-	handler := &exerciseHandler{catalog: map[string]*exercisemsg.ExerciseInfo{"plank": plank, "squat": squat}}
+	catalog := testCatalog()
+	delete(catalog, "unsorted")
+	handler := &exerciseHandler{catalog: catalog}
 	client := newClient(t, handler)
 
 	if _, err := client.LookupExercises(t.Context(), []string{"plank", "removed"}); err != nil {
