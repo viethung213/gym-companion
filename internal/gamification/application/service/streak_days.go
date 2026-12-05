@@ -64,6 +64,12 @@ func NewStreakDays(
 	}
 }
 
+type pendingCloseDay struct {
+	start  time.Time
+	date   string
+	cutoff time.Time
+}
+
 func (s *StreakDays) Close(ctx context.Context, userID string, now time.Time) error {
 	before := now.UTC().Format(time.DateOnly)
 	for {
@@ -74,23 +80,23 @@ func (s *StreakDays) Close(ctx context.Context, userID string, now time.Time) er
 		if streak == nil || streak.CurrentStreak() == 0 {
 			return nil
 		}
-		day, date, cutoff, done, err := nextDayToClose(streak, before, now)
-		if err != nil || done {
+		next, err := nextDayToClose(streak, before, now)
+		if err != nil || next == nil {
 			return err
 		}
-		if err := s.ensurePriorDayApplied(ctx, userID, day, cutoff); err != nil {
-			return err
+		if verifyErr := s.ensurePriorDayApplied(ctx, userID, next.start, next.cutoff); verifyErr != nil {
+			return verifyErr
 		}
 		covered := streak.LastCoveredDate()
 		err = s.tx.WithTransaction(ctx, func(txCtx context.Context) error {
-			locked, err := s.streaks.FindByIDForUpdate(txCtx, userID)
-			if err != nil {
-				return fmt.Errorf("lock daily streak: %w", err)
+			locked, lockErr := s.streaks.FindByIDForUpdate(txCtx, userID)
+			if lockErr != nil {
+				return fmt.Errorf("lock daily streak: %w", lockErr)
 			}
 			if locked == nil || locked.CurrentStreak() == 0 || locked.LastCoveredDate() != covered {
 				return nil
 			}
-			return s.settle(txCtx, locked, date, cutoff, now)
+			return s.settle(txCtx, locked, next.date, next.cutoff, now)
 		})
 		if err != nil {
 			return err
@@ -98,21 +104,21 @@ func (s *StreakDays) Close(ctx context.Context, userID string, now time.Time) er
 	}
 }
 
-func nextDayToClose(streak *aggregate.UserStreak, before string, now time.Time) (time.Time, string, time.Time, bool, error) {
+func nextDayToClose(streak *aggregate.UserStreak, before string, now time.Time) (*pendingCloseDay, error) {
 	covered, err := time.Parse(time.DateOnly, streak.LastCoveredDate())
 	if err != nil {
-		return time.Time{}, "", time.Time{}, false, fmt.Errorf("parse last covered date: %w", err)
+		return nil, fmt.Errorf("parse last covered date: %w", err)
 	}
 	day := covered.AddDate(0, 0, 1)
 	date := day.Format(time.DateOnly)
 	if date >= before {
-		return time.Time{}, "", time.Time{}, true, nil
+		return nil, nil
 	}
 	cutoff := day.AddDate(0, 0, 1)
 	if now.Before(cutoff.Add(DayCloseGrace)) {
-		return time.Time{}, "", time.Time{}, false, ErrStreakDayPending
+		return nil, ErrStreakDayPending
 	}
-	return day, date, cutoff, false, nil
+	return &pendingCloseDay{start: day, date: date, cutoff: cutoff}, nil
 }
 
 func (s *StreakDays) ReconcileActivity(
@@ -226,14 +232,14 @@ func (s *StreakDays) ResolveBefore(
 		}
 	}
 	for streak.CurrentStreak() > 0 {
-		day, date, cutoff, done, err := nextDayToClose(streak, before, now)
-		if err != nil || done {
+		next, err := nextDayToClose(streak, before, now)
+		if err != nil || next == nil {
 			return err
 		}
-		if err := s.ensurePriorDayApplied(ctx, streak.UserID(), day, cutoff); err != nil {
+		if err := s.ensurePriorDayApplied(ctx, streak.UserID(), next.start, next.cutoff); err != nil {
 			return err
 		}
-		if err := s.settle(ctx, streak, date, cutoff, now); err != nil {
+		if err := s.settle(ctx, streak, next.date, next.cutoff, now); err != nil {
 			return err
 		}
 	}

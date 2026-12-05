@@ -16,8 +16,8 @@ type DueStreaks interface {
 }
 
 const (
-	streakInboxPruneInterval  = time.Hour
-	streakInboxRetention      = 14 * 24 * time.Hour
+	streakInboxPruneInterval = time.Hour
+	streakInboxRetention     = 14 * 24 * time.Hour
 )
 
 type StreakWorker struct {
