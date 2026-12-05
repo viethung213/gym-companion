@@ -13,10 +13,15 @@ import (
 	"github.com/viethung213/gym-companion/internal/notification/application/port"
 	"github.com/viethung213/gym-companion/internal/notification/domain/aggregate"
 	"github.com/viethung213/gym-companion/internal/notification/domain/repository"
+	"github.com/viethung213/gym-companion/internal/notification/domain/vo"
 	"github.com/viethung213/gym-companion/internal/shared/i18n"
 )
 
-const profileUpdatedEventType = "contracts.supporting.profile.v1.event.ProfileUpdated"
+const (
+	profileUpdatedEventType   = "contracts.supporting.profile.v1.event.ProfileUpdated"
+	badgeUnlockedEventType    = "contracts.supporting.gamification.v1.badgeUnlocked"
+	badgeNotificationTemplate = "notif.badge_unlocked"
+)
 
 type externalEventData struct {
 	UserID          string  `json:"userId"`
@@ -33,6 +38,8 @@ type externalEventData struct {
 	Reps            int32   `json:"reps"`
 	CheckInID       string  `json:"checkInId"`
 	Kind            string  `json:"kind"`
+	BadgeCode       string  `json:"badgeCode"`
+	BadgeName       string  `json:"badgeName"`
 	// GenerationID identifies a roadmap generation, so the app shows one toast
 	// per outcome whether the push or its own polling sees it first.
 	GenerationID string `json:"generationId"`
@@ -100,6 +107,19 @@ func NewExternalEventHandler(
 }
 
 func (h *ExternalEventHandler) registerDefaultRules() {
+	h.RegisterRule(badgeUnlockedEventType, ExternalEventRule{
+		Formatter: func(data *externalEventData) (string, string, map[string]string) {
+			metadata := map[string]string{
+				"badgeCode":   data.BadgeCode,
+				"badgeName":   data.BadgeName,
+				"templateKey": badgeNotificationTemplate,
+				"url":         "/profile/badges",
+			}
+			title, body, _ := vo.RenderTemplate(badgeNotificationTemplate, data.PreferredLocale, metadata)
+			return title, body, metadata
+		},
+	})
+
 	// ==========================================
 	// 1. SERVICE: WORKOUT EXECUTION
 	// ==========================================
@@ -287,6 +307,9 @@ func (h *ExternalEventHandler) Handle(
 	if payload.UserID == "" {
 		return nil
 	}
+	if env.Type == badgeUnlockedEventType && (payload.BadgeCode == "" || payload.BadgeName == "") {
+		return nil
+	}
 
 	logRec, logErr := h.outboxLogRepo.LogProcessed(ctx, env.ID, env.Type, payload.UserID, msgValue)
 	if logErr != nil {
@@ -296,6 +319,11 @@ func (h *ExternalEventHandler) Handle(
 		return nil
 	}
 
+	if env.Type == badgeUnlockedEventType && h.settingRepo != nil {
+		if setting, err := h.settingRepo.GetByUserID(ctx, payload.UserID); err == nil && setting != nil {
+			payload.PreferredLocale = setting.PreferredLocale()
+		}
+	}
 	title, body, dataMap := rule.Format(&payload)
 	dataMap["eventId"] = env.ID
 	dataMap["eventType"] = env.Type

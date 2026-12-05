@@ -458,6 +458,44 @@ func TestNotificationEventConsumer(t *testing.T) {
 		}
 	})
 
+	t.Run("badge unlocked sends one localized notification linked to achievements", func(t *testing.T) {
+		const userID = "usr-badge"
+		notifRepo := &mockNotificationRepo{}
+		setting, err := aggregate.NewDefaultSetting(userID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		setting.SetPreferredLocale("vi")
+		c := newTestConsumer(nil, &mockDeviceRepo{}, &mockPushProvider{}, notifRepo, nil, nil, nil,
+			newMockOutboxLogRepo())
+		c.ExternalHandler().WithSettingRepo(&mockSettingRepoForConsumer{setting: setting})
+		event := []byte(`{
+			"id":"e-badge",
+			"type":"contracts.supporting.gamification.v1.badgeUnlocked",
+			"data":{"userId":"usr-badge","badgeCode":"FIRST_WORKOUT","badgeName":"First Workout"}
+		}`)
+		for range 2 {
+			if err := c.ProcessMessage(ctx, event); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if len(notifRepo.items) != 1 {
+			t.Fatalf("got %d notifications, want 1", len(notifRepo.items))
+		}
+		item := notifRepo.items[0]
+		if item.UserID() != userID || item.Title() != "Mở khóa huy hiệu mới!" {
+			t.Errorf("got user %q and title %q, want %q and localized title", item.UserID(), item.Title(), userID)
+		}
+		for key, want := range map[string]string{
+			"badgeCode": "FIRST_WORKOUT", "badgeName": "First Workout", "url": "/profile/badges",
+			"templateKey": "notif.badge_unlocked",
+		} {
+			if got := item.Data()[key]; got != want {
+				t.Errorf("data[%s] = %q, want %q", key, got, want)
+			}
+		}
+	})
+
 	t.Run("TestExternalEvent_CheckInProposed_SendsDirectNotification", func(t *testing.T) {
 		notifRepo := &mockNotificationRepo{}
 		outboxLogRepo := newMockOutboxLogRepo()
