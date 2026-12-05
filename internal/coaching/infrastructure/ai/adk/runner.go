@@ -82,7 +82,7 @@ func (c *CoachingContextAgent) generateValidatedPlan(
 	if err != nil {
 		return nil, err
 	}
-	annotateInjuryCautions(res.Plan, res.Cautions)
+	annotateInjuryCautions(coachInput.Flow, res.Plan, res.Cautions)
 	res.Timezone = coachInput.Timezone
 	if schedule != nil {
 		res.WeekStart = schedule.weekStart(1)
@@ -108,11 +108,9 @@ func (c *CoachingContextAgent) loadLimits(ctx context.Context, in *CoachInput) *
 	return limits
 }
 
-// annotateInjuryCautions appends to each session's reasoning the injury limit
-// of every exercise kept despite an injury (docs/05 §8.2: "ghi cảnh báo trong
-// reasoning"), so the caution does not depend on the model writing it.
-func annotateInjuryCautions(plan *GeneratedPlan, cautions map[string]string) {
-	if plan == nil || len(cautions) == 0 {
+// annotateInjuryCautions records per-exercise limits in roadmap reasoning.
+func annotateInjuryCautions(flow string, plan *GeneratedPlan, cautions map[string]string) {
+	if flow == FlowSuggestAdHoc || plan == nil || len(cautions) == 0 {
 		return
 	}
 	for w := range plan.Weeks {
