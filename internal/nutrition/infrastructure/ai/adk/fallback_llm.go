@@ -6,6 +6,7 @@ import (
 
 	"github.com/viethung213/gym-companion/internal/nutrition/infrastructure/ai/provider"
 	"github.com/viethung213/gym-companion/internal/nutrition/infrastructure/config"
+	"github.com/viethung213/gym-companion/internal/shared/aiusage"
 	"google.golang.org/adk/v2/model"
 )
 
@@ -18,9 +19,9 @@ func NewFallbackLLMWrapper(models []model.LLM) *FallbackLLM {
 }
 
 // NewFallbackLLMFromEnv delegates model creation to the pluggable provider adapter factory.
-func NewFallbackLLMFromEnv(ctx context.Context) (model.LLM, error) {
+func NewFallbackLLMFromEnv(ctx context.Context, usage aiusage.Recorder) (model.LLM, error) {
 	cfg := config.LoadConfig()
-	return provider.NewLLM(ctx, &cfg)
+	return provider.NewLLM(ctx, &cfg, usage)
 }
 
 // NewFallbackLLM constructs a FallbackLLM from Gemini models (backward compatibility).

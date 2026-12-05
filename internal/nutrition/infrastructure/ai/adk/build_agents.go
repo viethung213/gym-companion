@@ -30,20 +30,6 @@ func readPromptFile(path string) ([]byte, error) {
 	return promptFS.ReadFile("prompts/" + filename)
 }
 
-// build khởi tạo LLM model (với cơ chế Fallback tự động), LLM generator node và tất cả workflow agents.
-func (a *NutritionAgent) build(ctx context.Context) error {
-	llmModel, err := NewFallbackLLMFromEnv(ctx)
-	if err != nil {
-		return fmt.Errorf("new fallback llm model: %w", err)
-	}
-
-	if err := a.buildLLMNodes(ctx, llmModel); err != nil {
-		return err
-	}
-
-	return a.buildWorkflowAgents(ctx)
-}
-
 // buildLLMNodes đọc prompt generator.txt và khởi tạo LLM generator node.
 // Cũng khởi tạo estimatorNode và insightNode cho các single-turn call.
 func (a *NutritionAgent) buildLLMNodes(_ context.Context, llmModel model.LLM) error {

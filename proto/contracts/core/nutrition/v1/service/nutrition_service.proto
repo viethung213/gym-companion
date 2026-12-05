@@ -39,6 +39,16 @@ service NutritionService {
     description: "API dành cho người dùng tra cứu thực đơn, ghi nhật ký ăn uống và phân tích dinh dưỡng"
   };
 
+  // Admin-only daily totals for Nutrition model calls.
+  rpc AdminGetNutritionModelUsage (contracts.core.nutrition.v1.message.AdminGetNutritionModelUsageRequest) returns (contracts.core.nutrition.v1.message.AdminGetNutritionModelUsageResponse) {
+    option (google.api.http) = {
+      get: "/api/v1/admin/nutrition/model-usage"
+    };
+    option (grpc.gateway.protoc_gen_openapiv2.options.openapiv2_operation) = {
+      security: { security_requirement: { key: "BearerAuth" value: {} } }
+    };
+  }
+
   // Lấy thực đơn gợi ý trong ngày dựa theo TDEE và mục tiêu người dùng
   rpc GetTodayMenu (contracts.core.nutrition.v1.message.GetTodayMenuRequest) returns (contracts.core.nutrition.v1.message.GetTodayMenuResponse) {
     option (google.api.http) = {

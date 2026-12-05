@@ -4,6 +4,27 @@ package contracts.core.nutrition.v1.message;
 
 option go_package = "github.com/viethung213/gym-companion/internal/gen/go/contracts/core/nutrition/v1/message;nutritionv1message";
 
+message AdminGetNutritionModelUsageRequest {
+  // 7 or 30 calendar days, including today in Asia/Ho_Chi_Minh.
+  int32 range_days = 1;
+}
+
+message NutritionModelUsageRow {
+  // Date when the model call started in Asia/Ho_Chi_Minh (YYYY-MM-DD).
+  string day = 1;
+  string model = 2;
+  string feature = 3;
+  int64 calls = 4;
+  // Includes measured zero counts and excludes calls without provider usage.
+  int64 calls_with_usage = 5;
+  int64 input_tokens = 6;
+  int64 output_tokens = 7;
+}
+
+message AdminGetNutritionModelUsageResponse {
+  repeated NutritionModelUsageRow rows = 1;
+}
+
 message Macros {
   float protein_grams = 1;
   float carb_grams = 2;

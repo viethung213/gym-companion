@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/viethung213/gym-companion/internal/coaching/application/port"
+	"github.com/viethung213/gym-companion/internal/shared/aiusage"
 )
 
 type modelUsageClock time.Time
@@ -33,8 +34,8 @@ func TestModelUsageHandlerValidatesRangeAndPreservesStoreErrors(t *testing.T) {
 		return nil, dbErr
 	})
 	handler := NewModelUsageHandler(reader, modelUsageClock(now))
-	if _, err := handler.Handle(t.Context(), 14); !errors.Is(err, ErrModelUsageRange) {
-		t.Errorf("invalid range error = %v, want %v", err, ErrModelUsageRange)
+	if _, err := handler.Handle(t.Context(), 14); !errors.Is(err, aiusage.ErrRange) {
+		t.Errorf("invalid range error = %v, want %v", err, aiusage.ErrRange)
 	}
 	if calls != 0 {
 		t.Errorf("invalid request used store %d times, want 0", calls)
