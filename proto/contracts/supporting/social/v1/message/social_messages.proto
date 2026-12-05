@@ -359,3 +359,73 @@ message SearchPostsResponse {
   string next_cursor = 2;
   int32 total_count = 3;
 }
+
+// --- Admin Brand Sponsored Stats ---
+
+message AdminListBrandEngagementStatsRequest {
+  string query = 1;
+  google.protobuf.Timestamp from_date = 2;
+  google.protobuf.Timestamp to_date = 3;
+  string sort_by = 4;
+  int32 page_size = 5;
+  int32 page = 6;
+}
+
+message BrandEngagementStatItem {
+  string brand_id = 1;
+  string brand_name = 2;
+  string avatar_url = 3;
+  int32 follower_count = 4;
+  int64 total_sponsored_posts = 5;
+  int64 active_sponsored_posts = 6;
+  int64 total_reactions = 7;
+  int64 total_comments = 8;
+  double avg_reactions_per_post = 9;
+  double avg_comments_per_post = 10;
+}
+
+message AdminListBrandEngagementStatsResponse {
+  int64 total_brands = 1;
+  repeated BrandEngagementStatItem items = 2;
+}
+
+message AdminListBrandSponsoredPostStatsRequest {
+  // Lọc theo Brand cụ thể (bỏ trống để xem tất cả Brand)
+  string brand_id = 1;
+  // Chỉ lấy bài SPONSORED đang chạy (running = true)
+  bool running_only = 2;
+  // Lọc bài SPONSORED có created_at >= from_date
+  google.protobuf.Timestamp from_date = 3;
+  // Lọc bài SPONSORED có created_at <= to_date
+  google.protobuf.Timestamp to_date = 4;
+  // Sắp xếp: created_at (mặc định) | reaction_count | comment_count
+  string sort_by = 5;
+  int32 page_size = 6;
+  int32 page = 7;
+}
+
+message BrandSponsoredPostStatsSummary {
+  int64 total_posts = 1;
+  int64 total_reactions = 2;
+  int64 total_comments = 3;
+}
+
+message BrandSponsoredPostStatItem {
+  string feed_item_id = 1;
+  string brand_id = 2;
+  string brand_name = 3;
+  string title = 4;
+  string cover_image_url = 5;
+  string promo_code = 6;
+  bool running = 7;
+  optional google.protobuf.Timestamp ends_at = 8;
+  google.protobuf.Timestamp created_at = 9;
+  int64 reaction_count = 10;
+  int64 comment_count = 11;
+}
+
+message AdminListBrandSponsoredPostStatsResponse {
+  BrandSponsoredPostStatsSummary summary = 1;
+  int64 total_items = 2;
+  repeated BrandSponsoredPostStatItem items = 3;
+}

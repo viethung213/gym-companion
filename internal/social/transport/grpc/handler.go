@@ -32,6 +32,7 @@ type GRPCHandler struct {
 	searchUsersHandler        *query.SearchUsersHandler
 	searchPostsHandler        *query.SearchPostsHandler
 	sponsored                 SponsoredHandlers
+	adminBrandStats           AdminBrandStatsHandlers
 	getFeedItemHandler        *query.GetFeedItemHandler
 	imageUploadHandler        *command.CreateImageUploadHandler
 }

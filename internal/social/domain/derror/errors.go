@@ -17,4 +17,6 @@ var (
 	ErrInvalidImageType    = errors.New("image must be JPEG, PNG or WebP")
 	// ErrInvalidSponsoredContent wraps the field a partner got wrong.
 	ErrInvalidSponsoredContent = errors.New("invalid sponsored post")
+	ErrInvalidSortBy           = errors.New("invalid sort_by value")
+	ErrInvalidDateRange        = errors.New("from_date must not be after to_date")
 )
