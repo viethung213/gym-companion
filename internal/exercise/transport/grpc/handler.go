@@ -29,6 +29,7 @@ type ExerciseServer struct {
 	archiveHandler   *command.ArchiveExerciseHandler
 	restoreHandler   *command.RestoreExerciseHandler
 	getHandler       *query.GetExerciseHandler
+	batchGetHandler  *query.BatchGetExercisesHandler
 	getRandomHandler *query.GetRandomExerciseHandler
 	searchHandler    *query.SearchExercisesHandler
 
@@ -45,6 +46,7 @@ func NewExerciseServer(
 	archiveHandler *command.ArchiveExerciseHandler,
 	restoreHandler *command.RestoreExerciseHandler,
 	getHandler *query.GetExerciseHandler,
+	batchGetHandler *query.BatchGetExercisesHandler,
 	getRandomHandler *query.GetRandomExerciseHandler,
 	searchHandler *query.SearchExercisesHandler,
 	mediaBaseURL string,
@@ -56,6 +58,7 @@ func NewExerciseServer(
 		archiveHandler:   archiveHandler,
 		restoreHandler:   restoreHandler,
 		getHandler:       getHandler,
+		batchGetHandler:  batchGetHandler,
 		getRandomHandler: getRandomHandler,
 		searchHandler:    searchHandler,
 		mediaBaseURL:     mediaBaseURL,
@@ -107,6 +110,29 @@ func (s *ExerciseServer) GetExercise(
 	return &exercisemsg.GetExerciseResponse{
 		Exercise: s.toProtoExercise(&info, i18n.FromContext(ctx).String()),
 	}, nil
+}
+
+func (s *ExerciseServer) BatchGetExercises(
+	ctx context.Context,
+	req *exercisemsg.BatchGetExercisesRequest,
+) (*exercisemsg.BatchGetExercisesResponse, error) {
+	if req == nil {
+		return nil, status.Error(codes.InvalidArgument, "request is required")
+	}
+	exercises, err := s.batchGetHandler.Handle(ctx, query.BatchGetExercisesQuery{IDs: req.GetIds()})
+	if err != nil {
+		return nil, rpcError(err)
+	}
+
+	response := &exercisemsg.BatchGetExercisesResponse{
+		Exercises: make([]*exercisemsg.ExerciseInfo, 0, len(exercises)),
+	}
+	locale := i18n.FromContext(ctx).String()
+	for _, exercise := range exercises {
+		info := exercise.Info()
+		response.Exercises = append(response.Exercises, s.toProtoExercise(&info, locale))
+	}
+	return response, nil
 }
 
 func (s *ExerciseServer) GetRandomExercise(
@@ -476,6 +502,7 @@ func rpcError(err error) error {
 	case errors.Is(err, domain.ErrMotionSlugRequired):
 		return status.Error(codes.FailedPrecondition, err.Error())
 	case errors.Is(err, domain.ErrInvalidExercise),
+		errors.Is(err, query.ErrInvalidQuery),
 		errors.Is(err, domain.ErrInvalidStatus),
 		errors.Is(err, domain.ErrInvalidTransition),
 		errors.Is(err, domain.ErrArchivedExercise):
@@ -513,6 +540,17 @@ func (c *ConnectExerciseHandler) GetExercise(
 	req *exercisemsg.GetExerciseRequest,
 ) (*exercisemsg.GetExerciseResponse, error) {
 	res, err := c.server.GetExercise(ctx, req)
+	if err != nil {
+		return nil, err
+	}
+	return res, nil
+}
+
+func (c *ConnectExerciseHandler) BatchGetExercises(
+	ctx context.Context,
+	req *exercisemsg.BatchGetExercisesRequest,
+) (*exercisemsg.BatchGetExercisesResponse, error) {
+	res, err := c.server.BatchGetExercises(ctx, req)
 	if err != nil {
 		return nil, err
 	}

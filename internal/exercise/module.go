@@ -51,6 +51,7 @@ func Initialize(ctx context.Context, deps ModuleDeps) (*exerciseGRPC.ExerciseSer
 
 	// Initialize CQRS Query Handlers
 	getHandler := query.NewGetExerciseHandler(repo)
+	batchGetHandler := query.NewBatchGetExercisesHandler(repo)
 	getRandomHandler := query.NewGetRandomExerciseHandler(repo)
 	searchHandler := query.NewSearchExercisesHandler(repo)
 
@@ -64,6 +65,7 @@ func Initialize(ctx context.Context, deps ModuleDeps) (*exerciseGRPC.ExerciseSer
 		archiveHandler,
 		restoreHandler,
 		getHandler,
+		batchGetHandler,
 		getRandomHandler,
 		searchHandler,
 		cfg.MediaBaseURL,

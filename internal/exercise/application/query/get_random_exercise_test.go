@@ -24,6 +24,10 @@ func (m *mockRandomRepo) FindByID(_ context.Context, _ string) (*domain.Exercise
 	return nil, nil
 }
 
+func (m *mockRandomRepo) FindByIDs(_ context.Context, _ []string) ([]*domain.Exercise, error) {
+	return nil, nil
+}
+
 func (m *mockRandomRepo) SearchActive(_ context.Context, _ *port.SearchFilters) ([]*domain.Exercise, int32, error) {
 	return nil, 0, nil
 }

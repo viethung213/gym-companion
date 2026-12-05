@@ -3,6 +3,7 @@ package grpc
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"strconv"
 	"strings"
 	"time"
@@ -39,6 +40,7 @@ type GRPCHandler struct {
 	getPRsQuery                  *query.GetPersonalRecordsQueryHandler
 	getErrorsQuery               *query.GetWorkoutSessionErrorsQueryHandler
 	getHistoryQuery              *query.GetWorkoutHistoryQueryHandler
+	getTrainingStatsQuery        *query.GetTrainingStatsQueryHandler
 	getSessionDetailQuery        *query.GetWorkoutSessionDetailQueryHandler
 	updateMotionSpecHandler      *command.UpdateMotionSpecificationHandler
 	deleteMotionSpecHandler      *command.DeleteMotionSpecificationHandler
@@ -77,6 +79,7 @@ func NewGRPCHandler(
 	patchMotionSpecAssetHandler *command.PatchMotionSpecificationAssetHandler,
 	soloTrackingService *command.SoloTrackingService,
 	getActiveSessionQuery *query.GetActiveWorkoutSessionQueryHandler,
+	getTrainingStatsQuery *query.GetTrainingStatsQueryHandler,
 ) *GRPCHandler {
 	return &GRPCHandler{
 		startSessionHandler:          startSessionHandler,
@@ -90,6 +93,7 @@ func NewGRPCHandler(
 		getPRsQuery:                  getPRsQuery,
 		getErrorsQuery:               getErrorsQuery,
 		getHistoryQuery:              getHistoryQuery,
+		getTrainingStatsQuery:        getTrainingStatsQuery,
 		getSessionDetailQuery:        getSessionDetailQuery,
 		updateMotionSpecHandler:      updateMotionSpecHandler,
 		deleteMotionSpecHandler:      deleteMotionSpecHandler,
@@ -115,6 +119,17 @@ func extractUserID(ctx context.Context) (string, error) {
 	}
 
 	return "", status.Errorf(codes.Unauthenticated, "unauthenticated request: missing or invalid JWT identity: %v", err)
+}
+
+func requireAdmin(ctx context.Context) (middleware.Actor, error) {
+	actor, err := middleware.RequireAdmin(ctx)
+	switch {
+	case errors.Is(err, middleware.ErrForbidden):
+		return middleware.Actor{}, status.Error(codes.PermissionDenied, "forbidden: admin role required")
+	case err != nil:
+		return middleware.Actor{}, status.Errorf(codes.Unauthenticated, "unauthenticated request: %v", err)
+	}
+	return actor, nil
 }
 
 func requireAdminOrCoach(ctx context.Context) (middleware.Actor, error) {
@@ -667,6 +682,47 @@ func (h *GRPCHandler) AdminGetWorkoutHistory(ctx context.Context, req *workoutex
 	}, nil
 }
 
+// AdminGetTrainingStats returns workout counts per exercise and daily session counts by status.
+func (h *GRPCHandler) AdminGetTrainingStats(
+	ctx context.Context, req *workoutexecutionv1message.AdminGetTrainingStatsRequest,
+) (*workoutexecutionv1message.AdminGetTrainingStatsResponse, error) {
+	if _, err := requireAdmin(ctx); err != nil {
+		return nil, err
+	}
+
+	stats, err := h.getTrainingStatsQuery.Handle(ctx, int(req.GetRangeDays()))
+	switch {
+	case errors.Is(err, apperror.ErrInvalidInput):
+		return nil, toGRPCError("get training statistics", err)
+	case errors.Is(err, context.Canceled):
+		return nil, status.FromContextError(context.Canceled).Err()
+	case errors.Is(err, context.DeadlineExceeded):
+		slog.WarnContext(ctx, "training statistics read timed out", "error", err)
+		return nil, status.FromContextError(context.DeadlineExceeded).Err()
+	case err != nil:
+		slog.ErrorContext(ctx, "training statistics read failed", "error", err)
+		return nil, status.Error(codes.Internal, "could not read training statistics")
+	}
+
+	res := &workoutexecutionv1message.AdminGetTrainingStatsResponse{
+		GeneratedAt:  timestamppb.New(stats.GeneratedAt),
+		TopExercises: make([]*workoutexecutionv1message.TrainingExerciseStats, 0, len(stats.TopExercises)),
+		Days:         make([]*workoutexecutionv1message.TrainingDayStats, 0, len(stats.Days)),
+	}
+	for _, exercise := range stats.TopExercises {
+		res.TopExercises = append(res.TopExercises, &workoutexecutionv1message.TrainingExerciseStats{
+			ExerciseId: exercise.ExerciseID, WorkoutCount: exercise.WorkoutCount,
+		})
+	}
+	for _, day := range stats.Days {
+		res.Days = append(res.Days, &workoutexecutionv1message.TrainingDayStats{
+			Date: day.Date, Completed: day.Completed, Aborted: day.Aborted,
+			Anomalous: day.Anomalous, InProgress: day.InProgress,
+		})
+	}
+	return res, nil
+}
+
 // GetPresignedUploadURL generates a presigned URL allowing the Client to upload files directly to Cloud Storage.
 func (h *GRPCHandler) GetPresignedUploadURL(ctx context.Context, req *workoutexecutionv1message.GetPresignedUploadURLRequest) (*workoutexecutionv1message.GetPresignedUploadURLResponse, error) {
 	if _, err := requireAdminOrCoach(ctx); err != nil {
@@ -1082,6 +1138,13 @@ func (c *ConnectWorkoutExecutionHandler) AdminGetWorkoutHistory(ctx context.Cont
 		return nil, err
 	}
 	return res, nil
+}
+
+func (c *ConnectWorkoutExecutionHandler) AdminGetTrainingStats(
+	ctx context.Context, req *workoutexecutionv1message.AdminGetTrainingStatsRequest,
+) (*workoutexecutionv1message.AdminGetTrainingStatsResponse, error) {
+	res, err := c.grpcHandler.AdminGetTrainingStats(ctx, req)
+	return res, middleware.ToConnectError(err)
 }
 
 func (c *ConnectWorkoutExecutionHandler) UpdateMotionSpecification(ctx context.Context, req *workoutexecutionv1message.UpdateMotionSpecificationRequest) (*workoutexecutionv1message.UpdateMotionSpecificationResponse, error) {

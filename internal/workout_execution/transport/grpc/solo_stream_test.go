@@ -111,6 +111,7 @@ func TestStreamSoloMatchTracking(t *testing.T) {
 		nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil,
 		soloService,
 		nil,
+		nil,
 	)
 
 	t.Run("Unauthenticated stream returns error", func(t *testing.T) {
@@ -843,6 +844,7 @@ func TestStreamSoloMatchTracking_EnteringCancelledMatchEndsStream(t *testing.T) 
 		nil, nil, nil, nil, nil, nil, nil,
 		nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil,
 		soloService,
+		nil,
 		nil,
 	)
 	ctx := context.WithValue(context.Background(), middleware.UserIDKey, "user-late")

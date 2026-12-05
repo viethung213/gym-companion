@@ -211,6 +211,16 @@ func (r *fakeRepository) FindByID(_ context.Context, id string) (*domain.Exercis
 	return exercise, nil
 }
 
+func (r *fakeRepository) FindByIDs(_ context.Context, ids []string) ([]*domain.Exercise, error) {
+	var exercises []*domain.Exercise
+	for _, id := range ids {
+		if exercise, ok := r.exercises[id]; ok {
+			exercises = append(exercises, exercise)
+		}
+	}
+	return exercises, nil
+}
+
 func (r *fakeRepository) SearchActive(
 	_ context.Context,
 	_ *port.SearchFilters,

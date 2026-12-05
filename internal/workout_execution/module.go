@@ -22,6 +22,7 @@ import (
 	"github.com/viethung213/gym-companion/internal/workout_execution/application/port"
 	"github.com/viethung213/gym-companion/internal/workout_execution/application/query"
 	"github.com/viethung213/gym-companion/internal/workout_execution/domain/service"
+	"github.com/viethung213/gym-companion/internal/workout_execution/infrastructure/cache"
 	"github.com/viethung213/gym-companion/internal/workout_execution/infrastructure/catalogclient"
 	workoutEvent "github.com/viethung213/gym-companion/internal/workout_execution/infrastructure/event"
 	workoutKafka "github.com/viethung213/gym-companion/internal/workout_execution/infrastructure/kafka"
@@ -97,6 +98,12 @@ func Initialize(ctx context.Context, deps ModuleDeps) (*workoutGRPC.GRPCHandler,
 	getPRsQuery := query.NewGetPersonalRecordsQueryHandler(prRepo)
 	getErrorsQuery := query.NewGetWorkoutSessionErrorsQueryHandler(sessionRepo)
 	getHistoryQuery := query.NewGetWorkoutHistoryQueryHandler(sessionRepo)
+	getTrainingStatsQuery, err := query.NewGetTrainingStatsQueryHandler(
+		cache.NewTrainingStatsCache(sessionRepo, deps.RedisClient),
+	)
+	if err != nil {
+		return nil, nil, err
+	}
 	getSessionDetailQuery := query.NewGetWorkoutSessionDetailQueryHandler(sessionRepo, sessionRepo)
 	listMotionSpecsQuery := query.NewListMotionSpecificationsQueryHandler(motionRepo)
 	searchMotionSpecsQuery := query.NewSearchMotionSpecificationsQueryHandler(motionRepo)
@@ -143,6 +150,7 @@ func Initialize(ctx context.Context, deps ModuleDeps) (*workoutGRPC.GRPCHandler,
 		patchMotionSpecAssetHandler,
 		soloTrackingService,
 		getActiveSessionQuery,
+		getTrainingStatsQuery,
 	)
 
 	// Kafka Setup

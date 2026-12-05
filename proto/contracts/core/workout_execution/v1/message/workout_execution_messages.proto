@@ -244,6 +244,35 @@ message AdminGetWorkoutHistoryResponse {
   repeated WorkoutSessionSummary sessions = 1;
 }
 
+message AdminGetTrainingStatsRequest {
+  // Supported ranges are 7 and 30 calendar days, including today in Vietnam.
+  int32 range_days = 1;
+}
+
+message TrainingExerciseStats {
+  string exercise_id = 1;
+  // Sessions in the range with at least one saved set for this exercise.
+  int64 workout_count = 2;
+}
+
+message TrainingDayStats {
+  // Session start date in Asia/Ho_Chi_Minh, formatted as YYYY-MM-DD.
+  string date = 1;
+  int64 completed = 2;
+  int64 aborted = 3;
+  int64 anomalous = 4;
+  int64 in_progress = 5;
+}
+
+message AdminGetTrainingStatsResponse {
+  // Up to 10 exercises, ordered by workout count descending then exercise ID ascending.
+  repeated TrainingExerciseStats top_exercises = 1;
+  // One entry per requested date in ascending order, including dates without sessions.
+  repeated TrainingDayStats days = 2;
+  // When the underlying statistics were computed, retained on cache hits.
+  google.protobuf.Timestamp generated_at = 3;
+}
+
 message UpdateMotionSpecificationRequest {
   string exercise_id = 1;
   string onnx_pose_url = 2;

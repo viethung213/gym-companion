@@ -149,6 +149,18 @@ message GetExerciseResponse {
   ExerciseInfo exercise = 1;
 }
 
+// BatchGetExercisesRequest looks exercises up by id. At most 100 ids are
+// accepted; duplicates are collapsed.
+message BatchGetExercisesRequest {
+  repeated string ids = 1;
+}
+
+// BatchGetExercisesResponse lists the exercises found, in request order. Ids
+// that do not exist or are not visible to the caller are omitted.
+message BatchGetExercisesResponse {
+  repeated ExerciseInfo exercises = 1;
+}
+
 message GetRandomExerciseRequest {}
 
 message GetRandomExerciseResponse {

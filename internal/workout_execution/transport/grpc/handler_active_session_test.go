@@ -31,6 +31,7 @@ func newHandlerWithActiveQuery(repo repository.WorkoutSessionRepository) *grpc.G
 		nil, nil, nil, nil, nil, nil, nil,
 		nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil,
 		query.NewGetActiveWorkoutSessionQueryHandler(repo),
+		nil,
 	)
 }
 
