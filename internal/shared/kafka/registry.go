@@ -131,9 +131,22 @@ func (r *Registry) GetReader(consumerGroup, topic string, brokers ...[]string) (
 	return r.GetReaderInstance(consumerGroup, topic, "", brokers...)
 }
 
+// GetReaderFromLatest skips retained events when the group has no committed offset.
+func (r *Registry) GetReaderFromLatest(consumerGroup, topic string) (*kafka.Reader, error) {
+	return r.getReaderInstance(consumerGroup, topic, "", kafka.LastOffset)
+}
+
 // GetReaderInstance retrieves or instantiates an independent kafka.Reader for a consumer group, topic, and instance identifier.
 // Different instanceIDs yield separate kafka.Reader instances within the same consumer group, enabling multi-partition consumption.
 func (r *Registry) GetReaderInstance(consumerGroup, topic, instanceID string, brokers ...[]string) (*kafka.Reader, error) {
+	return r.getReaderInstance(consumerGroup, topic, instanceID, kafka.FirstOffset, brokers...)
+}
+
+func (r *Registry) getReaderInstance(
+	consumerGroup, topic, instanceID string,
+	startOffset int64,
+	brokers ...[]string,
+) (*kafka.Reader, error) {
 	targetBrokers, err := r.resolveBrokers(brokers...)
 	if err != nil {
 		return nil, fmt.Errorf("resolve brokers for topic %s: %w", topic, err)
@@ -176,7 +189,7 @@ func (r *Registry) GetReaderInstance(consumerGroup, topic, instanceID string, br
 		Topic:       topic,
 		MinBytes:    10,
 		MaxBytes:    10 * 1024 * 1024,
-		StartOffset: kafka.FirstOffset,
+		StartOffset: startOffset,
 	}
 	if dialer != nil {
 		readerConfig.Dialer = dialer

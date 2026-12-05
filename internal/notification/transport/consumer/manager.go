@@ -39,7 +39,7 @@ func NewConsumerManager(
 	}
 
 	mgr := &ConsumerManager{
-		consumers: make([]*NotificationEventConsumer, 0, 8),
+		consumers: make([]*NotificationEventConsumer, 0, 9),
 	}
 
 	dlqWriter, dlqErr := registry.GetDLQWriter()
@@ -122,6 +122,17 @@ func NewConsumerManager(
 				slog.Any("error", rErr),
 			)
 		}
+	}
+
+	const gamificationTopic = "gamification.events"
+	gamificationReader, gamificationErr := registry.GetReaderFromLatest(
+		"notification-group-gamification", gamificationTopic,
+	)
+	if gamificationErr != nil {
+		slog.Warn("Failed to get gamification notification reader",
+			slog.String("topic", gamificationTopic), slog.Any("error", gamificationErr))
+	} else {
+		mgr.consumers = append(mgr.consumers, createConsumer(gamificationReader))
 	}
 
 	// Inbound Event Failure Retry Worker fallback if no reader was initialized
