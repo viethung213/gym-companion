@@ -8,6 +8,8 @@ import (
 	"strings"
 
 	"github.com/viethung213/gym-companion/internal/nutrition/infrastructure/config"
+	"github.com/viethung213/gym-companion/internal/shared/aiusage"
+	"github.com/viethung213/gym-companion/internal/shared/aiusage/adkusage"
 	"google.golang.org/adk/v2/model"
 	"google.golang.org/adk/v2/model/gemini"
 	"google.golang.org/genai"
@@ -17,7 +19,7 @@ import (
 var _ Provider = (*GeminiProvider)(nil)
 
 // GeminiProvider triển khai phích cắm cho Google Gemini API.
-type GeminiProvider struct{}
+type GeminiProvider struct{ usage aiusage.Recorder }
 
 // Name trả về định danh của provider.
 func (g *GeminiProvider) Name() string {
@@ -64,5 +66,5 @@ func (g *GeminiProvider) Build(ctx context.Context, cfg *config.Config) (model.L
 		return nil, fmt.Errorf("gemini provider: could not initialize any Gemini model from %v", modelNames)
 	}
 
-	return NewFallbackLLM(models), nil
+	return NewFallbackLLM(models).WithModelUsage(g.usage, adkusage.GeminiTokens), nil
 }

@@ -14,6 +14,7 @@ import (
 	"github.com/viethung213/gym-companion/internal/nutrition/application/query"
 	"github.com/viethung213/gym-companion/internal/nutrition/domain/aggregate"
 	"github.com/viethung213/gym-companion/internal/nutrition/domain/domainerror"
+	"github.com/viethung213/gym-companion/internal/shared/aiusage"
 	"github.com/viethung213/gym-companion/internal/shared/middleware"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -36,6 +37,7 @@ type GRPCHandler struct {
 	getUserAllergiesHdlr    *query.GetUserAllergiesHandler
 	updateUserAllergiesHdlr *command.UpdateUserAllergiesHandler
 	todayPlanHdlr           *command.EnsureTodayPlanHandler
+	modelUsage              *aiusage.Report
 }
 
 func NewGRPCHandler(

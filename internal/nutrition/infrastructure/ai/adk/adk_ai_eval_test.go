@@ -84,7 +84,7 @@ func TestADKAI_MultiIterationEvaluation(t *testing.T) {
 	ctx := context.Background()
 	foodRepo := &mockFoodRepoForAIEval{}
 
-	agent, err := nutritionAdk.NewNutritionAgent(ctx, foodRepo)
+	agent, err := nutritionAdk.NewNutritionAgent(ctx, foodRepo, nil)
 	if err != nil {
 		t.Skipf("Skipping live AI Agent eval test (ADK init error or missing key): %v", err)
 		return

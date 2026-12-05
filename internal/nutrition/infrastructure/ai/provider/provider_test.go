@@ -36,7 +36,7 @@ func (m *mockLLM) GenerateContent(_ context.Context, _ *model.LLMRequest, _ bool
 }
 
 func TestNewDefaultRegistry(t *testing.T) {
-	r := NewDefaultRegistry()
+	r := NewDefaultRegistry(nil)
 	if r == nil {
 		t.Fatal("expected non-nil Registry")
 	}
@@ -60,7 +60,7 @@ func (d *dummyCustomProvider) Build(_ context.Context, _ *config.Config) (model.
 }
 
 func TestRegistry_RegisterCustom(t *testing.T) {
-	r := NewDefaultRegistry()
+	r := NewDefaultRegistry(nil)
 	r.Register(&dummyCustomProvider{})
 
 	p, ok := r.Get("custom")
@@ -78,7 +78,7 @@ func TestRegistry_RegisterCustom(t *testing.T) {
 }
 
 func TestRegistry_Build_Unsupported(t *testing.T) {
-	r := NewDefaultRegistry()
+	r := NewDefaultRegistry(nil)
 	_, err := r.Build(context.Background(), &config.Config{AIProvider: "unknown_provider"})
 	if err == nil {
 		t.Fatal("expected error for unsupported provider, got nil")

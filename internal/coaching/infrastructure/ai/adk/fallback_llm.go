@@ -11,6 +11,7 @@ import (
 
 	"github.com/viethung213/gym-companion/internal/coaching/application/port"
 	"github.com/viethung213/gym-companion/internal/coaching/infrastructure/config"
+	"github.com/viethung213/gym-companion/internal/shared/aiusage/adkusage"
 	"google.golang.org/adk/v2/model"
 	"google.golang.org/adk/v2/model/gemini"
 	"google.golang.org/adk/v2/model/openaimodel"
@@ -28,8 +29,6 @@ type FallbackLLM struct {
 	usage                  port.ModelUsageRecorder
 	outputIncludesThinking bool
 }
-
-type modelUsageFeatureKey struct{}
 
 // NewFallbackLLMFromEnv creates a FallbackLLM reading model list and API Key from Coaching module config.
 func NewFallbackLLMFromEnv(ctx context.Context, usage port.ModelUsageRecorder) (model.LLM, error) {
@@ -142,6 +141,10 @@ func (f *FallbackLLM) Name() string {
 // GenerateContent executes LLM generation with automatic fallback if 429 / Quota Exceeded occurs.
 func (f *FallbackLLM) GenerateContent(ctx context.Context, req *model.LLMRequest, stream bool) iter.Seq2[*model.LLMResponse, error] {
 	return func(yield func(*model.LLMResponse, error) bool) {
+		format := adkusage.GeminiTokens
+		if f.outputIncludesThinking {
+			format = adkusage.OpenAICompatibleTokens
+		}
 		for idx, m := range f.models {
 			modelReq := req
 			if req != nil {
@@ -152,38 +155,21 @@ func (f *FallbackLLM) GenerateContent(ctx context.Context, req *model.LLMRequest
 
 			var lastErr error
 			var receivedAny bool
-			var stopped bool
-			var metadata *genai.GenerateContentResponseUsageMetadata
-			modelName := m.Name()
 			callStart := time.Now()
 			slog.InfoContext(ctx, "[llm_trace] calling model",
 				slog.String("model", m.Name()),
 				slog.Int("attempt_idx", idx))
 
-			for resp, err := range m.GenerateContent(ctx, modelReq, stream) {
-				if resp != nil {
-					if resp.ModelVersion != "" {
-						modelName = resp.ModelVersion
-					}
-					if !resp.Partial && resp.UsageMetadata != nil {
-						metadata = resp.UsageMetadata
-					}
-				}
+			tracked := adkusage.Track(m, f.usage, format, "COACHING")
+			for resp, err := range tracked.GenerateContent(ctx, modelReq, stream) {
 				if err != nil {
 					lastErr = err
 					break
 				}
 				receivedAny = true
 				if !yield(resp, nil) {
-					stopped = true
-					break
+					return
 				}
-			}
-			if f.usage != nil {
-				f.recordModelUsage(ctx, callStart, modelName, metadata)
-			}
-			if stopped {
-				return
 			}
 
 			slog.InfoContext(ctx, "[llm_trace] model call finished",
@@ -212,34 +198,6 @@ func (f *FallbackLLM) GenerateContent(ctx context.Context, req *model.LLMRequest
 			yield(nil, fmt.Errorf("model %s error: %w", m.Name(), lastErr))
 			return
 		}
-	}
-}
-
-func (f *FallbackLLM) recordModelUsage(
-	ctx context.Context, startedAt time.Time, modelName string, metadata *genai.GenerateContentResponseUsageMetadata,
-) {
-	feature, _ := ctx.Value(modelUsageFeatureKey{}).(string)
-	if feature == "" {
-		feature = "COACHING"
-	}
-	record := port.ModelUsage{StartedAt: startedAt, Model: modelName, Feature: feature}
-	if usage := usageOf(metadata); usage != nil {
-		record.Tokens = &port.ModelTokens{
-			Input:  int64(usage.PromptTokens) + int64(metadata.ToolUsePromptTokenCount),
-			Output: int64(usage.OutputTokens),
-		}
-		if f.outputIncludesThinking {
-			// The OpenAI-compatible adapter already includes reasoning in output.
-			record.Tokens.Output = int64(metadata.CandidatesTokenCount)
-			if record.Tokens.Input == 0 && record.Tokens.Output == 0 && usage.TotalTokens == 0 {
-				record.Tokens = nil
-			}
-		}
-	}
-	writeCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 500*time.Millisecond)
-	defer cancel()
-	if err := f.usage.RecordModelUsage(writeCtx, record); err != nil {
-		slog.WarnContext(ctx, "coaching model usage write failed", "model", modelName, "feature", feature, "error", err)
 	}
 }
 

@@ -8,6 +8,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/viethung213/gym-companion/internal/shared/aiusage"
+	"github.com/viethung213/gym-companion/internal/shared/aiusage/adkusage"
 	"google.golang.org/adk/v2/model"
 	"google.golang.org/genai"
 )
@@ -23,7 +25,16 @@ type FallbackLLM struct {
 
 // NewFallbackLLM khởi tạo FallbackLLM bọc danh sách các model.LLM.
 func NewFallbackLLM(models []model.LLM) *FallbackLLM {
-	return &FallbackLLM{models: models}
+	return &FallbackLLM{models: append([]model.LLM(nil), models...)}
+}
+
+func (f *FallbackLLM) WithModelUsage(recorder aiusage.Recorder, format adkusage.TokenFormat) *FallbackLLM {
+	if recorder != nil {
+		for i, llm := range f.models {
+			f.models[i] = adkusage.Track(llm, recorder, format, "NUTRITION")
+		}
+	}
+	return f
 }
 
 // Name trả về tên của model đầu tiên (primary model).

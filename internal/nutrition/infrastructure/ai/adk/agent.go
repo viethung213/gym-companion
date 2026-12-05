@@ -13,6 +13,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/viethung213/gym-companion/internal/nutrition/domain/aggregate"
 	"github.com/viethung213/gym-companion/internal/nutrition/domain/repository"
+	"github.com/viethung213/gym-companion/internal/shared/aiusage"
 	"github.com/viethung213/gym-companion/internal/shared/i18n"
 	"google.golang.org/adk/v2/agent"
 	"google.golang.org/adk/v2/agent/llmagent"
@@ -59,8 +60,9 @@ type NutritionAgent struct {
 func NewNutritionAgent(
 	ctx context.Context,
 	foodRepo repository.FoodItemRepository,
+	usage aiusage.Recorder,
 ) (*NutritionAgent, error) {
-	llmModel, err := NewFallbackLLMFromEnv(ctx)
+	llmModel, err := NewFallbackLLMFromEnv(ctx, usage)
 	if err != nil {
 		return nil, fmt.Errorf("new fallback llm model: %w", err)
 	}
@@ -114,7 +116,7 @@ func (a *NutritionAgent) EstimateNutrient(
 		mealName, portion,
 	)
 
-	rawJSON, err := runSingleTurnLLM(ctx, a.estimatorAgent, userMsg)
+	rawJSON, err := runSingleTurnLLM(aiusage.WithFeature(ctx, "ESTIMATE_NUTRIENT"), a.estimatorAgent, userMsg)
 	if err != nil {
 		return nil, fmt.Errorf("estimate nutrient llm: %w", err)
 	}
@@ -155,7 +157,7 @@ func (a *NutritionAgent) GenerateNutritionInsight(
 		string(historyJSON),
 	)
 
-	rawJSON, err := runSingleTurnLLM(ctx, a.insightAgent, userMsg)
+	rawJSON, err := runSingleTurnLLM(aiusage.WithFeature(ctx, "NUTRITION_INSIGHT"), a.insightAgent, userMsg)
 	if err != nil {
 		return nil, fmt.Errorf("generate nutrition insight llm: %w", err)
 	}
@@ -253,8 +255,10 @@ func (a *NutritionAgent) SelectCreativeMealOptionsWithDetails(
 	switch internal.MealType {
 	case FlowPantry:
 		wfAgent = a.pantryWorkflowAgent
+		ctx = aiusage.WithFeature(ctx, FlowPantry)
 	default:
 		wfAgent = a.dailyWorkflowAgent
+		ctx = aiusage.WithFeature(ctx, FlowDaily)
 	}
 
 	validator := newPlanValidator(a.foodRepo, internal.MandatoryUserIngredients)

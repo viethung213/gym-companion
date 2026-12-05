@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/viethung213/gym-companion/internal/coaching/application/port"
+	"github.com/viethung213/gym-companion/internal/shared/aiusage"
 	"google.golang.org/adk/v2/model"
 	"google.golang.org/genai"
 )
@@ -58,7 +59,7 @@ func TestFallbackRecordsEveryModelAttempt(t *testing.T) {
 		},
 		usage: recorder,
 	}
-	ctx := context.WithValue(t.Context(), modelUsageFeatureKey{}, FlowInitiate4Week)
+	ctx := aiusage.WithFeature(t.Context(), FlowInitiate4Week)
 	for _, err := range llm.GenerateContent(ctx, &model.LLMRequest{}, true) {
 		if err != nil {
 			t.Fatal(err)

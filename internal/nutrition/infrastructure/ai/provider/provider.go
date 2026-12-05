@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/viethung213/gym-companion/internal/nutrition/infrastructure/config"
+	"github.com/viethung213/gym-companion/internal/shared/aiusage"
 	"google.golang.org/adk/v2/model"
 )
 
@@ -21,12 +22,12 @@ type Registry struct {
 }
 
 // NewDefaultRegistry khởi tạo Registry với đầy đủ các adapter mặc định có sẵn (Gemini, Groq).
-func NewDefaultRegistry() *Registry {
+func NewDefaultRegistry(usage aiusage.Recorder) *Registry {
 	r := &Registry{
 		providers: make(map[string]Provider),
 	}
-	r.Register(&GeminiProvider{})
-	r.Register(&GroqProvider{})
+	r.Register(&GeminiProvider{usage: usage})
+	r.Register(&GroqProvider{usage: usage})
 	return r
 }
 
@@ -59,7 +60,7 @@ func (r *Registry) Build(ctx context.Context, cfg *config.Config) (model.LLM, er
 }
 
 // NewLLM là hàm tiện ích cấp cao khởi tạo model.LLM bằng DefaultRegistry.
-func NewLLM(ctx context.Context, cfg *config.Config) (model.LLM, error) {
-	registry := NewDefaultRegistry()
+func NewLLM(ctx context.Context, cfg *config.Config, usage aiusage.Recorder) (model.LLM, error) {
+	registry := NewDefaultRegistry(usage)
 	return registry.Build(ctx, cfg)
 }

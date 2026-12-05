@@ -23,6 +23,8 @@ import (
 	"github.com/viethung213/gym-companion/internal/nutrition/infrastructure/worker"
 	nutritionConsumer "github.com/viethung213/gym-companion/internal/nutrition/transport/consumer"
 	nutritionGRPC "github.com/viethung213/gym-companion/internal/nutrition/transport/grpc"
+	"github.com/viethung213/gym-companion/internal/shared/aiusage"
+	usagepostgres "github.com/viethung213/gym-companion/internal/shared/aiusage/postgres"
 	"github.com/viethung213/gym-companion/internal/shared/database"
 	"github.com/viethung213/gym-companion/internal/shared/i18n"
 	sharedKafka "github.com/viethung213/gym-companion/internal/shared/kafka"
@@ -70,7 +72,8 @@ func NewModule(
 	outboxLogRepo := persistence.NewPostgresOutboxLogRepository(db)
 
 	outboxWriter := nutritionEvent.NewOutboxWriter(outboxRepo)
-	aiAgent, err := nutritionAdk.NewNutritionAgent(ctx, foodRepo)
+	usageRepo := usagepostgres.NewRepository(db, "nutrition")
+	aiAgent, err := nutritionAdk.NewNutritionAgent(ctx, foodRepo, usageRepo)
 	if err != nil {
 		slog.Warn("ADK agent init failed (fallback)", slog.String("module", "nutrition"), slog.String("error", err.Error()))
 		aiAgent = nil
@@ -114,7 +117,8 @@ func NewModule(
 		getUserAllergiesHdlr,
 		updateUserAllergiesHdlr,
 	).WithTodayPlan(ensureTodayPlanHdlr).
-		WithMealSchedule(query.NewGetMealScheduleHandler(planRepo))
+		WithMealSchedule(query.NewGetMealScheduleHandler(planRepo)).
+		WithModelUsage(aiusage.NewReport(usageRepo, time.Now))
 
 	var kafkaPub *nutritionKafka.Publisher
 	var consumerMgr *nutritionConsumer.ConsumerManager
