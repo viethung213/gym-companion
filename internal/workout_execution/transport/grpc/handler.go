@@ -41,6 +41,7 @@ type GRPCHandler struct {
 	getErrorsQuery               *query.GetWorkoutSessionErrorsQueryHandler
 	getHistoryQuery              *query.GetWorkoutHistoryQueryHandler
 	getTrainingStatsQuery        *query.GetTrainingStatsQueryHandler
+	getTrainingProgressQuery     *query.GetTrainingProgressQueryHandler
 	getSessionDetailQuery        *query.GetWorkoutSessionDetailQueryHandler
 	updateMotionSpecHandler      *command.UpdateMotionSpecificationHandler
 	deleteMotionSpecHandler      *command.DeleteMotionSpecificationHandler
@@ -80,6 +81,7 @@ func NewGRPCHandler(
 	soloTrackingService *command.SoloTrackingService,
 	getActiveSessionQuery *query.GetActiveWorkoutSessionQueryHandler,
 	getTrainingStatsQuery *query.GetTrainingStatsQueryHandler,
+	getTrainingProgressQuery *query.GetTrainingProgressQueryHandler,
 ) *GRPCHandler {
 	return &GRPCHandler{
 		startSessionHandler:          startSessionHandler,
@@ -94,6 +96,7 @@ func NewGRPCHandler(
 		getErrorsQuery:               getErrorsQuery,
 		getHistoryQuery:              getHistoryQuery,
 		getTrainingStatsQuery:        getTrainingStatsQuery,
+		getTrainingProgressQuery:     getTrainingProgressQuery,
 		getSessionDetailQuery:        getSessionDetailQuery,
 		updateMotionSpecHandler:      updateMotionSpecHandler,
 		deleteMotionSpecHandler:      deleteMotionSpecHandler,
@@ -723,6 +726,64 @@ func (h *GRPCHandler) AdminGetTrainingStats(
 	return res, nil
 }
 
+// GetTrainingProgress returns the caller's weekly sessions, sets per muscle,
+// strength trends and lifetime totals.
+func (h *GRPCHandler) GetTrainingProgress(
+	ctx context.Context, req *workoutexecutionv1message.GetTrainingProgressRequest,
+) (*workoutexecutionv1message.GetTrainingProgressResponse, error) {
+	userID, err := extractUserID(ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	progress, err := h.getTrainingProgressQuery.Handle(ctx, userID, int(req.GetWeeks()))
+	switch {
+	case errors.Is(err, apperror.ErrInvalidInput):
+		return nil, toGRPCError("get training progress", err)
+	case errors.Is(err, context.Canceled):
+		return nil, status.FromContextError(context.Canceled).Err()
+	case errors.Is(err, context.DeadlineExceeded):
+		slog.WarnContext(ctx, "training progress read timed out", "error", err)
+		return nil, status.FromContextError(context.DeadlineExceeded).Err()
+	case err != nil:
+		slog.ErrorContext(ctx, "training progress read failed", "error", err)
+		return nil, status.Error(codes.Internal, "could not read training progress")
+	}
+
+	res := &workoutexecutionv1message.GetTrainingProgressResponse{
+		Weeks:                      make([]*workoutexecutionv1message.TrainingProgressWeek, 0, len(progress.Weeks)),
+		Strength:                   make([]*workoutexecutionv1message.ExerciseStrengthTrend, 0, len(progress.Strength)),
+		LifetimeSessions:           progress.LifetimeSessions,
+		LifetimeVolumeKg:           progress.LifetimeVolumeKg,
+		ExerciseDetailsUnavailable: progress.ExerciseDetailsUnavailable,
+	}
+	for _, week := range progress.Weeks {
+		pbWeek := &workoutexecutionv1message.TrainingProgressWeek{
+			WeekStart: week.WeekStart, Sessions: week.Sessions, Sets: week.Sets, Minutes: week.Minutes,
+			MuscleSets: make([]*workoutexecutionv1message.MuscleGroupSets, 0, len(week.MuscleSets)),
+		}
+		for _, muscle := range week.MuscleSets {
+			pbWeek.MuscleSets = append(pbWeek.MuscleSets, &workoutexecutionv1message.MuscleGroupSets{
+				MuscleGroup: muscle.MuscleGroup, Sets: muscle.Sets,
+			})
+		}
+		res.Weeks = append(res.Weeks, pbWeek)
+	}
+	for _, exercise := range progress.Strength {
+		trend := &workoutexecutionv1message.ExerciseStrengthTrend{
+			ExerciseId: exercise.ExerciseID,
+			Points:     make([]*workoutexecutionv1message.StrengthPoint, 0, len(exercise.Points)),
+		}
+		for _, point := range exercise.Points {
+			trend.Points = append(trend.Points, &workoutexecutionv1message.StrengthPoint{
+				WeekStart: point.WeekStart, BestEstimatedOneRepMaxKg: point.BestOneRepMaxKg,
+			})
+		}
+		res.Strength = append(res.Strength, trend)
+	}
+	return res, nil
+}
+
 // GetPresignedUploadURL generates a presigned URL allowing the Client to upload files directly to Cloud Storage.
 func (h *GRPCHandler) GetPresignedUploadURL(ctx context.Context, req *workoutexecutionv1message.GetPresignedUploadURLRequest) (*workoutexecutionv1message.GetPresignedUploadURLResponse, error) {
 	if _, err := requireAdminOrCoach(ctx); err != nil {
@@ -1144,6 +1205,13 @@ func (c *ConnectWorkoutExecutionHandler) AdminGetTrainingStats(
 	ctx context.Context, req *workoutexecutionv1message.AdminGetTrainingStatsRequest,
 ) (*workoutexecutionv1message.AdminGetTrainingStatsResponse, error) {
 	res, err := c.grpcHandler.AdminGetTrainingStats(ctx, req)
+	return res, middleware.ToConnectError(err)
+}
+
+func (c *ConnectWorkoutExecutionHandler) GetTrainingProgress(
+	ctx context.Context, req *workoutexecutionv1message.GetTrainingProgressRequest,
+) (*workoutexecutionv1message.GetTrainingProgressResponse, error) {
+	res, err := c.grpcHandler.GetTrainingProgress(ctx, req)
 	return res, middleware.ToConnectError(err)
 }
 

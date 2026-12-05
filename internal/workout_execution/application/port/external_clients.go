@@ -21,7 +21,7 @@ type DailyWorkoutPlanClient interface {
 
 // ExerciseCatalogClient provides integration with Exercise Catalog context.
 type ExerciseCatalogClient interface {
-	GetExerciseMuscleGroup(ctx context.Context, exerciseID string) (string, error)
-	// TimedExercises reports which of the given exercises the catalog measures in seconds.
-	TimedExercises(ctx context.Context, exerciseIDs []string) (vo.TimedExercises, error)
+	// LookupExercises returns the catalog details of the given exercises,
+	// whatever their publication status. Ids the catalog does not have are absent.
+	LookupExercises(ctx context.Context, exerciseIDs []string) (vo.CatalogExercises, error)
 }

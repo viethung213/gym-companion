@@ -44,6 +44,7 @@ type mockSessionRepo struct {
 	timedOutErr   error
 	recentVolsErr error
 	recentVols    []float32
+	lockCalls     int
 }
 
 var _ repository.WorkoutSessionRepository = (*mockSessionRepo)(nil)
@@ -61,6 +62,7 @@ func (m *mockSessionRepo) FindByID(ctx context.Context, id string) (*aggregate.W
 }
 
 func (m *mockSessionRepo) FindByIDForUpdate(ctx context.Context, id string) (*aggregate.WorkoutSession, error) {
+	m.lockCalls++
 	if m.findErr != nil {
 		return nil, m.findErr
 	}
@@ -114,7 +116,7 @@ func (m *mockSessionRepo) FindSessionsWithCriticalInactivity(ctx context.Context
 	return nil, nil
 }
 
-func (m *mockSessionRepo) GetRecentVolumesForMuscleGroup(ctx context.Context, userID, muscleGroup string, limit int) ([]float32, error) {
+func (m *mockSessionRepo) GetRecentSessionVolumes(ctx context.Context, userID string, limit int) ([]float32, error) {
 	if m.recentVolsErr != nil {
 		return nil, m.recentVolsErr
 	}
@@ -174,20 +176,29 @@ func (m *mockPlanClient) GetPlanStartStatus(ctx context.Context, userID, planID 
 }
 
 type mockExerciseClient struct {
-	group    string
-	err      error
-	timed    vo.TimedExercises
-	timedErr error
-	asked    []string
+	exercises vo.CatalogExercises
+	err       error
+	// calls records the ids of each lookup.
+	calls [][]string
+	// onLookup runs at each lookup, before it answers.
+	onLookup func()
 }
 
-func (m *mockExerciseClient) GetExerciseMuscleGroup(ctx context.Context, exerciseID string) (string, error) {
-	return m.group, m.err
-}
-
-func (m *mockExerciseClient) TimedExercises(ctx context.Context, exerciseIDs []string) (vo.TimedExercises, error) {
-	m.asked = append(m.asked, exerciseIDs...)
-	return m.timed, m.timedErr
+func (m *mockExerciseClient) LookupExercises(ctx context.Context, exerciseIDs []string) (vo.CatalogExercises, error) {
+	m.calls = append(m.calls, exerciseIDs)
+	if m.onLookup != nil {
+		m.onLookup()
+	}
+	if m.err != nil {
+		return nil, m.err
+	}
+	found := make(vo.CatalogExercises)
+	for _, id := range exerciseIDs {
+		if exercise, ok := m.exercises[id]; ok {
+			found[id] = exercise
+		}
+	}
+	return found, nil
 }
 
 type mockUserClient struct {

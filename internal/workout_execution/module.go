@@ -104,6 +104,10 @@ func Initialize(ctx context.Context, deps ModuleDeps) (*workoutGRPC.GRPCHandler,
 	if err != nil {
 		return nil, nil, err
 	}
+	getTrainingProgressQuery, err := query.NewGetTrainingProgressQueryHandler(sessionRepo, catalogClient)
+	if err != nil {
+		return nil, nil, err
+	}
 	getSessionDetailQuery := query.NewGetWorkoutSessionDetailQueryHandler(sessionRepo, sessionRepo)
 	listMotionSpecsQuery := query.NewListMotionSpecificationsQueryHandler(motionRepo)
 	searchMotionSpecsQuery := query.NewSearchMotionSpecificationsQueryHandler(motionRepo)
@@ -151,6 +155,7 @@ func Initialize(ctx context.Context, deps ModuleDeps) (*workoutGRPC.GRPCHandler,
 		soloTrackingService,
 		getActiveSessionQuery,
 		getTrainingStatsQuery,
+		getTrainingProgressQuery,
 	)
 
 	// Kafka Setup

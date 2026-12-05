@@ -159,6 +159,17 @@ service WorkoutExecutionService {
     };
   }
 
+  // Lấy tiến trình tập luyện theo tuần của người dùng đang đăng nhập: số buổi,
+  // số set theo nhóm cơ, sức mạnh ước tính từng bài và tổng lũy kế.
+  rpc GetTrainingProgress (contracts.core.workout_execution.v1.message.GetTrainingProgressRequest) returns (contracts.core.workout_execution.v1.message.GetTrainingProgressResponse) {
+    option (google.api.http) = {
+      get: "/api/v1/execution/progress"
+    };
+    option (grpc.gateway.protoc_gen_openapiv2.options.openapiv2_operation) = {
+      security: { security_requirement: { key: "BearerAuth" value: {} } }
+    };
+  }
+
   // Luồng stream thời gian thực phục vụ AI trọng tài form, đồng bộ điểm và chốt sự kiện Solo Match (Single Set)
   rpc StreamSoloMatchTracking (stream contracts.core.workout_execution.v1.message.StreamSoloMatchTrackingRequest)
       returns (stream contracts.core.workout_execution.v1.message.StreamSoloMatchTrackingResponse) {

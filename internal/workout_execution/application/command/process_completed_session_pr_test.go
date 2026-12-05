@@ -61,7 +61,7 @@ func TestProcessCompletedSessionForPRHandler(t *testing.T) {
 		}
 	})
 
-	t.Run("find PR error continues next exercise", func(t *testing.T) {
+	t.Run("a failed record read is retried", func(t *testing.T) {
 		session, _ := aggregate.NewWorkoutSession("s1", "u1", "p1")
 		_ = session.LogSet(aggregate.WorkoutSetLog{
 			SetNumber:  1,
@@ -79,9 +79,10 @@ func TestProcessCompletedSessionForPRHandler(t *testing.T) {
 			nil,
 		)
 
+		// The event is redelivered rather than the record lost.
 		err := h.HandleProcess(context.Background(), "s1", "u1")
-		if err != nil {
-			t.Fatalf("got err = %v, want nil when PR find error is skipped", err)
+		if err == nil {
+			t.Fatal("got nil, want the read failure so the event is retried")
 		}
 	})
 
@@ -183,7 +184,7 @@ func TestProcessCompletedSessionForPR_TimedSets(t *testing.T) {
 
 	t.Run("a weighted hold is not a one-rep max", func(t *testing.T) {
 		prRepo := &mockPRRepo{}
-		catalog := &mockExerciseClient{timed: vo.TimedExercises{"plank": true}}
+		catalog := &mockExerciseClient{exercises: vo.CatalogExercises{"plank": {Timed: true}}}
 		h := command.NewProcessCompletedSessionForPRHandler(&mockSessionRepo{session: newSession(t)}, prRepo, &mockOutboxWriter{}, &mockTxManager{}, catalog)
 		if err := h.HandleProcess(context.Background(), "s1", "u1"); err != nil {
 			t.Fatal(err)
@@ -195,7 +196,7 @@ func TestProcessCompletedSessionForPR_TimedSets(t *testing.T) {
 
 	t.Run("an unreachable catalog is retried rather than guessed", func(t *testing.T) {
 		prRepo := &mockPRRepo{}
-		catalog := &mockExerciseClient{timedErr: errors.New("catalog down")}
+		catalog := &mockExerciseClient{err: errors.New("catalog down")}
 		h := command.NewProcessCompletedSessionForPRHandler(&mockSessionRepo{session: newSession(t)}, prRepo, &mockOutboxWriter{}, &mockTxManager{}, catalog)
 		if err := h.HandleProcess(context.Background(), "s1", "u1"); err == nil {
 			t.Fatal("got nil, want an error so the event is retried")

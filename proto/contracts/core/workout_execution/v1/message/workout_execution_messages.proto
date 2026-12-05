@@ -244,6 +244,58 @@ message AdminGetWorkoutHistoryResponse {
   repeated WorkoutSessionSummary sessions = 1;
 }
 
+message GetTrainingProgressRequest {
+  // Calendar weeks to return, counting the current one; 1 to 26.
+  int32 weeks = 1;
+}
+
+message MuscleGroupSets {
+  // Catalog muscle group without its enum prefix, such as CHEST; UNSPECIFIED
+  // when the exercise's primary muscle is not known.
+  string muscle_group = 1;
+  int64 sets = 2;
+}
+
+message TrainingProgressWeek {
+  // Monday of the week in Asia/Ho_Chi_Minh, formatted as YYYY-MM-DD.
+  string week_start = 1;
+  // Completed sessions started in the week.
+  int64 sessions = 2;
+  // Saved sets of those sessions.
+  int64 sets = 3;
+  // Time from start to end of those sessions, in whole minutes.
+  int64 minutes = 4;
+  // Sets per primary muscle, most sets first, then by muscle group.
+  repeated MuscleGroupSets muscle_sets = 5;
+}
+
+message StrengthPoint {
+  // Monday of the week in Asia/Ho_Chi_Minh, formatted as YYYY-MM-DD.
+  string week_start = 1;
+  // Best estimated one-rep max of the week (Epley formula), in kilograms.
+  float best_estimated_one_rep_max_kg = 2;
+}
+
+message ExerciseStrengthTrend {
+  string exercise_id = 1;
+  // Weeks with at least one weighted set, oldest first.
+  repeated StrengthPoint points = 2;
+}
+
+message GetTrainingProgressResponse {
+  // One entry per requested week, oldest first, including weeks without sessions.
+  repeated TrainingProgressWeek weeks = 1;
+  // Up to 5 weighted exercises, those trained in the most sessions of the range first.
+  repeated ExerciseStrengthTrend strength = 2;
+  // Every completed session of the user, not only those in the range.
+  int64 lifetime_sessions = 3;
+  // Total volume of every completed session of the user, in kilograms.
+  double lifetime_volume_kg = 4;
+  // True when the exercise catalog could not be read: muscle_sets then holds
+  // only UNSPECIFIED and strength is empty.
+  bool exercise_details_unavailable = 5;
+}
+
 message AdminGetTrainingStatsRequest {
   // Supported ranges are 7 and 30 calendar days, including today in Vietnam.
   int32 range_days = 1;

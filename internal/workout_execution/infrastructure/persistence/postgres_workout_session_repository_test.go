@@ -112,10 +112,10 @@ func TestPostgresWorkoutSessionRepository_Integration(t *testing.T) {
 	}
 	_ = timedOut
 
-	// 5. GetRecentVolumesForMuscleGroup
-	vols, err := repo.GetRecentVolumesForMuscleGroup(ctx, userID, "Chest", 5)
+	// 5. GetRecentSessionVolumes
+	vols, err := repo.GetRecentSessionVolumes(ctx, userID, 5)
 	if err != nil {
-		t.Fatalf("GetRecentVolumesForMuscleGroup failed: %v", err)
+		t.Fatalf("GetRecentSessionVolumes failed: %v", err)
 	}
 	_ = vols
 
@@ -319,8 +319,8 @@ func TestPostgresWorkoutSessionRepository_CanceledContext(t *testing.T) {
 	if _, err := sessionRepo.FindHistoryByUserID(ctxCancel, "u1", 10, 0); err == nil {
 		t.Error("expected error on canceled context FindHistoryByUserID")
 	}
-	if _, err := sessionRepo.GetRecentVolumesForMuscleGroup(ctxCancel, "u1", "Chest", 5); err == nil {
-		t.Error("expected error on canceled context GetRecentVolumesForMuscleGroup")
+	if _, err := sessionRepo.GetRecentSessionVolumes(ctxCancel, "u1", 5); err == nil {
+		t.Error("expected error on canceled context GetRecentSessionVolumes")
 	}
 
 	pr := aggregate.NewPersonalRecord("pr1", "u1", "ex1", 100, 10, true, time.Now().UTC())

@@ -18,7 +18,7 @@ type mockVolumeProvider struct {
 	volumes []float32
 }
 
-func (m *mockVolumeProvider) GetRecentVolumesForMuscleGroup(ctx context.Context, userID, muscleGroup string, limit int) ([]float32, error) {
+func (m *mockVolumeProvider) GetRecentSessionVolumes(ctx context.Context, userID string, limit int) ([]float32, error) {
 	return m.volumes, nil
 }
 
@@ -61,7 +61,7 @@ func TestCompleteWorkoutSessionHandler(t *testing.T) {
 		h := command.NewCompleteWorkoutSessionHandler(
 			&mockSessionRepo{session: session},
 			guard,
-			&mockExerciseClient{group: "Chest"},
+			&mockExerciseClient{},
 			nil,
 			&mockTxManager{},
 		)
@@ -113,7 +113,7 @@ func TestCompleteWorkoutSessionHandler(t *testing.T) {
 		h := command.NewCompleteWorkoutSessionHandler(
 			&mockSessionRepo{session: session},
 			guard,
-			&mockExerciseClient{group: "Chest"},
+			&mockExerciseClient{},
 			&mockOutboxWriter{},
 			&mockTxManager{},
 		)
@@ -193,9 +193,22 @@ func TestCompleteWorkoutSessionHandler_TimedSetsCarryNoVolume(t *testing.T) {
 		return session
 	}
 
+	catalogWithPlank := func() *mockExerciseClient {
+		return &mockExerciseClient{exercises: vo.CatalogExercises{
+			"squat": {PrimaryMuscle: "QUADRICEPS"},
+			"plank": {PrimaryMuscle: "ABDOMINALS", Timed: true},
+		}}
+	}
+
 	t.Run("seconds of a weighted hold are not kilograms lifted", func(t *testing.T) {
-		catalog := &mockExerciseClient{timed: vo.TimedExercises{"plank": true}}
-		h := command.NewCompleteWorkoutSessionHandler(&mockSessionRepo{session: newSession(t)}, nil, catalog, &mockOutboxWriter{}, &mockTxManager{})
+		repo := &mockSessionRepo{session: newSession(t)}
+		catalog := catalogWithPlank()
+		catalog.onLookup = func() {
+			if repo.lockCalls != 0 {
+				t.Error("asked the catalog while the session row was locked")
+			}
+		}
+		h := command.NewCompleteWorkoutSessionHandler(repo, nil, catalog, &mockOutboxWriter{}, &mockTxManager{})
 		res, err := h.Handle(context.Background(), command.CompleteWorkoutSessionCommand{SessionID: "s1", UserID: "u1"})
 		if err != nil {
 			t.Fatal(err)
@@ -203,13 +216,39 @@ func TestCompleteWorkoutSessionHandler_TimedSetsCarryNoVolume(t *testing.T) {
 		if res.TotalVolume != 500 {
 			t.Fatalf("total volume = %v, want 500", res.TotalVolume)
 		}
-		if len(catalog.asked) != 2 {
-			t.Fatalf("catalog asked for %v, want each exercise once", catalog.asked)
+		if len(catalog.calls) != 1 || len(catalog.calls[0]) != 2 {
+			t.Fatalf("catalog calls = %v, want one call for both exercises", catalog.calls)
+		}
+	})
+
+	t.Run("an exercise logged after the first lookup is looked up under the lock", func(t *testing.T) {
+		session := newSession(t)
+		repo := &mockSessionRepo{session: session}
+		catalog := catalogWithPlank()
+		catalog.exercises["hold"] = vo.CatalogExercise{Timed: true}
+		catalog.onLookup = func() {
+			if len(catalog.calls) == 1 {
+				// A set synced between the unlocked read and the lock.
+				if err := session.LogSet(aggregate.WorkoutSetLog{ExerciseID: "hold", SetNumber: 1, TargetReps: 30, ActualReps: 30, Weight: 20}); err != nil {
+					t.Fatal(err)
+				}
+			}
+		}
+		h := command.NewCompleteWorkoutSessionHandler(repo, nil, catalog, &mockOutboxWriter{}, &mockTxManager{})
+		res, err := h.Handle(context.Background(), command.CompleteWorkoutSessionCommand{SessionID: "s1", UserID: "u1"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if res.TotalVolume != 500 {
+			t.Fatalf("total volume = %v, want 500 with both holds left out", res.TotalVolume)
+		}
+		if len(catalog.calls) != 2 || len(catalog.calls[1]) != 1 || catalog.calls[1][0] != "hold" {
+			t.Fatalf("catalog calls = %v, want the second call for the new exercise only", catalog.calls)
 		}
 	})
 
 	t.Run("an unreachable catalog does not block completion", func(t *testing.T) {
-		catalog := &mockExerciseClient{timedErr: errors.New("catalog down")}
+		catalog := &mockExerciseClient{err: errors.New("catalog down")}
 		h := command.NewCompleteWorkoutSessionHandler(&mockSessionRepo{session: newSession(t)}, nil, catalog, &mockOutboxWriter{}, &mockTxManager{})
 		res, err := h.Handle(context.Background(), command.CompleteWorkoutSessionCommand{SessionID: "s1", UserID: "u1"})
 		if err != nil {
@@ -217,6 +256,10 @@ func TestCompleteWorkoutSessionHandler_TimedSetsCarryNoVolume(t *testing.T) {
 		}
 		if res.TotalVolume != 1100 {
 			t.Fatalf("total volume = %v, want every set counted (1100)", res.TotalVolume)
+		}
+		// Asking a failing catalog again under the lock would only hold the lock longer.
+		if len(catalog.calls) != 1 {
+			t.Fatalf("catalog calls = %v, want no retry under the lock", catalog.calls)
 		}
 	})
 }
