@@ -233,3 +233,28 @@ service SocialService {
     };
   }
 }
+
+// Service dành riêng cho Admin thống kê bài viết SPONSORED của Brand
+service AdminSocialService {
+  option (grpc.gateway.protoc_gen_openapiv2.options.openapiv2_tag) = {
+    name: "Social / Admin"
+    description: "API dành cho Admin thống kê hiệu quả tương tác bài viết quảng cáo SPONSORED của Brand"
+  };
+
+  // Tổng hợp tương tác bài viết SPONSORED theo từng Brand
+  rpc AdminListBrandEngagementStats (contracts.supporting.social.v1.message.AdminListBrandEngagementStatsRequest) returns (contracts.supporting.social.v1.message.AdminListBrandEngagementStatsResponse) {
+    option (google.api.http) = {
+      get: "/api/v1/admin/social/brands/stats"
+    };
+  }
+
+  // Thống kê chi tiết từng bài viết SPONSORED của Brand
+  rpc AdminListBrandSponsoredPostStats (contracts.supporting.social.v1.message.AdminListBrandSponsoredPostStatsRequest) returns (contracts.supporting.social.v1.message.AdminListBrandSponsoredPostStatsResponse) {
+    option (google.api.http) = {
+      get: "/api/v1/admin/social/brands/{brand_id}/sponsored-posts/stats"
+      additional_bindings {
+        get: "/api/v1/admin/social/sponsored-posts/stats"
+      }
+    };
+  }
+}

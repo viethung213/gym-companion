@@ -3,7 +3,6 @@ package grpc
 import (
 	"context"
 	"errors"
-	"time"
 
 	"connectrpc.com/connect/v2"
 	socialv1message "github.com/viethung213/gym-companion/internal/gen/go/contracts/supporting/social/v1/message"
@@ -60,7 +59,7 @@ func sponsoredItem(res *command.CreatePostResult) *socialv1message.FeedItem {
 		ItemType: item.ItemType().String(), Caption: item.Caption(), Visibility: item.Visibility().String(),
 		ReactionCount: item.ReactionCount(), CommentCount: item.CommentCount(),
 		CreatedAt: item.CreatedAt(), UpdatedAt: item.UpdatedAt(),
-		Sponsored: query.SponsoredOf(item, time.Now()),
+		Sponsored: query.SponsoredOf(item, item.UpdatedAt()),
 	})
 }
 

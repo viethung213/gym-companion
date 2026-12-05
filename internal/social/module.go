@@ -47,6 +47,7 @@ func Initialize(ctx context.Context, deps ModuleDeps) (*socialGRPC.GRPCHandler, 
 	outboxLogRepo := persistence.NewGormOutboxLogRepository(gormDB)
 	txManager := persistence.NewSQLTransactionManager(gormDB)
 	userSnapshotRepo := persistence.NewGormUserSnapshotRepository(gormDB)
+	adminBrandStatsRepo := persistence.NewGormAdminBrandStatsRepository(gormDB)
 
 	// Redis Adapters (Bloom filter, Trending pool cache, Debounce buffers & Notification deduplicator)
 	var bloomFilter port.FeedBloomFilter
@@ -154,7 +155,11 @@ func Initialize(ctx context.Context, deps ModuleDeps) (*socialGRPC.GRPCHandler, 
 	}).WithGetFeedItem(query.NewGetFeedItemHandler(feedAccess, interactionRepo, userSnapshotRepo)).
 		WithImageUpload(command.NewCreateImageUploadHandler(
 			sharedStorage.NewS3Presigner(sharedStorage.S3ConfigFromEnv()).WithPrefix("social"),
-		))
+		)).
+		WithAdminBrandStats(socialGRPC.AdminBrandStatsHandlers{
+			ListBrandEngagement:    query.NewAdminListBrandEngagementStatsHandler(adminBrandStatsRepo, time.Now),
+			ListBrandSponsoredPost: query.NewAdminListBrandSponsoredPostStatsHandler(adminBrandStatsRepo, time.Now),
+		})
 
 	// Background workers (Kafka publisher & consumers)
 	var kafkaPub *socialKafka.Publisher
@@ -238,8 +243,12 @@ func Initialize(ctx context.Context, deps ModuleDeps) (*socialGRPC.GRPCHandler, 
 	return grpcHandler, shutdown, nil
 }
 
-// RegisterConnectHandler registers the ConnectRPC handler for the Social module on a connect.Server.
-func RegisterConnectHandler(server *connect.Server, handler *socialGRPC.GRPCHandler) string {
+// RegisterConnectHandler registers the ConnectRPC handlers for the Social module on a connect.Server.
+func RegisterConnectHandler(server *connect.Server, handler *socialGRPC.GRPCHandler) []string {
 	socialv1serviceconnect.RegisterSocialServiceHandler(server, handler)
-	return "/" + socialv1serviceconnect.SocialServiceName + "/"
+	socialv1serviceconnect.RegisterAdminSocialServiceHandler(server, handler)
+	return []string{
+		"/" + socialv1serviceconnect.SocialServiceName + "/",
+		"/" + socialv1serviceconnect.AdminSocialServiceName + "/",
+	}
 }

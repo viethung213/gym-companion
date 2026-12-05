@@ -245,10 +245,10 @@ func run() error {
 		auth.RegisterConnectHandler(connectServer, authGRPCHandler),
 		exercise.RegisterConnectHandler(connectServer, exerciseServer),
 		profile.RegisterConnectHandler(connectServer, profileGRPCHandler),
-		social.RegisterConnectHandler(connectServer, socialGRPCHandler),
 		solomatch.RegisterConnectHandler(connectServer, soloMatchGRPCHandler),
 		gamification.RegisterConnectHandler(connectServer, gamificationGRPCHandler),
 	}
+	prefixes = append(prefixes, social.RegisterConnectHandler(connectServer, socialGRPCHandler)...)
 	prefixes = append(prefixes, workoutexecution.RegisterConnectHandler(connectServer, workoutServer)...)
 
 	connecthttp.Mount(mux, connectServer)
