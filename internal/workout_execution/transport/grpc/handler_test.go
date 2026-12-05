@@ -92,7 +92,7 @@ func (m *mockSessionRepo) FindHistoryByUserID(ctx context.Context, userID string
 	return nil, nil
 }
 
-func (m *mockSessionRepo) GetRecentVolumesForMuscleGroup(ctx context.Context, userID, muscleGroup string, limit int) ([]float32, error) {
+func (m *mockSessionRepo) GetRecentSessionVolumes(ctx context.Context, userID string, limit int) ([]float32, error) {
 	return nil, nil
 }
 
@@ -210,6 +210,7 @@ func TestGRPCHandler(t *testing.T) {
 		query.NewGetMotionSpecificationStatsQueryHandler(motionRepo),
 		query.NewGetPresignedUploadURLQueryHandler(&mockStorageProvider{}),
 		command.NewPatchMotionSpecificationAssetHandler(motionRepo, &mockStorageProvider{}, nil, tx),
+		nil,
 		nil,
 		nil,
 		nil,
@@ -690,6 +691,7 @@ func TestLogWorkoutSet_ErrorMapping(t *testing.T) {
 				query.NewGetMotionSpecificationStatsQueryHandler(motionRepo),
 				query.NewGetPresignedUploadURLQueryHandler(&mockStorageProvider{}),
 				command.NewPatchMotionSpecificationAssetHandler(motionRepo, &mockStorageProvider{}, nil, tx),
+				nil,
 				nil,
 				nil,
 				nil,

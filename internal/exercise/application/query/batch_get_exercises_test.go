@@ -85,6 +85,7 @@ func TestBatchGetExercises_OrderDedupAndVisibility(t *testing.T) {
 		{"guest", context.Background(), []string{"ex-b", "ex-a"}},
 		{"user", middleware.WithActor(context.Background(), "u-1", "User"), []string{"ex-b", "ex-a"}},
 		{"admin", middleware.WithActor(context.Background(), "a-1", "Admin"), []string{"ex-b", "ex-draft", "ex-a"}},
+		{"service", middleware.WithActor(context.Background(), "system", middleware.RoleService), []string{"ex-b", "ex-draft", "ex-a"}},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

@@ -28,6 +28,7 @@ import (
 	workoutKafka "github.com/viethung213/gym-companion/internal/workout_execution/infrastructure/kafka"
 	"github.com/viethung213/gym-companion/internal/workout_execution/infrastructure/persistence"
 	"github.com/viethung213/gym-companion/internal/workout_execution/infrastructure/planclient"
+	"github.com/viethung213/gym-companion/internal/workout_execution/infrastructure/profileclient"
 	workoutRule "github.com/viethung213/gym-companion/internal/workout_execution/infrastructure/rule"
 	workoutStorage "github.com/viethung213/gym-companion/internal/workout_execution/infrastructure/storage"
 	workoutSync "github.com/viethung213/gym-companion/internal/workout_execution/infrastructure/sync"
@@ -104,6 +105,8 @@ func Initialize(ctx context.Context, deps ModuleDeps) (*workoutGRPC.GRPCHandler,
 	if err != nil {
 		return nil, nil, err
 	}
+	profileClient := profileclient.NewConnectProfileClient(deps.GatewayURL, deps.InternalSecret, nil)
+	getTrainingProgressQuery := query.NewGetTrainingProgressQueryHandler(sessionRepo, catalogClient, profileClient)
 	getSessionDetailQuery := query.NewGetWorkoutSessionDetailQueryHandler(sessionRepo, sessionRepo)
 	listMotionSpecsQuery := query.NewListMotionSpecificationsQueryHandler(motionRepo)
 	searchMotionSpecsQuery := query.NewSearchMotionSpecificationsQueryHandler(motionRepo)
@@ -151,6 +154,7 @@ func Initialize(ctx context.Context, deps ModuleDeps) (*workoutGRPC.GRPCHandler,
 		soloTrackingService,
 		getActiveSessionQuery,
 		getTrainingStatsQuery,
+		getTrainingProgressQuery,
 	)
 
 	// Kafka Setup

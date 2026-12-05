@@ -277,10 +277,10 @@ func (r *PostgresWorkoutSessionRepository) FindHistoryByUserID(
 	return res, nil
 }
 
-// GetRecentVolumesForMuscleGroup implements service.SessionVolumeHistoryProvider.
-func (r *PostgresWorkoutSessionRepository) GetRecentVolumesForMuscleGroup(
+// GetRecentSessionVolumes implements service.SessionVolumeHistoryProvider.
+func (r *PostgresWorkoutSessionRepository) GetRecentSessionVolumes(
 	ctx context.Context,
-	userID, _ string,
+	userID string,
 	limit int,
 ) ([]float32, error) {
 	db := GetDB(ctx, r.db)

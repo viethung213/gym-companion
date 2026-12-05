@@ -78,7 +78,8 @@ func (h *BatchGetExercisesHandler) Handle(
 	return exercises, nil
 }
 
-// visibleTo hides unpublished exercises from everyone but admins.
+// visibleTo hides unpublished exercises from everyone but admins and backend
+// modules, which read them for history recorded before they were unpublished.
 func visibleTo(actor middleware.Actor, exercise *domain.Exercise) bool {
-	return exercise.Info().Status == domain.StatusActive || actor.IsAdmin()
+	return exercise.Info().Status == domain.StatusActive || actor.IsAdmin() || actor.IsService()
 }

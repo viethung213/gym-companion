@@ -3,7 +3,6 @@ package command
 import (
 	"context"
 	"fmt"
-	"log/slog"
 	"time"
 
 	"github.com/google/uuid"
@@ -58,9 +57,11 @@ func (h *ProcessCompletedSessionForPRHandler) HandleProcess(
 	var timed vo.TimedExercises
 	if ids := session.WeightedExerciseIDs(); h.catalog != nil && len(ids) > 0 {
 		// A wrong record is hard to take back, so an unknown unit is retried, not guessed.
-		if timed, err = h.catalog.TimedExercises(ctx, ids); err != nil {
-			return fmt.Errorf("read exercise units for PR calculation: %w", err)
+		exercises, lookupErr := h.catalog.LookupExercises(ctx, ids)
+		if lookupErr != nil {
+			return fmt.Errorf("read exercise units for PR calculation: %w", lookupErr)
 		}
+		timed = exercises.Timed()
 	}
 
 	bestSets := make(map[string]aggregate.WorkoutSetLog)
@@ -90,8 +91,9 @@ func (h *ProcessCompletedSessionForPRHandler) HandleProcess(
 			formVerified := set.FormScore != nil && *set.FormScore >= 70.0
 			existingPR, findErr := h.prRepo.FindByUserIDAndExerciseIDForUpdate(txCtx, userID, exerciseID)
 			if findErr != nil {
-				slog.WarnContext(txCtx, "Failed to find PR for exercise", slog.String("exercise_id", exerciseID), slog.String("user_id", userID), slog.Any("error", findErr))
-				return nil
+				// Returning the error lets the event be redelivered; UpdateIfHigher
+				// keeps a redelivery from recording the same record twice.
+				return fmt.Errorf("read personal record: %w", findErr)
 			}
 
 			var pr *aggregate.PersonalRecord

@@ -27,6 +27,15 @@ type Actor struct {
 	Role   string
 }
 
+// RoleService identifies a backend module calling another one. Only internal
+// tokens carry it: the auth service never issues it to a user.
+const RoleService = "service"
+
+// IsService reports whether the actor is a backend module rather than a user.
+func (a Actor) IsService() bool {
+	return strings.EqualFold(a.Role, RoleService)
+}
+
 // IsAdmin returns true if the actor has the Admin role.
 func (a Actor) IsAdmin() bool {
 	return strings.EqualFold(a.Role, "Admin")
