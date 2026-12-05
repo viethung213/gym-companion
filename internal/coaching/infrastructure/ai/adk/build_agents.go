@@ -254,11 +254,11 @@ func buildPlanReviewSchema() *genai.Schema {
 }
 
 // It creates the gemini model, all tools, LLM nodes, shared nodes, and workflow agents.
-func (c *CoachingContextAgent) build(ctx context.Context) error {
+func (c *CoachingContextAgent) build(ctx context.Context, usage port.ModelUsageRecorder) error {
 	// Pinned rather than an alias: "gemini-flash-latest" silently moved to
 	// gemini-3.6-flash, and a model change that nobody chose is a model change
 	// nobody measured.
-	geminiModel, err := NewFallbackLLMFromEnv(ctx)
+	geminiModel, err := NewFallbackLLMFromEnv(ctx, usage)
 	if err != nil {
 		return fmt.Errorf("new fallback gemini model: %w", err)
 	}

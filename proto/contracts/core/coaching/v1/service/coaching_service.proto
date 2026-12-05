@@ -34,6 +34,16 @@ option (grpc.gateway.protoc_gen_openapiv2.options.openapiv2_swagger) = {
 };
 
 service CoachingService {
+  // Admin-only daily totals for Coaching model calls.
+  rpc AdminGetCoachingModelUsage (contracts.core.coaching.v1.message.AdminGetCoachingModelUsageRequest) returns (contracts.core.coaching.v1.message.AdminGetCoachingModelUsageResponse) {
+    option (google.api.http) = {
+      get: "/api/v1/admin/coaching/model-usage"
+    };
+    option (grpc.gateway.protoc_gen_openapiv2.options.openapiv2_operation) = {
+      security: { security_requirement: { key: "BearerAuth" value: {} } }
+    };
+  }
+
   // Create the complete 4-week roadmap with initial session plans.
   rpc InitiateRoadmap (contracts.core.coaching.v1.message.InitiateRoadmapRequest) returns (contracts.core.coaching.v1.message.InitiateRoadmapResponse) {
     option (google.api.http) = {

@@ -7,6 +7,27 @@ option go_package = "github.com/viethung213/gym-companion/internal/gen/go/contra
 import "google/protobuf/timestamp.proto";
 import "google/type/date.proto";
 
+message AdminGetCoachingModelUsageRequest {
+  // 7 or 30 days inclusive of today in Vietnam.
+  int32 range_days = 1;
+}
+
+message CoachingModelUsageRow {
+  // Date when the model call started in Asia/Ho_Chi_Minh (YYYY-MM-DD).
+  string day = 1;
+  string model = 2;
+  string feature = 3;
+  int64 calls = 4;
+  // Calls with provider-reported usage, including measured zero counts.
+  int64 calls_with_usage = 5;
+  int64 input_tokens = 6;
+  int64 output_tokens = 7;
+}
+
+message AdminGetCoachingModelUsageResponse {
+  repeated CoachingModelUsageRow rows = 1;
+}
+
 enum RoadmapStatus {
   ROADMAP_STATUS_UNSPECIFIED = 0;
   ROADMAP_STATUS_ACTIVE = 1;
