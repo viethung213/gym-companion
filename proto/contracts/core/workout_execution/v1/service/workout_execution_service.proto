@@ -196,6 +196,15 @@ service AdminWorkoutExecutionService {
     };
   }
 
+  // Admin lấy số lượt tập theo bài và số buổi theo trạng thái mỗi ngày.
+  rpc AdminGetTrainingStats (contracts.core.workout_execution.v1.message.AdminGetTrainingStatsRequest) returns (contracts.core.workout_execution.v1.message.AdminGetTrainingStatsResponse) {
+    option (google.api.http) = {
+      get: "/api/v1/admin/execution/training-stats"
+    };
+    option (grpc.gateway.protoc_gen_openapiv2.options.openapiv2_operation) = {
+      security: { security_requirement: { key: "BearerAuth" value: {} } }
+    };
+  }
 
   // Admin xin Presigned Upload URL để Client đẩy trực tiếp file ONNX hoặc rules JSON lên Cloud Storage / Supabase Storage
   rpc GetPresignedUploadURL (contracts.core.workout_execution.v1.message.GetPresignedUploadURLRequest) returns (contracts.core.workout_execution.v1.message.GetPresignedUploadURLResponse) {

@@ -63,6 +63,7 @@ DROP INDEX IF EXISTS workout_execution.idx_workout_sessions_user_id;
 DROP INDEX IF EXISTS workout_execution.idx_workout_sessions_user_status;
 CREATE INDEX IF NOT EXISTS idx_workout_sessions_status ON workout_execution.workout_sessions(status);
 CREATE INDEX IF NOT EXISTS idx_workout_sessions_user_status_started ON workout_execution.workout_sessions(user_id, status, started_at DESC);
+CREATE INDEX IF NOT EXISTS idx_workout_sessions_started_at ON workout_execution.workout_sessions(started_at);
 CREATE UNIQUE INDEX IF NOT EXISTS uq_workout_sessions_active_user ON workout_execution.workout_sessions(user_id) WHERE status = 'IN_PROGRESS';
 
 -- 3. WORKOUT SET LOGS

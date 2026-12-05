@@ -9,6 +9,7 @@ import (
 
 	"github.com/google/uuid"
 	workoutexecutionv1message "github.com/viethung213/gym-companion/internal/gen/go/contracts/core/workout_execution/v1/message"
+	workoutexecutionv1service "github.com/viethung213/gym-companion/internal/gen/go/contracts/core/workout_execution/v1/service"
 	"google.golang.org/grpc/metadata"
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
@@ -157,4 +158,25 @@ func TestWorkoutExecution_FullLifecycle_E2E(t *testing.T) {
 	if err != nil || abortResp.GetSessionId() != start2.GetSessionId() {
 		t.Fatalf("AbortWorkoutSession failed: err=%v, resp=%v", err, abortResp)
 	}
+
+	t.Run("admin training statistics reflect saved workouts", func(t *testing.T) {
+		admin := workoutexecutionv1service.NewAdminWorkoutExecutionServiceClient(suite.GRPCConn)
+		ctx := metadata.NewOutgoingContext(t.Context(), metadata.Pairs("x-user-id", "admin-1", "x-user-role", "Admin"))
+		res, err := admin.AdminGetTrainingStats(ctx, &workoutexecutionv1message.AdminGetTrainingStatsRequest{RangeDays: 7})
+		if err != nil {
+			t.Fatal(err)
+		}
+		top := res.GetTopExercises()
+		if len(top) != 1 || top[0].GetExerciseId() != seededExerciseID || top[0].GetWorkoutCount() != 1 {
+			t.Errorf("top exercises = %v, want one workout for %s", top, seededExerciseID)
+		}
+		var completed, aborted int64
+		for _, day := range res.GetDays() {
+			completed += day.GetCompleted()
+			aborted += day.GetAborted()
+		}
+		if len(res.GetDays()) != 7 || completed != 1 || aborted != 1 {
+			t.Errorf("daily totals = %v, want 7 days containing 1 completed and 1 aborted workout", res.GetDays())
+		}
+	})
 }
