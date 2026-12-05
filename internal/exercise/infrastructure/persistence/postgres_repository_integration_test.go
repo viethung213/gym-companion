@@ -229,6 +229,38 @@ func TestPostgresRepository_FindByIDNotFound(t *testing.T) {
 	}
 }
 
+func TestPostgresRepository_FindByIDs(t *testing.T) {
+	db := getExerciseTestDB(t)
+	ctx := context.Background()
+	repo := NewPostgresRepository(db)
+
+	squat := integrationExercise(t, uuid.NewString(), "Barbell_Squat", domain.MuscleGroupQuadriceps)
+	bench := integrationExercise(t, uuid.NewString(), "Bench_Press", domain.MuscleGroupChest)
+	for _, exercise := range []*domain.Exercise{squat, bench} {
+		if err := repo.Save(ctx, exercise, nil); err != nil {
+			t.Fatalf("save exercise: %v", err)
+		}
+	}
+
+	found, err := repo.FindByIDs(ctx, []string{bench.Info().ID, "missing-exercise", squat.Info().ID})
+	if err != nil {
+		t.Fatalf("find exercises: %v", err)
+	}
+	got := map[string]string{}
+	for _, exercise := range found {
+		got[exercise.Info().ID] = exercise.Info().Name
+	}
+	want := map[string]string{squat.Info().ID: "Barbell Squat", bench.Info().ID: "Bench Press"}
+	if len(got) != len(want) || got[squat.Info().ID] != want[squat.Info().ID] || got[bench.Info().ID] != want[bench.Info().ID] {
+		t.Errorf("got %v, want %v", got, want)
+	}
+
+	empty, err := repo.FindByIDs(ctx, nil)
+	if err != nil || len(empty) != 0 {
+		t.Errorf("empty lookup returned %v, %v", empty, err)
+	}
+}
+
 // prepareExerciseSchema applies the real migration (idempotent) and empties
 // the exercise tables this package writes.
 func prepareExerciseSchema(ctx context.Context, db *gorm.DB) error {

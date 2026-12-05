@@ -5,6 +5,7 @@ package grpc
 import (
 	"context"
 	"errors"
+	"fmt"
 	"testing"
 	"time"
 
@@ -36,7 +37,7 @@ func (i *mockIDs) NewID() (string, error) {
 
 func TestNewExerciseServer(t *testing.T) {
 	srv := NewExerciseServer(
-		nil, nil, nil, nil, nil, nil, nil, nil, "",
+		nil, nil, nil, nil, nil, nil, nil, nil, nil, "",
 	)
 	if srv == nil {
 		t.Fatal("expected non-nil ExerciseServer")
@@ -45,7 +46,7 @@ func TestNewExerciseServer(t *testing.T) {
 
 func TestNewConnectExerciseHandler(t *testing.T) {
 	srv := NewExerciseServer(
-		nil, nil, nil, nil, nil, nil, nil, nil, "",
+		nil, nil, nil, nil, nil, nil, nil, nil, nil, "",
 	)
 	connectHdlr := NewConnectExerciseHandler(srv)
 	if connectHdlr == nil {
@@ -225,6 +226,21 @@ func (m *mockRepoForHandler) FindByID(_ context.Context, _ string) (*domain.Exer
 	return nil, domain.ErrExerciseNotFound
 }
 
+func (m *mockRepoForHandler) FindByIDs(_ context.Context, ids []string) ([]*domain.Exercise, error) {
+	if m.err != nil {
+		return nil, m.err
+	}
+	if m.exercise == nil {
+		return nil, nil
+	}
+	for _, id := range ids {
+		if id == m.exercise.Info().ID {
+			return []*domain.Exercise{m.exercise}, nil
+		}
+	}
+	return nil, nil
+}
+
 func (m *mockRepoForHandler) SearchActive(_ context.Context, _ *port.SearchFilters) ([]*domain.Exercise, int32, error) {
 	if m.err != nil {
 		return nil, 0, m.err
@@ -272,7 +288,7 @@ func TestExerciseServer_GetRandomExercise(t *testing.T) {
 	repo := &mockRepoForHandler{exercise: ex}
 	getRandomHdlr := query.NewGetRandomExerciseHandler(repo)
 	srv := NewExerciseServer(
-		nil, nil, nil, nil, nil, nil, getRandomHdlr, nil, "",
+		nil, nil, nil, nil, nil, nil, nil, getRandomHdlr, nil, "",
 	)
 
 	ctx := context.Background()
@@ -299,7 +315,7 @@ func TestExerciseServer_GetRandomExercise(t *testing.T) {
 	// Test Error case
 	repoErr := &mockRepoForHandler{err: domain.ErrExerciseNotFound}
 	srvErr := NewExerciseServer(
-		nil, nil, nil, nil, nil, nil, query.NewGetRandomExerciseHandler(repoErr), nil, "",
+		nil, nil, nil, nil, nil, nil, nil, query.NewGetRandomExerciseHandler(repoErr), nil, "",
 	)
 	_, err = srvErr.GetRandomExercise(ctx, req)
 	if err == nil {
@@ -335,7 +351,7 @@ func TestSearchExercises_TotalCountAndStatus(t *testing.T) {
 	repo := &mockRepoForHandler{exercise: ex}
 	searchHdlr := query.NewSearchExercisesHandler(repo)
 	srv := NewExerciseServer(
-		nil, nil, nil, nil, nil, nil, nil, searchHdlr, "",
+		nil, nil, nil, nil, nil, nil, nil, nil, searchHdlr, "",
 	)
 
 	req := &exercisemsg.SearchExercisesRequest{
@@ -399,7 +415,7 @@ func TestRestoreExercise_RPC(t *testing.T) {
 	restoreHdlr := command.NewRestoreExerciseHandler(repo, clock, ids)
 
 	srv := NewExerciseServer(
-		nil, nil, nil, nil, restoreHdlr, nil, nil, nil, "",
+		nil, nil, nil, nil, restoreHdlr, nil, nil, nil, nil, "",
 	)
 
 	// Admin context
@@ -430,4 +446,70 @@ func TestRestoreExercise_RPC(t *testing.T) {
 	if cResp.GetExercise().GetStatus() != exercisemsg.ExerciseStatus_EXERCISE_STATUS_ACTIVE {
 		t.Errorf("got connect status %v, want ACTIVE", cResp.GetExercise().GetStatus())
 	}
+}
+
+func TestExerciseServer_BatchGetExercises(t *testing.T) {
+	now := time.Now().UTC()
+	ex, err := domain.RehydrateExercise(domain.Info{
+		ID:              "ex-squat",
+		Slug:            "Barbell_Squat",
+		Name:            "Barbell Squat",
+		NameVI:          "Squat với tạ đòn",
+		Instructions:    []string{"Squat down"},
+		PrimaryMuscle:   domain.MuscleGroupQuadriceps,
+		Equipment:       domain.EquipmentBarbell,
+		Category:        domain.CategoryStrength,
+		Level:           domain.LevelIntermediate,
+		Source:          domain.SourceFreeExerciseDB,
+		Status:          domain.StatusActive,
+		MeasurementType: domain.MeasurementTypeReps,
+		CreatedAt:       now,
+		UpdatedAt:       now,
+	})
+	if err != nil {
+		t.Fatalf("unexpected rehydrate error: %v", err)
+	}
+	newServer := func(repo port.Repository) *ExerciseServer {
+		return NewExerciseServer(nil, nil, nil, nil, nil, nil, query.NewBatchGetExercisesHandler(repo), nil, nil, "")
+	}
+
+	t.Run("maps found exercises and skips unknown ids", func(t *testing.T) {
+		resp, err := newServer(&mockRepoForHandler{exercise: ex}).BatchGetExercises(
+			context.Background(),
+			&exercisemsg.BatchGetExercisesRequest{Ids: []string{"ex-missing", "ex-squat"}},
+		)
+		if err != nil {
+			t.Fatalf("BatchGetExercises failed: %v", err)
+		}
+		if len(resp.GetExercises()) != 1 || resp.GetExercises()[0].GetId() != "ex-squat" {
+			t.Fatalf("got exercises %v, want only ex-squat", resp.GetExercises())
+		}
+		if got := resp.GetExercises()[0].GetName(); got != "Barbell Squat" {
+			t.Errorf("got name %q, want %q", got, "Barbell Squat")
+		}
+	})
+
+	t.Run("rejects too many ids", func(t *testing.T) {
+		ids := make([]string, query.MaxBatchGetExercises+1)
+		for i := range ids {
+			ids[i] = fmt.Sprintf("ex-%d", i)
+		}
+		_, err := newServer(&mockRepoForHandler{}).BatchGetExercises(
+			context.Background(),
+			&exercisemsg.BatchGetExercisesRequest{Ids: ids},
+		)
+		if got := status.Code(err); got != codes.InvalidArgument {
+			t.Errorf("got code %v (%v), want InvalidArgument", got, err)
+		}
+	})
+
+	t.Run("maps repository failure to internal", func(t *testing.T) {
+		_, err := newServer(&mockRepoForHandler{err: errors.New("db down")}).BatchGetExercises(
+			context.Background(),
+			&exercisemsg.BatchGetExercisesRequest{Ids: []string{"ex-squat"}},
+		)
+		if got := status.Code(err); got != codes.Internal {
+			t.Errorf("got code %v (%v), want Internal", got, err)
+		}
+	})
 }

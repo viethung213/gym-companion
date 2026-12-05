@@ -34,7 +34,7 @@ func (h *GetExerciseHandler) Handle(
 		return nil, fmt.Errorf("find exercise: %w", err)
 	}
 
-	if exercise.Info().Status != domain.StatusActive && !actor.IsAdmin() {
+	if !visibleTo(actor, exercise) {
 		return nil, domain.ErrExerciseNotFound
 	}
 

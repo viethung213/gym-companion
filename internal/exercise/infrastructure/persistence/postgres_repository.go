@@ -66,6 +66,22 @@ func (r *PostgresRepository) FindByID(
 	return exercise, nil
 }
 
+func (r *PostgresRepository) FindByIDs(
+	ctx context.Context,
+	ids []string,
+) ([]*domain.Exercise, error) {
+	if len(ids) == 0 {
+		return nil, nil
+	}
+
+	var records []exerciseRecord
+	if err := r.db.WithContext(ctx).Where("id IN ?", ids).Find(&records).Error; err != nil {
+		return nil, fmt.Errorf("find exercises by ids: %w", err)
+	}
+
+	return r.rehydrateBatch(ctx, records)
+}
+
 func (r *PostgresRepository) SearchActive(
 	ctx context.Context,
 	filters *port.SearchFilters,

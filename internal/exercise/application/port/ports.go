@@ -33,6 +33,8 @@ type SearchFilters struct {
 type Repository interface {
 	Save(ctx context.Context, exercise *domain.Exercise, event *domain.Event) error
 	FindByID(ctx context.Context, id string) (*domain.Exercise, error)
+	// FindByIDs returns the exercises with the given ids; unknown ids are skipped.
+	FindByIDs(ctx context.Context, ids []string) ([]*domain.Exercise, error)
 	SearchActive(ctx context.Context, filters *SearchFilters) ([]*domain.Exercise, int32, error)
 	GetRandomAISupported(ctx context.Context) (*domain.Exercise, error)
 

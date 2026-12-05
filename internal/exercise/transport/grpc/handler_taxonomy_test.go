@@ -84,7 +84,7 @@ func TestCreateExercise_RejectsInvalidTaxonomy(t *testing.T) {
 			repo := &recordingRepo{}
 			srv := NewExerciseServer(
 				command.NewCreateExerciseHandler(repo, &mockClock{}, &mockIDs{id: "id-1"}),
-				nil, nil, nil, nil, nil, nil, nil, "",
+				nil, nil, nil, nil, nil, nil, nil, nil, "",
 			)
 			req := validCreateRequest()
 			tt.mutate(req)
@@ -116,7 +116,7 @@ func TestCreateExercise_SourceFromSlug(t *testing.T) {
 			repo := &recordingRepo{}
 			srv := NewExerciseServer(
 				command.NewCreateExerciseHandler(repo, &mockClock{}, &mockIDs{id: "id-1"}),
-				nil, nil, nil, nil, nil, nil, nil, "https://cdn.example/exercises/",
+				nil, nil, nil, nil, nil, nil, nil, nil, "https://cdn.example/exercises/",
 			)
 			req := validCreateRequest()
 			req.Slug = tt.slug
@@ -141,7 +141,7 @@ func TestCreateExercise_SourceFromSlug(t *testing.T) {
 
 func TestSearchExercises_MapsFilters(t *testing.T) {
 	repo := &recordingRepo{}
-	srv := NewExerciseServer(nil, nil, nil, nil, nil, nil, nil, query.NewSearchExercisesHandler(repo), "")
+	srv := NewExerciseServer(nil, nil, nil, nil, nil, nil, nil, nil, query.NewSearchExercisesHandler(repo), "")
 
 	_, err := srv.SearchExercises(context.Background(), &exercisemsg.SearchExercisesRequest{
 		PrimaryMuscles: []exercisemsg.MuscleGroup{exercisemsg.MuscleGroup_MUSCLE_GROUP_CHEST},
@@ -196,7 +196,7 @@ func TestSearchExercises_RejectsInvalidFilters(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			repo := &recordingRepo{}
-			srv := NewExerciseServer(nil, nil, nil, nil, nil, nil, nil, query.NewSearchExercisesHandler(repo), "")
+			srv := NewExerciseServer(nil, nil, nil, nil, nil, nil, nil, nil, query.NewSearchExercisesHandler(repo), "")
 
 			_, err := srv.SearchExercises(context.Background(), tt.give)
 			if got := status.Code(err); got != codes.InvalidArgument {
