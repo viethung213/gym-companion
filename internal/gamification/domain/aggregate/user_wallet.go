@@ -157,7 +157,7 @@ func (w *UserWallet) Award(
 	if amount <= 0 {
 		return nil, nil, ErrInvalidCoinAmount
 	}
-	if !reason.IsEarn() {
+	if !reason.IsEarn() && reason != vo.ReasonRefundStreakFreeze {
 		return nil, nil, ErrInvalidTransactionReason
 	}
 	if idempotencyKey == "" || len(idempotencyKey) > MaxIdempotencyKeyLength {
@@ -183,13 +183,13 @@ func (w *UserWallet) Award(
 	dateCopy := activityDate
 	switch reason {
 	case vo.ReasonEarnWorkout:
-		w.lastWorkoutRewardDate = &dateCopy
+		advanceRewardDate(&w.lastWorkoutRewardDate, dateCopy)
 	case vo.ReasonEarnPR:
-		w.lastPRRewardDate = &dateCopy
+		advanceRewardDate(&w.lastPRRewardDate, dateCopy)
 	case vo.ReasonEarnNutrition:
-		w.lastNutritionRewardDate = &dateCopy
+		advanceRewardDate(&w.lastNutritionRewardDate, dateCopy)
 	case vo.ReasonEarnShare:
-		w.lastShareRewardDate = &dateCopy
+		advanceRewardDate(&w.lastShareRewardDate, dateCopy)
 	}
 
 	entry := entity.NewCoinLedgerEntry(
@@ -365,6 +365,13 @@ func (w *UserWallet) AdminAdjust(
 	}
 
 	return entry, ev, nil
+}
+
+func advanceRewardDate(dst **string, date string) {
+	if *dst == nil || date > **dst {
+		v := date
+		*dst = &v
+	}
 }
 
 func copyOptionalDate(src *string) *string {

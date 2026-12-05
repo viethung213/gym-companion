@@ -3,11 +3,13 @@ package grpc
 import (
 	"context"
 	"errors"
+	"strings"
 	"time"
 
 	"connectrpc.com/connect/v2"
 	"github.com/viethung213/gym-companion/internal/gamification/application/command"
 	"github.com/viethung213/gym-companion/internal/gamification/application/query"
+	"github.com/viethung213/gym-companion/internal/gamification/application/service"
 	"github.com/viethung213/gym-companion/internal/gamification/domain/aggregate"
 	"github.com/viethung213/gym-companion/internal/gamification/domain/vo"
 	gamificationv1message "github.com/viethung213/gym-companion/internal/gen/go/contracts/supporting/gamification/v1/message"
@@ -27,6 +29,7 @@ type Handler struct {
 	getGlobalLeaderboardHandler *query.GetGlobalLeaderboardHandler
 	getMyBadgesHandler          *query.GetMyBadgesHandler
 	getWalletHandler            *query.GetWalletHandler
+	shop                        *service.Shop
 	listTransactionsHandler     *query.ListTransactionsHandler
 	spendCoinsHandler           *command.SpendCoinsHandler
 	adminAdjustCoinsHandler     *command.AdminAdjustCoinsHandler
@@ -187,12 +190,13 @@ func (h *Handler) GetStreak(
 
 	return &gamificationv1message.GetStreakResponse{
 		StreakSummary: &gamificationv1message.StreakSummary{
-			UserId:         userID,
-			CurrentStreak:  res.CurrentStreak,
-			LongestStreak:  res.LongestStreak,
-			LastActiveDate: res.LastActivityDate,
-			IsActiveToday:  res.IsActiveToday,
-			UpdatedAt:      timestamppb.New(res.UpdatedAt),
+			UserId:            userID,
+			CurrentStreak:     res.CurrentStreak,
+			LongestStreak:     res.LongestStreak,
+			LastActiveDate:    res.LastActivityDate,
+			IsActiveToday:     res.IsActiveToday,
+			DayClosingPending: res.DayClosingPending,
+			UpdatedAt:         timestamppb.New(res.UpdatedAt),
 		},
 	}, nil
 }
@@ -434,6 +438,9 @@ func (h *Handler) SpendCoins(
 	if err != nil {
 		return nil, err
 	}
+	if strings.HasPrefix(req.IdempotencyKey, "shop:") {
+		return nil, connect.NewError(connect.CodeInvalidArgument, "reserved request key")
+	}
 	if h.spendCoinsHandler == nil {
 		return nil, connect.NewError(connect.CodeInternal, "spend coins handler is not initialized")
 	}
@@ -482,6 +489,9 @@ func (h *Handler) AdminAdjustCoins(
 	}
 	if h.adminAdjustCoinsHandler == nil {
 		return nil, connect.NewError(connect.CodeInternal, "admin adjust coins handler is not initialized")
+	}
+	if strings.HasPrefix(req.IdempotencyKey, "shop:") {
+		return nil, connect.NewError(connect.CodeInvalidArgument, "reserved request key")
 	}
 
 	reason := vo.CoinTransactionReason(req.Reason)

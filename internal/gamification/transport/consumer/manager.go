@@ -108,6 +108,19 @@ func NewConsumerManager(
 	return mgr
 }
 
+func (m *ConsumerManager) WithActivityInbox(inbox appService.ActivityInbox) *ConsumerManager {
+	if m == nil {
+		return nil
+	}
+	if m.workoutEventConsumer != nil {
+		m.workoutEventConsumer.inbox = inbox
+	}
+	if m.nutritionEventConsumer != nil {
+		m.nutritionEventConsumer.inbox = inbox
+	}
+	return m
+}
+
 func (m *ConsumerManager) Start(ctx context.Context) {
 	if m == nil {
 		return

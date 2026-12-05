@@ -35,6 +35,7 @@ message StreakSummary {
   string last_active_date = 4; // YYYY-MM-DD
   bool is_active_today = 5;
   google.protobuf.Timestamp updated_at = 6;
+  bool day_closing_pending = 7;
 }
 
 // StreakHistoryEntry biểu diễn một ngày hoạt động duy trì chuỗi thành công.
@@ -163,6 +164,46 @@ message ListTransactionsResponse {
 }
 
 // Request / Response cho API SpendCoins
+enum ShopReward {
+  SHOP_REWARD_UNSPECIFIED = 0;
+  SHOP_REWARD_STREAK_FREEZE = 1;
+  SHOP_REWARD_AVATAR_FRAME = 2;
+}
+
+message ShopItem {
+  string sku = 1;
+  ShopReward reward = 2;
+  int64 price = 3;
+  string frame_key = 4;
+  bool owned = 5;
+}
+
+message AvatarAppearance {
+  string user_id = 1;
+  string frame_key = 2;
+  int64 revision = 3;
+}
+
+message GetShopRequest {}
+message GetShopResponse {
+  int64 balance = 1;
+  repeated ShopItem items = 2;
+  AvatarAppearance appearance = 3;
+}
+
+message RedeemShopItemRequest {
+  string sku = 1;
+  int64 expected_price = 2;
+  string idempotency_key = 3;
+}
+message RedeemShopItemResponse { string transaction_id = 1; }
+
+message SetAvatarFrameRequest { string frame_key = 1; }
+message SetAvatarFrameResponse { AvatarAppearance appearance = 1; }
+
+message BatchGetAvatarAppearancesRequest { repeated string user_ids = 1; }
+message BatchGetAvatarAppearancesResponse { repeated AvatarAppearance appearances = 1; }
+
 message SpendCoinsRequest {
   int64 amount = 1;
   string reason = 2;

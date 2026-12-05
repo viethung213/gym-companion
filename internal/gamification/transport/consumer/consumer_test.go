@@ -40,11 +40,39 @@ func (m *mockOutboxLogRepo) IsProcessed(ctx context.Context, eventID string) (bo
 type mockNutritionHandler struct {
 	called bool
 	err    error
+	cmd    command.ProcessNutritionActivityCommand
 }
 
 func (m *mockNutritionHandler) Handle(ctx context.Context, cmd command.ProcessNutritionActivityCommand) error {
 	m.called = true
+	m.cmd = cmd
 	return m.err
+}
+
+func TestNutritionConsumerUsesMealTimeInsteadOfDeliveryTime(t *testing.T) {
+	handler := &mockNutritionHandler{}
+	c := consumer.NewNutritionEventConsumer(nil, handler, newMockOutboxLogRepo())
+	publish := func(id, eventType string, data string) {
+		t.Helper()
+		raw, err := json.Marshal(consumer.CloudEvent{
+			ID: id, Type: eventType, Time: "2026-12-06T00:05:00Z", Data: json.RawMessage(data),
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := c.ProcessMessage(t.Context(), &kafka.Message{Value: raw}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	publish("plan", "contracts.core.nutrition.v1.event.NutritionPlanGenerated", `{"userId":"user"}`)
+	if handler.called {
+		t.Fatal("generating a meal plan was counted as activity")
+	}
+	publish("meal", "contracts.core.nutrition.v1.event.MealLogged",
+		`{"userId":"user","mealLogId":"meal","loggedAt":"2026-12-06T06:59:00+07:00"}`)
+	if handler.cmd.ActivityDate != "2026-12-05" || handler.cmd.RecordedAt.Format(time.RFC3339) != "2026-12-05T23:59:00Z" {
+		t.Fatalf("late meal got %+v, want original day and timestamp", handler.cmd)
+	}
 }
 
 type mockPRHandler struct {

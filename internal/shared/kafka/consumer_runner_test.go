@@ -3,6 +3,7 @@ package kafka_test
 import (
 	"context"
 	"errors"
+	"slices"
 	"sync"
 	"testing"
 	"time"
@@ -103,6 +104,33 @@ func TestRunConsumerLoop_SuccessFirstAttempt(t *testing.T) {
 	}
 	if reader.committed[0].Offset != 1 {
 		t.Errorf("expected committed offset = 1, got %d", reader.committed[0].Offset)
+	}
+}
+
+func TestRunConsumerLoopDoesNotFetchPastUndeliveredOffset(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	reader := &mockMessageReader{
+		messages:     []kafka.Message{{Offset: 1}, {Offset: 2}},
+		cancelOnDone: cancel,
+	}
+	writer := &mockMessageWriter{writeErr: errors.New("DLQ unavailable")}
+	var attempts []int64
+	sharedKafka.RunConsumerLoop(ctx, reader, sharedKafka.ConsumerConfig{
+		Name: "recover-earlier-offset", MaxRetries: 1, BaseBackoff: time.Millisecond, DLQWriter: writer,
+		PreservePendingOffset: true,
+	}, func(_ context.Context, msg *kafka.Message) error {
+		attempts = append(attempts, msg.Offset)
+		if len(attempts) == 1 {
+			return errors.New("inbox unavailable")
+		}
+		return nil
+	})
+	if !slices.Equal(attempts, []int64{1, 1, 2}) {
+		t.Fatalf("got attempts %v, want [1 1 2]", attempts)
+	}
+	if len(reader.committed) != 2 || reader.committed[0].Offset != 1 || reader.committed[1].Offset != 2 {
+		t.Fatalf("commits got %+v, want offsets 1 then 2", reader.committed)
 	}
 }
 

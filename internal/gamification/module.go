@@ -32,6 +32,7 @@ import (
 type ModuleDeps struct {
 	DB            *sql.DB
 	KafkaRegistry *sharedKafka.Registry
+	StreakSource  appService.StreakDaySource
 }
 
 // Initialize wires domain, application, infrastructure, and transport components.
@@ -71,6 +72,7 @@ func Initialize(ctx context.Context, deps ModuleDeps) (handler *gamificationGRPC
 	// 2. Application Commands
 	awardCoinsHandler := command.NewAwardCoinsHandler(userWalletRepo, txManager, outboxWriter)
 	spendCoinsHandler := command.NewSpendCoinsHandler(userWalletRepo, txManager, outboxWriter)
+	shop := appService.NewShop(userStreakRepo, persistence.NewShopRepository(gormDB), spendCoinsHandler, awardCoinsHandler, txManager)
 	adminAdjustCoinsHandler := command.NewAdminAdjustCoinsHandler(userWalletRepo, txManager, outboxWriter)
 	evaluateBadgesHandler := command.NewEvaluateBadgesHandler(badgeRepo, txManager, outboxWriter)
 
@@ -101,6 +103,17 @@ func Initialize(ctx context.Context, deps ModuleDeps) (handler *gamificationGRPC
 	getMyXpHandler := query.NewGetMyXpHandler(userXpRepo)
 	getXpHistoryHandler := query.NewGetXpHistoryHandler(userXpRepo)
 	getStreakHandler := query.NewGetStreakHandler(userStreakRepo)
+	var streakWorker *worker.StreakWorker
+	var activityInbox *persistence.ActivityInbox
+	if deps.StreakSource != nil {
+		activityInbox = persistence.NewActivityInbox(gormDB)
+		days := appService.NewStreakDays(
+			userStreakRepo, txManager, outboxWriter, shop, deps.StreakSource, persistence.NewStreakResolutions(gormDB),
+		)
+		recordStreakHandler.WithDayCloser(days)
+		getStreakHandler.WithDayClosing()
+		streakWorker = worker.NewStreakWorker(activityInbox, coordinator, userStreakRepo, days)
+	}
 	getStreakHistoryHandler := query.NewGetStreakHistoryHandler(userStreakRepo)
 	getGlobalLeaderboardHandler := query.NewGetGlobalLeaderboardHandler(leaderboard.repository)
 	getMyBadgesHandler := query.NewGetMyBadgesHandler(badgeRepo)
@@ -120,7 +133,7 @@ func Initialize(ctx context.Context, deps ModuleDeps) (handler *gamificationGRPC
 		listTransactionsHandler,
 		spendCoinsHandler,
 		adminAdjustCoinsHandler,
-	)
+	).WithShop(shop)
 
 	// 6. Kafka & Workers Setup
 	var (
@@ -145,10 +158,16 @@ func Initialize(ctx context.Context, deps ModuleDeps) (handler *gamificationGRPC
 			command.NewRewardWorkoutShareHandler(awardCoinsHandler),
 			syncUserSnapshotHandler,
 		)
+		if activityInbox != nil {
+			consumerMgr.WithActivityInbox(activityInbox)
+		}
 	}
 
 	workerCtx, cancelWorkers := context.WithCancel(ctx)
 	var wg sync.WaitGroup
+	if streakWorker != nil {
+		wg.Go(func() { streakWorker.Start(workerCtx) })
+	}
 
 	if kafkaPub != nil {
 		outboxWorker := worker.NewOutboxWorker(outboxRepo, kafkaPub, 5*time.Second)

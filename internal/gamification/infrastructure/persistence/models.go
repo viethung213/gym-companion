@@ -82,6 +82,7 @@ type UserStreakModel struct {
 	CurrentStreak    int32      `gorm:"column:current_streak"`
 	LongestStreak    int32      `gorm:"column:longest_streak"`
 	LastActivityDate *time.Time `gorm:"column:last_active_date;type:date"`
+	LastResolvedDate *time.Time `gorm:"column:last_resolved_date;type:date"`
 	CreatedAt        time.Time  `gorm:"column:created_at"`
 	UpdatedAt        time.Time  `gorm:"column:updated_at"`
 }

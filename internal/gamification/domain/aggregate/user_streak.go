@@ -21,6 +21,7 @@ type UserStreak struct {
 	currentStreak    int32
 	longestStreak    int32
 	lastActivityDate string // YYYY-MM-DD
+	lastResolvedDate string
 	updatedAt        time.Time
 }
 
@@ -75,6 +76,27 @@ func (s *UserStreak) LastActivityDate() string {
 	return s.lastActivityDate
 }
 
+func (s *UserStreak) RestoreResolvedDate(date string) { s.lastResolvedDate = date }
+
+func (s *UserStreak) LastResolvedDate() string { return s.lastResolvedDate }
+
+func (s *UserStreak) LastCoveredDate() string {
+	return max(s.lastActivityDate, s.lastResolvedDate)
+}
+
+func (s *UserStreak) ResolveMissedDay(date string, protected bool, now time.Time) *event.StreakReset {
+	s.lastResolvedDate = date
+	s.updatedAt = now.UTC()
+	if protected {
+		return nil
+	}
+	reset := &event.StreakReset{
+		UserID: s.userID, PreviousStreak: s.currentStreak, ResetDate: date, ResetAt: now,
+	}
+	s.currentStreak = 0
+	return reset
+}
+
 // UpdatedAt returns the timestamp when the streak was last modified.
 func (s *UserStreak) UpdatedAt() time.Time {
 	return s.updatedAt
@@ -98,9 +120,12 @@ func (s *UserStreak) RecordActivity(
 	}
 
 	// 1. First activity ever
-	if s.lastActivityDate == "" {
+	if s.LastCoveredDate() != "" && activityDate <= s.LastCoveredDate() {
+		return nil, nil
+	}
+	if s.currentStreak == 0 {
 		s.currentStreak = 1
-		s.longestStreak = 1
+		s.longestStreak = max(s.longestStreak, 1)
 		s.lastActivityDate = activityDate
 		s.updatedAt = recordedAt.UTC()
 
@@ -108,7 +133,7 @@ func (s *UserStreak) RecordActivity(
 			&event.StreakAdvanced{
 				UserID:        s.userID,
 				NewStreak:     1,
-				LongestStreak: 1,
+				LongestStreak: s.longestStreak,
 				ActivityDate:  activityDate,
 				ActivityType:  activityType,
 				AdvancedAt:    recordedAt,
@@ -116,17 +141,12 @@ func (s *UserStreak) RecordActivity(
 		}, nil
 	}
 
-	parsedLast, err := time.Parse("2006-01-02", s.lastActivityDate)
+	parsedLast, err := time.Parse("2006-01-02", s.LastCoveredDate())
 	if err != nil {
 		return nil, fmt.Errorf("corrupt last_activity_date: %w", err)
 	}
 
 	daysDiff := daysBetween(parsedLast, parsedActivity)
-
-	// 2. Same day or past activity -> Idempotent no-op
-	if daysDiff <= 0 {
-		return nil, nil
-	}
 
 	// 3. Consecutive day (daysDiff == 1) -> Advance streak
 	if daysDiff == 1 {
@@ -137,26 +157,7 @@ func (s *UserStreak) RecordActivity(
 		s.lastActivityDate = activityDate
 		s.updatedAt = recordedAt.UTC()
 
-		events := []event.Event{
-			&event.StreakAdvanced{
-				UserID:        s.userID,
-				NewStreak:     s.currentStreak,
-				LongestStreak: s.longestStreak,
-				ActivityDate:  activityDate,
-				ActivityType:  activityType,
-				AdvancedAt:    recordedAt,
-			},
-		}
-
-		if isMilestone(s.currentStreak) {
-			events = append(events, &event.StreakMilestoneReached{
-				UserID:        s.userID,
-				MilestoneDays: s.currentStreak,
-				ReachedAt:     recordedAt,
-			})
-		}
-
-		return events, nil
+		return s.ActivityEvents(activityDate, activityType, s.currentStreak, recordedAt), nil
 	}
 
 	// 4. Broken streak (daysDiff >= 2) -> Lazy reset to 1

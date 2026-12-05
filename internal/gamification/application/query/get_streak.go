@@ -16,21 +16,28 @@ type GetStreakQuery struct {
 
 // GetStreakResult contains the user's streak status.
 type GetStreakResult struct {
-	CurrentStreak    int32
-	LongestStreak    int32
-	LastActivityDate string
-	IsActiveToday    bool
-	UpdatedAt        time.Time
+	CurrentStreak     int32
+	LongestStreak     int32
+	LastActivityDate  string
+	IsActiveToday     bool
+	DayClosingPending bool
+	UpdatedAt         time.Time
 }
 
 // GetStreakHandler handles GetStreakQuery.
 type GetStreakHandler struct {
 	userStreakRepo repository.UserStreakRepository
+	dayClosing     bool
 }
 
 // NewGetStreakHandler constructs GetStreakHandler.
 func NewGetStreakHandler(userStreakRepo repository.UserStreakRepository) *GetStreakHandler {
 	return &GetStreakHandler{userStreakRepo: userStreakRepo}
+}
+
+func (h *GetStreakHandler) WithDayClosing() *GetStreakHandler {
+	h.dayClosing = true
+	return h
 }
 
 // Handle retrieves streak status without altering any database records (BR-ST-01, ADR-0001).
@@ -55,6 +62,7 @@ func (h *GetStreakHandler) Handle(ctx context.Context, q GetStreakQuery) (*GetSt
 
 	currentStreak := streak.CurrentStreak()
 	isActiveToday := false
+	pending := false
 
 	if q.CurrentLocalDate != "" && streak.LastActivityDate() != "" {
 		lastDate, errLast := time.Parse("2006-01-02", streak.LastActivityDate())
@@ -64,8 +72,12 @@ func (h *GetStreakHandler) Handle(ctx context.Context, q GetStreakQuery) (*GetSt
 			if daysDiff <= 0 {
 				isActiveToday = true
 			} else if daysDiff >= 2 {
-				// The streak was broken yesterday! Virtual display shows 0 to be truthful to user (ADR-0001)
-				currentStreak = 0
+				if h.dayClosing {
+					covered, err := time.Parse(time.DateOnly, streak.LastCoveredDate())
+					pending = err == nil && currentStreak > 0 && currDate.Sub(covered).Hours() >= 48
+				} else {
+					currentStreak = 0
+				}
 			}
 		}
 	} else if q.CurrentLocalDate != "" && streak.LastActivityDate() >= q.CurrentLocalDate {
@@ -73,10 +85,11 @@ func (h *GetStreakHandler) Handle(ctx context.Context, q GetStreakQuery) (*GetSt
 	}
 
 	return &GetStreakResult{
-		CurrentStreak:    currentStreak,
-		LongestStreak:    streak.LongestStreak(),
-		LastActivityDate: streak.LastActivityDate(),
-		IsActiveToday:    isActiveToday,
-		UpdatedAt:        streak.UpdatedAt(),
+		CurrentStreak:     currentStreak,
+		LongestStreak:     streak.LongestStreak(),
+		LastActivityDate:  streak.LastActivityDate(),
+		IsActiveToday:     isActiveToday,
+		DayClosingPending: pending,
+		UpdatedAt:         streak.UpdatedAt(),
 	}, nil
 }

@@ -3,6 +3,7 @@ package consumer
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -10,12 +11,15 @@ import (
 	"github.com/segmentio/kafka-go"
 	"github.com/viethung213/gym-companion/internal/gamification/application/command"
 	"github.com/viethung213/gym-companion/internal/gamification/application/port"
+	appService "github.com/viethung213/gym-companion/internal/gamification/application/service"
 	sharedKafka "github.com/viethung213/gym-companion/internal/shared/kafka"
 )
 
 type NutritionPayload struct {
 	UserID       string `json:"userId"`
 	ActivityDate string `json:"activityDate"`
+	MealLogID    string `json:"mealLogId"`
+	LoggedAt     string `json:"loggedAt"`
 }
 
 type NutritionActivityHandler interface {
@@ -27,6 +31,7 @@ type NutritionEventConsumer struct {
 	dlqWriter     sharedKafka.MessageWriter
 	handler       NutritionActivityHandler
 	outboxLogRepo port.OutboxLogRepository
+	inbox         appService.ActivityInbox
 }
 
 func (c *NutritionEventConsumer) WithDLQWriter(writer sharedKafka.MessageWriter) *NutritionEventConsumer {
@@ -56,7 +61,9 @@ func (c *NutritionEventConsumer) ProcessMessage(ctx context.Context, msg *kafka.
 		msg,
 		c.outboxLogRepo,
 		func(eventType string) bool {
-			return strings.Contains(eventType, "Nutrition") || strings.Contains(eventType, "nutrition")
+			eventType = strings.ToLower(eventType)
+			return eventType == "contracts.core.nutrition.v1.event.meallogged" ||
+				eventType == "contracts.core.nutrition.v1.meallogged"
 		},
 		func(ctx context.Context, ce *CloudEvent, msg *kafka.Message) error {
 			var payload NutritionPayload
@@ -68,19 +75,50 @@ func (c *NutritionEventConsumer) ProcessMessage(ctx context.Context, msg *kafka.
 			if userID == "" {
 				userID = string(msg.Key)
 			}
-			activityDate := payload.ActivityDate
-			if activityDate == "" {
-				activityDate = time.Now().UTC().Format("2006-01-02")
+			at, err := nutritionActivityTime(payload, ce.Time)
+			if err != nil {
+				return err
 			}
 
+			cmd := command.ProcessNutritionActivityCommand{
+				UserID: userID, ActivityDate: at.UTC().Format(time.DateOnly), RecordedAt: at.UTC(),
+			}
+			if c.inbox != nil {
+				id := payload.MealLogID
+				if id == "" {
+					id = ce.ID
+				}
+				if id == "" || userID == "" {
+					return errors.New("nutrition event is missing identity")
+				}
+				return enqueueActivity(ctx, c.inbox, appService.PendingNutrition(id, &cmd))
+			}
 			if c.handler == nil {
 				return nil
 			}
-			return c.handler.Handle(ctx, command.ProcessNutritionActivityCommand{
-				UserID:       userID,
-				ActivityDate: activityDate,
-				RecordedAt:   time.Now().UTC(),
-			})
+			return c.handler.Handle(ctx, cmd)
 		},
 	)
+}
+
+func nutritionActivityTime(payload NutritionPayload, envelopeTime string) (time.Time, error) {
+	if payload.LoggedAt != "" {
+		at, err := time.Parse(time.RFC3339Nano, payload.LoggedAt)
+		if err != nil {
+			return time.Time{}, fmt.Errorf("parse meal logged_at: %w", err)
+		}
+		return at, nil
+	}
+	if payload.ActivityDate != "" {
+		at, err := time.Parse(time.DateOnly, payload.ActivityDate)
+		if err != nil {
+			return time.Time{}, fmt.Errorf("parse legacy nutrition activity date: %w", err)
+		}
+		return at, nil
+	}
+	at, err := time.Parse(time.RFC3339Nano, envelopeTime)
+	if err != nil {
+		return time.Time{}, fmt.Errorf("parse nutrition event time: %w", err)
+	}
+	return at, nil
 }

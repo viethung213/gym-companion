@@ -31,6 +31,17 @@ type RecordStreakActivityHandler struct {
 	userStreakRepo repository.UserStreakRepository
 	txManager      port.TransactionManager
 	outboxWriter   port.OutboxWriter
+	days           StreakDayCloser
+}
+
+type StreakDayCloser interface {
+	ResolveBefore(context.Context, *aggregate.UserStreak, string, time.Time) error
+	ReconcileActivity(context.Context, *aggregate.UserStreak, RecordStreakActivityCommand, time.Time) (*RecordStreakActivityResult, error)
+}
+
+func (h *RecordStreakActivityHandler) WithDayCloser(days StreakDayCloser) *RecordStreakActivityHandler {
+	h.days = days
+	return h
 }
 
 func NewRecordStreakActivityHandler(
@@ -100,12 +111,34 @@ func (h *RecordStreakActivityHandler) Handle(
 			}
 		}
 
+		if h.days != nil {
+			now := time.Now().UTC()
+			reconciled, reconcileErr := h.days.ReconcileActivity(txCtx, userStreak, cmd, now)
+			if reconcileErr != nil {
+				return reconcileErr
+			}
+			if reconciled != nil {
+				result = *reconciled
+				return nil
+			}
+			if closeErr := h.days.ResolveBefore(txCtx, userStreak, cmd.ActivityDate, now); closeErr != nil {
+				return closeErr
+			}
+		}
 		events, err := userStreak.RecordActivity(cmd.ActivityDate, cmd.ActivityType, cmd.RecordedAt)
 		if err != nil {
 			return fmt.Errorf("record streak activity: %w", err)
 		}
 
 		if len(events) == 0 {
+			if h.days != nil {
+				history := entity.NewStreakHistoryEntry(
+					uuid.NewString(), cmd.UserID, cmd.ActivityDate, cmd.ActivityType, cmd.RecordedAt,
+				)
+				if err := h.userStreakRepo.SaveHistory(txCtx, history); err != nil {
+					return fmt.Errorf("record activity history: %w", err)
+				}
+			}
 			result = RecordStreakActivityResult{
 				CurrentStreak: userStreak.CurrentStreak(),
 				LongestStreak: userStreak.LongestStreak(),

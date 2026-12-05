@@ -184,6 +184,13 @@ func (c *ActivityIngestionCoordinator) runPipeline(
 ) error {
 	var committedEvents []event.Event
 	err := c.txManager.WithTransaction(ctx, func(txCtx context.Context) error {
+		job, queued := ctx.Value(inboxJobKey{}).(inboxJob)
+		if queued {
+			pending, err := job.inbox.LockPending(txCtx, job.id)
+			if err != nil || !pending {
+				return err
+			}
+		}
 		pipelineEvents, err := progressionSteps(txCtx, []event.Event{seedEvent})
 		if err != nil {
 			return err
@@ -204,6 +211,9 @@ func (c *ActivityIngestionCoordinator) runPipeline(
 		}
 
 		committedEvents = pipelineEvents
+		if queued {
+			return job.inbox.Complete(txCtx, job.id)
+		}
 		return nil
 	})
 	if err != nil {

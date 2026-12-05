@@ -5,10 +5,12 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"time"
 
 	"github.com/segmentio/kafka-go"
 	"github.com/viethung213/gym-companion/internal/gamification/application/port"
+	appService "github.com/viethung213/gym-companion/internal/gamification/application/service"
 	sharedKafka "github.com/viethung213/gym-companion/internal/shared/kafka"
 )
 
@@ -16,6 +18,15 @@ const (
 	consumerMaxRetries  = 3
 	consumerBaseBackoff = 100 * time.Millisecond
 )
+
+var errActivityInboxUnavailable = errors.New("streak activity inbox unavailable")
+
+func enqueueActivity(ctx context.Context, inbox appService.ActivityInbox, activity appService.PendingActivity) error {
+	if err := inbox.Put(ctx, activity); err != nil {
+		return fmt.Errorf("%w: %w", errActivityInboxUnavailable, err)
+	}
+	return nil
+}
 
 type CloudEvent struct {
 	SpecVersion     string          `json:"specversion"`
@@ -38,10 +49,12 @@ func runConsumerLoop(
 		ctx,
 		reader,
 		sharedKafka.ConsumerConfig{
-			Name:        name,
-			MaxRetries:  consumerMaxRetries,
-			BaseBackoff: consumerBaseBackoff,
-			DLQWriter:   dlqWriter,
+			Name:                  name,
+			MaxRetries:            consumerMaxRetries,
+			BaseBackoff:           consumerBaseBackoff,
+			DLQWriter:             dlqWriter,
+			KeepPending:           func(err error) bool { return errors.Is(err, errActivityInboxUnavailable) },
+			PreservePendingOffset: true,
 		},
 		processFn,
 	)
@@ -69,33 +82,39 @@ func processIdempotentCloudEvent(
 
 	if outboxLogRepo != nil && ce.ID != "" {
 		processed, err := outboxLogRepo.IsProcessed(ctx, ce.ID)
-		if err == nil && processed {
+		if err != nil {
+			slog.WarnContext(ctx, "check outbox log processed failed", "event_id", ce.ID, "error", err)
+		} else if processed {
 			return nil
 		}
 	}
 
 	if err := handleData(ctx, &ce, msg); err != nil {
 		if outboxLogRepo != nil && ce.ID != "" {
-			_ = outboxLogRepo.SaveLog(ctx, &port.OutboxLogRecord{
+			if logErr := outboxLogRepo.SaveLog(ctx, &port.OutboxLogRecord{
 				EventID:      ce.ID,
 				EventType:    ce.Type,
 				Payload:      msg.Value,
 				PartitionKey: string(msg.Key),
 				Status:       "FAILED",
 				ErrorMessage: err.Error(),
-			})
+			}); logErr != nil {
+				slog.WarnContext(ctx, "save failed outbox log error", "event_id", ce.ID, "error", logErr)
+			}
 		}
 		return err
 	}
 
 	if outboxLogRepo != nil && ce.ID != "" {
-		_ = outboxLogRepo.SaveLog(ctx, &port.OutboxLogRecord{
+		if logErr := outboxLogRepo.SaveLog(ctx, &port.OutboxLogRecord{
 			EventID:      ce.ID,
 			EventType:    ce.Type,
 			Payload:      msg.Value,
 			PartitionKey: string(msg.Key),
 			Status:       "PROCESSED",
-		})
+		}); logErr != nil {
+			slog.WarnContext(ctx, "save processed outbox log error", "event_id", ce.ID, "error", logErr)
+		}
 	}
 
 	return nil

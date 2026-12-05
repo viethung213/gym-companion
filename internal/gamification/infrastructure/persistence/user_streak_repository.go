@@ -92,8 +92,10 @@ func (r *GormUserStreakRepository) Save(ctx context.Context, userStreak *aggrega
 	model := streakDomainToModel(userStreak)
 	db := GetDB(ctx, r.db)
 	err := db.Clauses(clause.OnConflict{
-		Columns:   []clause.Column{{Name: "user_id"}},
-		DoUpdates: clause.AssignmentColumns([]string{"current_streak", "longest_streak", "last_active_date", "updated_at"}),
+		Columns: []clause.Column{{Name: "user_id"}},
+		DoUpdates: clause.AssignmentColumns([]string{
+			"current_streak", "longest_streak", "last_active_date", "last_resolved_date", "updated_at",
+		}),
 	}).Create(model).Error
 	if err != nil {
 		return fmt.Errorf("save user_streak: %w", err)
@@ -127,7 +129,13 @@ func (r *GormUserStreakRepository) SaveHistory(ctx context.Context, history *ent
 
 	db := GetDB(ctx, r.db)
 	err = db.Clauses(clause.OnConflict{
-		DoNothing: true,
+		Columns:   []clause.Column{{Name: "user_id"}, {Name: "activity_date"}},
+		DoUpdates: clause.AssignmentColumns([]string{"activity_type", "created_at"}),
+		Where: clause.Where{Exprs: []clause.Expression{
+			clause.Expr{SQL: "streak_history.activity_type = ? AND excluded.activity_type <> ?", Vars: []any{
+				aggregate.ProtectedStreakDay, aggregate.ProtectedStreakDay,
+			}},
+		}},
 	}).Create(model).Error
 	if err != nil {
 		return fmt.Errorf("save streak_history: %w", err)
@@ -183,13 +191,17 @@ func streakModelToDomain(m *UserStreakModel) *aggregate.UserStreak {
 	if m.LastActivityDate != nil {
 		lastDate = m.LastActivityDate.Format("2006-01-02")
 	}
-	return aggregate.ReconstituteUserStreak(
+	streak := aggregate.ReconstituteUserStreak(
 		m.UserID,
 		m.CurrentStreak,
 		m.LongestStreak,
 		lastDate,
 		m.UpdatedAt,
 	)
+	if m.LastResolvedDate != nil {
+		streak.RestoreResolvedDate(m.LastResolvedDate.Format(time.DateOnly))
+	}
+	return streak
 }
 
 func streakDomainToModel(s *aggregate.UserStreak) *UserStreakModel {
@@ -200,6 +212,10 @@ func streakDomainToModel(s *aggregate.UserStreak) *UserStreakModel {
 			actTime = &t
 		}
 	}
+	var resolvedTime *time.Time
+	if t, err := time.Parse(time.DateOnly, s.LastResolvedDate()); err == nil {
+		resolvedTime = &t
+	}
 	createdAt := s.UpdatedAt()
 	if createdAt.IsZero() {
 		createdAt = time.Now().UTC()
@@ -209,7 +225,30 @@ func streakDomainToModel(s *aggregate.UserStreak) *UserStreakModel {
 		CurrentStreak:    s.CurrentStreak(),
 		LongestStreak:    s.LongestStreak(),
 		LastActivityDate: actTime,
+		LastResolvedDate: resolvedTime,
 		CreatedAt:        createdAt,
 		UpdatedAt:        s.UpdatedAt(),
 	}
+}
+
+func (r *GormUserStreakRepository) Due(
+	ctx context.Context, lastCoveredBefore string, now time.Time, limit int,
+) ([]string, error) {
+	var ids []string
+	err := GetDB(ctx, r.db).Model(&UserStreakModel{}).
+		Where("current_streak > 0 AND GREATEST(last_active_date, last_resolved_date) < ?", lastCoveredBefore).
+		Where("streak_retry_at IS NULL OR streak_retry_at <= ?", now).
+		Order("GREATEST(last_active_date, last_resolved_date), user_id").Limit(limit).Pluck("user_id", &ids).Error
+	if err != nil {
+		return nil, fmt.Errorf("find due streaks: %w", err)
+	}
+	return ids, nil
+}
+
+func (r *GormUserStreakRepository) RetryClosingAfter(ctx context.Context, userID string, at time.Time) error {
+	err := GetDB(ctx, r.db).Model(&UserStreakModel{}).Where("user_id = ?", userID).Update("streak_retry_at", at).Error
+	if err != nil {
+		return fmt.Errorf("reschedule streak close: %w", err)
+	}
+	return nil
 }

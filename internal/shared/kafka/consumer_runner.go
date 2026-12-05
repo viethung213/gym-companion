@@ -27,11 +27,13 @@ type MessageWriter interface {
 
 // ConsumerConfig configures the execution of RunConsumerLoop.
 type ConsumerConfig struct {
-	Name        string                                                             // Consumer name for telemetry/logging
-	MaxRetries  int                                                                // Maximum in-memory attempts (default 3)
-	BaseBackoff time.Duration                                                      // Base backoff for incremental retry (default 100ms)
-	DLQWriter   MessageWriter                                                      // Optional writer to publish exhausted messages to DLQ topic
-	OnDLQ       func(ctx context.Context, msg *kafka.Message, lastErr error) error // Optional callback when all retries fail (e.g. outbox_log status DEAD_LETTER)
+	Name                  string                                                             // Consumer name for telemetry/logging
+	MaxRetries            int                                                                // Maximum in-memory attempts (default 3)
+	BaseBackoff           time.Duration                                                      // Base backoff for incremental retry (default 100ms)
+	DLQWriter             MessageWriter                                                      // Optional writer to publish exhausted messages to DLQ topic
+	OnDLQ                 func(ctx context.Context, msg *kafka.Message, lastErr error) error // Called when retries fail.
+	KeepPending           func(error) bool                                                   // Retry recoverable failures without advancing the offset.
+	PreservePendingOffset bool
 }
 
 func isNilReader(reader MessageReader) bool {
@@ -70,22 +72,37 @@ func RunConsumerLoop(
 		slog.Duration("base_backoff", cfg.BaseBackoff),
 	)
 
+	var uncommitted *kafka.Message
+	awaitingCommit := false
 	for {
 		select {
 		case <-ctx.Done():
 			slog.InfoContext(ctx, "Kafka consumer runner stopped: context cancelled", slog.String("consumer", cfg.Name))
 			return
 		default:
-			msg, err := reader.FetchMessage(ctx)
-			if err != nil {
-				if ctx.Err() != nil {
-					return
+			if uncommitted == nil {
+				msg, err := reader.FetchMessage(ctx)
+				if err == nil {
+					uncommitted = &msg
+				} else {
+					if ctx.Err() != nil {
+						return
+					}
+					slog.ErrorContext(ctx, "Kafka consumer fetch message error",
+						slog.String("consumer", cfg.Name),
+						slog.Any("error", err),
+					)
+					time.Sleep(500 * time.Millisecond)
+					continue
 				}
-				slog.ErrorContext(ctx, "Kafka consumer fetch message error",
-					slog.String("consumer", cfg.Name),
-					slog.Any("error", err),
-				)
-				time.Sleep(500 * time.Millisecond)
+			}
+			msg := *uncommitted
+			if awaitingCommit {
+				if !commitConsumerMessage(ctx, reader, cfg, &msg) {
+					continue
+				}
+				uncommitted = nil
+				awaitingCommit = false
 				continue
 			}
 
@@ -125,6 +142,10 @@ func RunConsumerLoop(
 			}
 
 			if lastErr != nil {
+				if cfg.KeepPending != nil && cfg.KeepPending(lastErr) {
+					time.Sleep(cfg.BaseBackoff)
+					continue
+				}
 				slog.ErrorContext(ctx, "Kafka consumer exhausted all retries",
 					slog.String("consumer", cfg.Name),
 					slog.String("topic", msg.Topic),
@@ -178,18 +199,32 @@ func RunConsumerLoop(
 						slog.Int64("offset", msg.Offset),
 					)
 					time.Sleep(cfg.BaseBackoff)
+					if !cfg.PreservePendingOffset {
+						uncommitted = nil
+					}
 					continue
 				}
 			}
 
-			if commitErr := reader.CommitMessages(ctx, msg); commitErr != nil {
-				slog.ErrorContext(ctx, "Kafka consumer commit message error",
-					slog.String("consumer", cfg.Name),
-					slog.String("topic", msg.Topic),
-					slog.Int64("offset", msg.Offset),
-					slog.Any("error", commitErr),
-				)
+			if !commitConsumerMessage(ctx, reader, cfg, &msg) {
+				if cfg.PreservePendingOffset {
+					awaitingCommit = true
+				} else {
+					uncommitted = nil
+				}
+				continue
 			}
+			uncommitted = nil
 		}
 	}
+}
+
+func commitConsumerMessage(ctx context.Context, reader MessageReader, cfg ConsumerConfig, msg *kafka.Message) bool {
+	if err := reader.CommitMessages(ctx, *msg); err != nil {
+		slog.ErrorContext(ctx, "Kafka consumer commit message error",
+			"consumer", cfg.Name, "topic", msg.Topic, "offset", msg.Offset, "error", err)
+		time.Sleep(cfg.BaseBackoff)
+		return false
+	}
+	return true
 }

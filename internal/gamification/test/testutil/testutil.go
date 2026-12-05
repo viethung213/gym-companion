@@ -134,6 +134,7 @@ func NewTestDB(t *testing.T) (*gorm.DB, *Repositories) {
 			current_streak INTEGER NOT NULL DEFAULT 0,
 			longest_streak INTEGER NOT NULL DEFAULT 0,
 			last_active_date DATE,
+			last_resolved_date DATE,
 			created_at DATETIME NOT NULL,
 			updated_at DATETIME NOT NULL
 		);`,

@@ -20,7 +20,8 @@ const (
 	// ReasonSpendRedeem deducts FitCoins when redeeming a reward or voucher.
 	ReasonSpendRedeem CoinTransactionReason = "SPEND_REDEEM"
 	// ReasonSpendStreakFreeze deducts FitCoins when purchasing a Streak Freeze item.
-	ReasonSpendStreakFreeze CoinTransactionReason = "SPEND_STREAK_FREEZE"
+	ReasonSpendStreakFreeze  CoinTransactionReason = "SPEND_STREAK_FREEZE"
+	ReasonRefundStreakFreeze CoinTransactionReason = "REFUND_STREAK_FREEZE"
 	// ReasonSpendCosmetic deducts FitCoins when unlocking a profile cosmetic item.
 	ReasonSpendCosmetic CoinTransactionReason = "SPEND_COSMETIC"
 

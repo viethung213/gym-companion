@@ -21,6 +21,7 @@ import (
 	"github.com/viethung213/gym-companion/internal/auth"
 	"github.com/viethung213/gym-companion/internal/exercise"
 	"github.com/viethung213/gym-companion/internal/gamification"
+	"github.com/viethung213/gym-companion/internal/gamification/infrastructure/activitysource"
 	"github.com/viethung213/gym-companion/internal/profile"
 	"github.com/viethung213/gym-companion/internal/shared/database"
 	"github.com/viethung213/gym-companion/internal/shared/discovery"
@@ -33,6 +34,8 @@ import (
 	"github.com/viethung213/gym-companion/internal/social"
 	solomatch "github.com/viethung213/gym-companion/internal/solo_match"
 	workoutexecution "github.com/viethung213/gym-companion/internal/workout_execution"
+	workoutport "github.com/viethung213/gym-companion/internal/workout_execution/application/port"
+	workoutpersistence "github.com/viethung213/gym-companion/internal/workout_execution/infrastructure/persistence"
 	"golang.org/x/net/http2"
 	"golang.org/x/net/http2/h2c"
 )
@@ -221,6 +224,9 @@ func run() error {
 	gamificationGRPCHandler, shutdownGamification, err := gamification.Initialize(ctx, gamification.ModuleDeps{
 		DB:            gamificationDB,
 		KafkaRegistry: kafkaRegistry,
+		StreakSource: activitysource.New(func(ctx context.Context, id string, start, end time.Time) ([]workoutport.CompletedActivity, error) {
+			return workoutpersistence.CompletedWorkoutActivities(ctx, workoutDB, id, start, end)
+		}, gatewayURL, internalSecret),
 	})
 	if err != nil {
 		return fmt.Errorf("initialize gamification module: %w", err)

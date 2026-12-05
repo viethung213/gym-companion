@@ -2,6 +2,7 @@ package consumer
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -20,6 +21,7 @@ type WorkoutEventConsumer struct {
 	dlqWriter     sharedKafka.MessageWriter
 	coordinator   *appService.ActivityIngestionCoordinator
 	outboxLogRepo port.OutboxLogRepository
+	inbox         appService.ActivityInbox
 }
 
 func (c *WorkoutEventConsumer) WithDLQWriter(writer sharedKafka.MessageWriter) *WorkoutEventConsumer {
@@ -58,12 +60,16 @@ func (c *WorkoutEventConsumer) ProcessMessage(ctx context.Context, msg *kafka.Me
 				return fmt.Errorf("unmarshal proto WorkoutSessionCompleted: %w", err)
 			}
 
-			completedAt := time.Now().UTC()
-			if protoEv.CompletedAt != nil {
-				completedAt = protoEv.CompletedAt.AsTime()
+			completedAt := protoEv.GetCompletedAt().AsTime()
+			if protoEv.GetCompletedAt() == nil {
+				var err error
+				completedAt, err = time.Parse(time.RFC3339Nano, ce.Time)
+				if err != nil {
+					return fmt.Errorf("parse workout completion time: %w", err)
+				}
 			}
 
-			return c.coordinator.IngestWorkoutSession(ctx, &command.ProcessWorkoutXpCommand{
+			cmd := &command.ProcessWorkoutXpCommand{
 				UserID:           protoEv.GetUserId(),
 				SessionID:        protoEv.GetSessionId(),
 				ActivityDate:     completedAt.UTC().Format("2006-01-02"),
@@ -72,7 +78,14 @@ func (c *WorkoutEventConsumer) ProcessMessage(ctx context.Context, msg *kafka.Me
 				AverageFormScore: protoEv.AverageFormScore,
 				HasNewPR:         false,
 				CompletedAt:      completedAt,
-			})
+			}
+			if c.inbox != nil {
+				if cmd.SessionID == "" || cmd.UserID == "" {
+					return errors.New("workout event is missing identity")
+				}
+				return enqueueActivity(ctx, c.inbox, appService.PendingWorkout(cmd))
+			}
+			return c.coordinator.IngestWorkoutSession(ctx, cmd)
 		},
 	)
 }
