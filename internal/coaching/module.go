@@ -130,6 +130,15 @@ func Initialize(ctx context.Context, deps *ModuleDeps) (*coachingGrpc.Server, po
 		deps.OutboxWriter = coachingEvent.NewOutboxWriter(outboxRepo)
 	}
 
+	clock := realClock{}
+	var usageRecorder port.ModelUsageRecorder
+	var usageQuery *query.ModelUsageHandler
+	if gormDB != nil {
+		usageRepo := persistence.NewModelUsageRepository(gormDB)
+		usageRecorder = usageRepo
+		usageQuery = query.NewModelUsageHandler(usageRepo, clock)
+	}
+
 	// Initialize Coaching Context Agent (ADK)
 	coachAgent, err := adk.NewCoachingContextAgent(
 		ctx,
@@ -138,6 +147,7 @@ func Initialize(ctx context.Context, deps *ModuleDeps) (*coachingGrpc.Server, po
 		deps.CatalogReader,
 		deps.RoadmapRepo,
 		deps.IDGenerator,
+		usageRecorder,
 	)
 	if err != nil {
 		return nil, nil, nil, fmt.Errorf("initialize coaching context agent: %w", err)
@@ -150,7 +160,6 @@ func Initialize(ctx context.Context, deps *ModuleDeps) (*coachingGrpc.Server, po
 
 	// One engine for all users: each Check receives the user's injuries.
 	guard := guardrail.NewEngine(service.NewOverloadValidator(), deps.CatalogReader, athlete.PRBaselines(deps.SessionReader))
-	clock := realClock{}
 
 	// Wire gRPC Command & Query Handlers
 	var initiateHandler *command.InitiateRoadmapHandler
@@ -292,7 +301,8 @@ func Initialize(ctx context.Context, deps *ModuleDeps) (*coachingGrpc.Server, po
 		queriesHandler,
 	).WithSuggestAdHoc(suggestAdHocHandler).
 		WithCheckIns(getCheckInHandler, respondCheckInHandler).
-		WithGenerations(startGenerationHandler, getGenerationHandler, cancelGenerationHandler)
+		WithGenerations(startGenerationHandler, getGenerationHandler, cancelGenerationHandler).
+		WithModelUsage(usageQuery)
 
 	var reminderWorker *worker.UpcomingWorkoutReminderWorker
 	if deps.RoadmapRepo != nil && deps.OutboxWriter != nil {

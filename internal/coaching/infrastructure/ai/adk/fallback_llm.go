@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/viethung213/gym-companion/internal/coaching/application/port"
 	"github.com/viethung213/gym-companion/internal/coaching/infrastructure/config"
 	"google.golang.org/adk/v2/model"
 	"google.golang.org/adk/v2/model/gemini"
@@ -23,11 +24,15 @@ var _ model.LLM = (*FallbackLLM)(nil)
 // to a secondary model when the current model returns a Rate Limit (429) or
 // Quota Exceeded error.
 type FallbackLLM struct {
-	models []model.LLM
+	models                 []model.LLM
+	usage                  port.ModelUsageRecorder
+	outputIncludesThinking bool
 }
 
+type modelUsageFeatureKey struct{}
+
 // NewFallbackLLMFromEnv creates a FallbackLLM reading model list and API Key from Coaching module config.
-func NewFallbackLLMFromEnv(ctx context.Context) (model.LLM, error) {
+func NewFallbackLLMFromEnv(ctx context.Context, usage port.ModelUsageRecorder) (model.LLM, error) {
 	cfg := config.LoadConfig()
 	if cfg.AIProvider == "groq" {
 		rawNames := append([]string{cfg.GroqModel}, strings.Split(cfg.GroqFallbackModels, ",")...)
@@ -42,7 +47,12 @@ func NewFallbackLLMFromEnv(ctx context.Context) (model.LLM, error) {
 			}
 		}
 
-		return NewGroqFallbackLLM(ctx, modelNames, cfg.GroqAPIKey, cfg.GroqBaseURL)
+		llm, err := NewGroqFallbackLLM(ctx, modelNames, cfg.GroqAPIKey, cfg.GroqBaseURL)
+		if err != nil {
+			return nil, err
+		}
+		llm.usage = usage
+		return llm, nil
 	}
 
 	rawNames := append([]string{cfg.GeminiModel}, strings.Split(cfg.GeminiFallbackModels, ",")...)
@@ -57,11 +67,16 @@ func NewFallbackLLMFromEnv(ctx context.Context) (model.LLM, error) {
 		}
 	}
 
-	return NewFallbackLLM(ctx, modelNames, cfg.GoogleAPIKey)
+	llm, err := NewFallbackLLM(ctx, modelNames, cfg.GoogleAPIKey)
+	if err != nil {
+		return nil, err
+	}
+	llm.usage = usage
+	return llm, nil
 }
 
 // NewGroqFallbackLLM initializes a FallbackLLM from a slice of Groq model names, API key, and baseURL.
-func NewGroqFallbackLLM(ctx context.Context, modelNames []string, apiKey, baseURL string) (model.LLM, error) {
+func NewGroqFallbackLLM(ctx context.Context, modelNames []string, apiKey, baseURL string) (*FallbackLLM, error) {
 	if len(modelNames) == 0 {
 		return nil, errors.New("fallback llm: modelNames list cannot be empty")
 	}
@@ -85,11 +100,11 @@ func NewGroqFallbackLLM(ctx context.Context, modelNames []string, apiKey, baseUR
 		return nil, fmt.Errorf("fallback llm: could not initialize any Groq model from %v", modelNames)
 	}
 
-	return &FallbackLLM{models: models}, nil
+	return &FallbackLLM{models: models, outputIncludesThinking: true}, nil
 }
 
 // NewFallbackLLM initializes a FallbackLLM from a slice of model names and an API key.
-func NewFallbackLLM(ctx context.Context, modelNames []string, apiKey string) (model.LLM, error) {
+func NewFallbackLLM(ctx context.Context, modelNames []string, apiKey string) (*FallbackLLM, error) {
 	if len(modelNames) == 0 {
 		return nil, errors.New("fallback llm: modelNames list cannot be empty")
 	}
@@ -137,20 +152,38 @@ func (f *FallbackLLM) GenerateContent(ctx context.Context, req *model.LLMRequest
 
 			var lastErr error
 			var receivedAny bool
+			var stopped bool
+			var metadata *genai.GenerateContentResponseUsageMetadata
+			modelName := m.Name()
 			callStart := time.Now()
 			slog.InfoContext(ctx, "[llm_trace] calling model",
 				slog.String("model", m.Name()),
 				slog.Int("attempt_idx", idx))
 
 			for resp, err := range m.GenerateContent(ctx, modelReq, stream) {
+				if resp != nil {
+					if resp.ModelVersion != "" {
+						modelName = resp.ModelVersion
+					}
+					if !resp.Partial && resp.UsageMetadata != nil {
+						metadata = resp.UsageMetadata
+					}
+				}
 				if err != nil {
 					lastErr = err
 					break
 				}
 				receivedAny = true
 				if !yield(resp, nil) {
-					return
+					stopped = true
+					break
 				}
+			}
+			if f.usage != nil {
+				f.recordModelUsage(ctx, callStart, modelName, metadata)
+			}
+			if stopped {
+				return
 			}
 
 			slog.InfoContext(ctx, "[llm_trace] model call finished",
@@ -179,6 +212,34 @@ func (f *FallbackLLM) GenerateContent(ctx context.Context, req *model.LLMRequest
 			yield(nil, fmt.Errorf("model %s error: %w", m.Name(), lastErr))
 			return
 		}
+	}
+}
+
+func (f *FallbackLLM) recordModelUsage(
+	ctx context.Context, startedAt time.Time, modelName string, metadata *genai.GenerateContentResponseUsageMetadata,
+) {
+	feature, _ := ctx.Value(modelUsageFeatureKey{}).(string)
+	if feature == "" {
+		feature = "COACHING"
+	}
+	record := port.ModelUsage{StartedAt: startedAt, Model: modelName, Feature: feature}
+	if usage := usageOf(metadata); usage != nil {
+		record.Tokens = &port.ModelTokens{
+			Input:  int64(usage.PromptTokens) + int64(metadata.ToolUsePromptTokenCount),
+			Output: int64(usage.OutputTokens),
+		}
+		if f.outputIncludesThinking {
+			// The OpenAI-compatible adapter already includes reasoning in output.
+			record.Tokens.Output = int64(metadata.CandidatesTokenCount)
+			if record.Tokens.Input == 0 && record.Tokens.Output == 0 && usage.TotalTokens == 0 {
+				record.Tokens = nil
+			}
+		}
+	}
+	writeCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 500*time.Millisecond)
+	defer cancel()
+	if err := f.usage.RecordModelUsage(writeCtx, record); err != nil {
+		slog.WarnContext(ctx, "coaching model usage write failed", "model", modelName, "feature", feature, "error", err)
 	}
 }
 

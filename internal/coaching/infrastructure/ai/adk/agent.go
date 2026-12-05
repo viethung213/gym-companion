@@ -73,6 +73,7 @@ func NewCoachingContextAgent(
 	catalogReader port.ExerciseCatalogReader,
 	roadmaps port.RoadmapRepository,
 	idgen port.IDGenerator,
+	usage port.ModelUsageRecorder,
 ) (*CoachingContextAgent, error) {
 	if idgen == nil {
 		return nil, errors.New("id generator is required")
@@ -91,7 +92,7 @@ func NewCoachingContextAgent(
 		planStarts:    make(map[string]time.Time),
 	}
 
-	if err := cca.build(ctx); err != nil {
+	if err := cca.build(ctx, usage); err != nil {
 		return nil, err
 	}
 
@@ -134,6 +135,7 @@ func (c *CoachingContextAgent) generateRoadmap(ctx context.Context, userID strin
 	// Provisional dating; the application stamps the authoritative planning
 	// time with its clock (Roadmap.StampPlannedAt).
 	plannedAt := time.Now().UTC()
+	ctx = context.WithValue(ctx, modelUsageFeatureKey{}, FlowInitiate4Week)
 	res, err := c.runWorkflow(ctx, c.initRoadmapWorkflowAgent, userID, runOptions{planStart: startDate})
 	if err != nil {
 		return nil, fmt.Errorf("run initiate workflow: %w", err)
@@ -163,6 +165,7 @@ func (c *CoachingContextAgent) generateRoadmap(ctx context.Context, userID strin
 // RegeneratePending satisfies port.CoachAgent. The workflow reads the pending
 // sessions itself; results come back in the same order.
 func (c *CoachingContextAgent) RegeneratePending(ctx context.Context, userID string, _ []string) ([]*roadmap.SessionPlanInfo, error) {
+	ctx = context.WithValue(ctx, modelUsageFeatureKey{}, FlowRegenerate)
 	res, err := c.runWorkflow(ctx, c.regeneratePendingAgent, userID, runOptions{})
 	if err != nil {
 		return nil, fmt.Errorf("run regenerate workflow: %w", err)
@@ -175,6 +178,7 @@ func (c *CoachingContextAgent) RegeneratePending(ctx context.Context, userID str
 func (c *CoachingContextAgent) Adapt(
 	ctx context.Context, userID string, decision *service.AdaptationDecision,
 ) ([]*roadmap.SessionPlanInfo, error) {
+	ctx = context.WithValue(ctx, modelUsageFeatureKey{}, FlowAdaptiveCycle)
 	res, err := c.runWorkflow(ctx, c.adaptiveCycleAgent, userID, runOptions{reason: adaptationInstruction(decision)})
 	if err != nil {
 		return nil, fmt.Errorf("run adaptive workflow: %w", err)
@@ -185,6 +189,7 @@ func (c *CoachingContextAgent) Adapt(
 
 // SuggestAdHocSession satisfies port.CoachAgent.
 func (c *CoachingContextAgent) SuggestAdHocSession(ctx context.Context, userID string, hint *port.AdHocHint) (port.SuggestedSession, error) {
+	ctx = context.WithValue(ctx, modelUsageFeatureKey{}, FlowSuggestAdHoc)
 	res, err := c.runAdHocWorkflow(ctx, userID, hint)
 	if err != nil {
 		return port.SuggestedSession{}, fmt.Errorf("run suggest adhoc workflow: %w", err)

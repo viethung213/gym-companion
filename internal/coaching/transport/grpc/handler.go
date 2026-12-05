@@ -37,6 +37,7 @@ type Server struct {
 	startGeneration  *command.StartRoadmapGenerationHandler
 	getGeneration    *query.GetRoadmapGenerationHandler
 	cancelGeneration *command.CancelRoadmapGenerationHandler
+	modelUsage       *query.ModelUsageHandler
 }
 
 // NewServer wires the gRPC handler.
