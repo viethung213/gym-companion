@@ -42,21 +42,33 @@ func (c *progressCatalog) LookupExercises(_ context.Context, ids []string) (vo.C
 	return found, nil
 }
 
-func newProgressHandler(t *testing.T, reader *progressReader, catalog *progressCatalog, now time.Time) *GetTrainingProgressQueryHandler {
+type progressZones struct {
+	zone *time.Location
+	err  error
+}
+
+func (z progressZones) UserTimeZone(context.Context, string) (*time.Location, error) {
+	return z.zone, z.err
+}
+
+func vietnam(t *testing.T) *time.Location {
 	t.Helper()
-	h, err := NewGetTrainingProgressQueryHandler(reader, catalog)
+	zone, err := time.LoadLocation("Asia/Ho_Chi_Minh")
 	if err != nil {
 		t.Fatal(err)
 	}
+	return zone
+}
+
+func newProgressHandler(t *testing.T, reader *progressReader, catalog *progressCatalog, now time.Time) *GetTrainingProgressQueryHandler {
+	t.Helper()
+	h := NewGetTrainingProgressQueryHandler(reader, catalog, progressZones{zone: vietnam(t)})
 	h.now = func() time.Time { return now }
 	return h
 }
 
 func TestTrainingProgressWindow(t *testing.T) {
-	zone, err := time.LoadLocation(trainingStatsTimeZone)
-	if err != nil {
-		t.Fatal(err)
-	}
+	zone := vietnam(t)
 	tests := []struct {
 		name      string
 		now       time.Time
@@ -233,5 +245,41 @@ func TestGetTrainingProgress_NoTrainingSkipsCatalog(t *testing.T) {
 	}
 	if len(catalog.calls) != 0 || len(got.Weeks) != 2 || got.Weeks[1].WeekStart != "2026-11-30" {
 		t.Errorf("weeks = %v after %d catalog calls", got.Weeks, len(catalog.calls))
+	}
+}
+
+func TestGetTrainingProgressQuery_WeeksFollowTheUserTimeZone(t *testing.T) {
+	newYork, err := time.LoadLocation("America/New_York")
+	if err != nil {
+		t.Fatal(err)
+	}
+	reader := &progressReader{}
+	h := NewGetTrainingProgressQueryHandler(reader, &progressCatalog{}, progressZones{zone: newYork})
+	// Monday 03:00 UTC is still Sunday evening in New York.
+	h.now = func() time.Time { return time.Date(2026, 12, 7, 3, 0, 0, 0, time.UTC) }
+
+	got, err := h.Handle(t.Context(), "u1", 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantStart := time.Date(2026, 11, 30, 0, 0, 0, 0, newYork)
+	if len(reader.windows) != 1 || !reader.windows[0].Start.Equal(wantStart) || reader.windows[0].Start.Location() != newYork {
+		t.Fatalf("windows = %v, want one starting %v in New York", reader.windows, wantStart)
+	}
+	if len(got.Weeks) != 1 || got.Weeks[0].WeekStart != "2026-11-30" {
+		t.Fatalf("weeks = %+v, want the New York week of 2026-11-30", got.Weeks)
+	}
+}
+
+func TestGetTrainingProgressQuery_ProfileUnavailable(t *testing.T) {
+	reader := &progressReader{}
+	h := NewGetTrainingProgressQueryHandler(reader, &progressCatalog{}, progressZones{err: errors.New("profile down")})
+
+	_, err := h.Handle(t.Context(), "u1", 1)
+	if !errors.Is(err, apperror.ErrUserProfileUnavailable) {
+		t.Fatalf("err = %v, want ErrUserProfileUnavailable", err)
+	}
+	if len(reader.windows) != 0 {
+		t.Fatalf("read %v, want no read without the user's time zone", reader.windows)
 	}
 }

@@ -745,6 +745,9 @@ func (h *GRPCHandler) GetTrainingProgress(
 	case errors.Is(err, context.DeadlineExceeded):
 		slog.WarnContext(ctx, "training progress read timed out", "error", err)
 		return nil, status.FromContextError(context.DeadlineExceeded).Err()
+	case errors.Is(err, apperror.ErrUserProfileUnavailable):
+		slog.WarnContext(ctx, "training progress time zone unavailable", "error", err)
+		return nil, status.Error(codes.Unavailable, "could not read the profile time zone")
 	case err != nil:
 		slog.ErrorContext(ctx, "training progress read failed", "error", err)
 		return nil, status.Error(codes.Internal, "could not read training progress")

@@ -16,6 +16,8 @@ import (
 	"github.com/viethung213/gym-companion/internal/shared/middleware"
 	"github.com/viethung213/gym-companion/internal/workout_execution/application/query"
 	"github.com/viethung213/gym-companion/internal/workout_execution/domain/vo"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 )
 
 type trainingProgressTestReader struct {
@@ -46,13 +48,31 @@ func (trainingProgressTestCatalog) LookupExercises(context.Context, []string) (v
 	return vo.CatalogExercises{"squat": {PrimaryMuscle: "QUADRICEPS"}}, nil
 }
 
+type trainingProgressTestZones struct {
+	zone *time.Location
+	err  error
+}
+
+func (z trainingProgressTestZones) UserTimeZone(context.Context, string) (*time.Location, error) {
+	return z.zone, z.err
+}
+
+func TestGetTrainingProgressConnect_ProfileUnavailable(t *testing.T) {
+	progressQuery := query.NewGetTrainingProgressQueryHandler(
+		&trainingProgressTestReader{}, trainingProgressTestCatalog{}, trainingProgressTestZones{err: errors.New("profile down")})
+	handler := &GRPCHandler{getTrainingProgressQuery: progressQuery}
+	ctx := middleware.WithActor(t.Context(), "u1", "User")
+
+	_, err := handler.GetTrainingProgress(ctx, &workoutexecutionv1message.GetTrainingProgressRequest{Weeks: 1})
+	if status.Code(err) != codes.Unavailable {
+		t.Fatalf("code = %v, want Unavailable so the client can retry", status.Code(err))
+	}
+}
+
 func TestGetTrainingProgressConnect(t *testing.T) {
 	const secret = "training-progress-test-secret"
 	reader := &trainingProgressTestReader{}
-	progressQuery, err := query.NewGetTrainingProgressQueryHandler(reader, trainingProgressTestCatalog{})
-	if err != nil {
-		t.Fatal(err)
-	}
+	progressQuery := query.NewGetTrainingProgressQueryHandler(reader, trainingProgressTestCatalog{}, trainingProgressTestZones{zone: time.UTC})
 	handler := NewConnectWorkoutExecutionHandler(&GRPCHandler{getTrainingProgressQuery: progressQuery})
 	server := connect.NewServer(middleware.NewConnectInternalAuthInterceptor(secret))
 	workoutexecutionv1serviceconnect.RegisterWorkoutExecutionServiceHandler(server, handler)

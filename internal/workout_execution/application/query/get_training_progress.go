@@ -22,7 +22,8 @@ const (
 )
 
 // TrainingProgressWindow selects one user's completed sessions started in
-// [Start, End). Start is a Monday at midnight in Vietnam, End the Monday after the last week.
+// [Start, End). Start is a Monday at midnight in the user's time zone, End the
+// Monday after the last week; both carry that zone as their location.
 type TrainingProgressWindow struct {
 	UserID string
 	Start  time.Time
@@ -106,23 +107,19 @@ type TrainingProgress struct {
 type GetTrainingProgressQueryHandler struct {
 	reader  TrainingProgressReader
 	catalog port.ExerciseCatalogClient
-	zone    *time.Location
+	zones   port.UserTimeZoneReader
 	now     func() time.Time
 }
 
 // NewGetTrainingProgressQueryHandler constructs GetTrainingProgressQueryHandler.
 func NewGetTrainingProgressQueryHandler(
-	reader TrainingProgressReader, catalog port.ExerciseCatalogClient,
-) (*GetTrainingProgressQueryHandler, error) {
-	zone, err := time.LoadLocation(trainingStatsTimeZone)
-	if err != nil {
-		return nil, fmt.Errorf("load training progress time zone: %w", err)
-	}
-	return &GetTrainingProgressQueryHandler{reader: reader, catalog: catalog, zone: zone, now: time.Now}, nil
+	reader TrainingProgressReader, catalog port.ExerciseCatalogClient, zones port.UserTimeZoneReader,
+) *GetTrainingProgressQueryHandler {
+	return &GetTrainingProgressQueryHandler{reader: reader, catalog: catalog, zones: zones, now: time.Now}
 }
 
 // Handle returns the user's progress over the last weeks calendar weeks,
-// counting the current one.
+// counting the current one, with weeks starting Monday in the user's time zone.
 func (h *GetTrainingProgressQueryHandler) Handle(ctx context.Context, userID string, weeks int) (TrainingProgress, error) {
 	if userID == "" {
 		return TrainingProgress{}, fmt.Errorf("%w: user is required", apperror.ErrInvalidInput)
@@ -130,7 +127,11 @@ func (h *GetTrainingProgressQueryHandler) Handle(ctx context.Context, userID str
 	if weeks < 1 || weeks > MaxTrainingProgressWeeks {
 		return TrainingProgress{}, fmt.Errorf("%w: weeks must be between 1 and %d", apperror.ErrInvalidInput, MaxTrainingProgressWeeks)
 	}
-	window := trainingProgressWindow(h.now(), userID, weeks, h.zone)
+	zone, err := h.zones.UserTimeZone(ctx, userID)
+	if err != nil {
+		return TrainingProgress{}, fmt.Errorf("%w: %w", apperror.ErrUserProfileUnavailable, err)
+	}
+	window := trainingProgressWindow(h.now(), userID, weeks, zone)
 	records, err := h.reader.ReadTrainingProgress(ctx, window)
 	if err != nil {
 		return TrainingProgress{}, err
