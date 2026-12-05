@@ -439,15 +439,27 @@ func TestPlanValidator_InjuryRPECap(t *testing.T) {
 }
 
 func TestAnnotateInjuryCautions(t *testing.T) {
-	sp := sessionOf("2026-08-03", "squat", "bench-press")
-	sp.Reasoning = "Leg day."
-	plan := planOf(sp)
-
-	annotateInjuryCautions(plan, map[string]string{"squat": "max RPE 7 (KNEE (MILD): caution)"})
-
-	got := plan.Weeks[0].Sessions[0].Reasoning
-	if !strings.HasPrefix(got, "Leg day.") || !strings.Contains(got, "Injury caution: squat: max RPE 7") {
-		t.Errorf("got reasoning %q", got)
+	const (
+		reasoning = "Leg day."
+		caution   = "max RPE 7 (KNEE (MILD): caution)"
+	)
+	tests := []struct {
+		give string
+		want string
+	}{
+		{give: FlowSuggestAdHoc, want: reasoning},
+		{give: FlowInitiate4Week, want: reasoning + "\nInjury caution: squat: " + caution},
+	}
+	for _, tt := range tests {
+		t.Run(tt.give, func(t *testing.T) {
+			sp := sessionOf("2026-08-03", "squat", "bench-press")
+			sp.Reasoning = reasoning
+			plan := planOf(sp)
+			annotateInjuryCautions(tt.give, plan, map[string]string{"squat": caution})
+			if got := plan.Weeks[0].Sessions[0].Reasoning; got != tt.want {
+				t.Errorf("reasoning = %q, want %q", got, tt.want)
+			}
+		})
 	}
 }
 
