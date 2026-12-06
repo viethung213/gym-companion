@@ -11,6 +11,7 @@ import (
 
 type GetSoloMatchByIDQuery struct {
 	MatchID string
+	UserID  string
 }
 
 type GetSoloMatchByIDHandler struct {
@@ -33,7 +34,7 @@ func (h *GetSoloMatchByIDHandler) Handle(ctx context.Context, q GetSoloMatchByID
 	if err != nil {
 		return nil, fmt.Errorf("find match %s: %w", q.MatchID, err)
 	}
-	if match == nil {
+	if match == nil || !match.HasParticipant(q.UserID) {
 		return nil, nil
 	}
 

@@ -104,7 +104,10 @@ func TestGetSoloMatchByIDHandler(t *testing.T) {
 		matchRepo := &soloMatchRepoMock{match: match}
 		handler := query.NewGetSoloMatchByIDHandler(matchRepo, snapRepo)
 
-		dto, err := handler.Handle(ctx, query.GetSoloMatchByIDQuery{MatchID: "m_100"})
+		dto, err := handler.Handle(ctx, query.GetSoloMatchByIDQuery{
+			MatchID: "m_100",
+			UserID:  "user_1",
+		})
 		if err != nil {
 			t.Fatalf("unexpected error: %v", err)
 		}
@@ -112,13 +115,53 @@ func TestGetSoloMatchByIDHandler(t *testing.T) {
 			t.Fatal("expected match DTO to be returned, got nil")
 		}
 		if dto.MatchID != "m_100" {
-			t.Errorf("expected match ID m_100, got %s", dto.MatchID)
+			t.Errorf("got match ID %s, want m_100", dto.MatchID)
 		}
 		if dto.ExerciseName != "Push-Up" {
-			t.Errorf("expected Push-Up, got %s", dto.ExerciseName)
+			t.Errorf("got exercise %s, want Push-Up", dto.ExerciseName)
 		}
 		if len(dto.Participants) != 2 {
-			t.Errorf("expected 2 participants, got %d", len(dto.Participants))
+			t.Errorf("got %d participants, want 2", len(dto.Participants))
+		}
+	})
+
+	t.Run("hides match from non-participants and empty caller", func(t *testing.T) {
+		p1, _ := entity.NewMatchParticipant("p_1", "m_100", "user_1")
+		p2, _ := entity.NewMatchParticipant("p_2", "m_100", "user_2")
+		match, _ := aggregate.NewSoloMatchWithSource(
+			"m_100",
+			"ex_pushup",
+			"Push-Up",
+			valueobject.ChallengeTypeReps,
+			[]*entity.MatchParticipant{p1, p2},
+			valueobject.MatchSourceQueue,
+			now,
+		)
+
+		matchRepo := &soloMatchRepoMock{match: match}
+		snapRepo := &soloSnapshotRepoMock{snapshots: make(map[string]*entity.UserSnapshot)}
+		handler := query.NewGetSoloMatchByIDHandler(matchRepo, snapRepo)
+
+		tests := []struct {
+			name string
+			give string
+		}{
+			{name: "stranger user", give: "stranger"},
+			{name: "empty user id", give: ""},
+		}
+		for _, tt := range tests {
+			t.Run(tt.name, func(t *testing.T) {
+				got, err := handler.Handle(ctx, query.GetSoloMatchByIDQuery{
+					MatchID: "m_100",
+					UserID:  tt.give,
+				})
+				if err != nil {
+					t.Fatalf("got err %v, want nil", err)
+				}
+				if got != nil {
+					t.Errorf("got %+v, want nil", got)
+				}
+			})
 		}
 	})
 
@@ -127,7 +170,10 @@ func TestGetSoloMatchByIDHandler(t *testing.T) {
 		snapRepo := &soloSnapshotRepoMock{snapshots: make(map[string]*entity.UserSnapshot)}
 		handler := query.NewGetSoloMatchByIDHandler(matchRepo, snapRepo)
 
-		dto, err := handler.Handle(ctx, query.GetSoloMatchByIDQuery{MatchID: "non_existent"})
+		dto, err := handler.Handle(ctx, query.GetSoloMatchByIDQuery{
+			MatchID: "non_existent",
+			UserID:  "user_1",
+		})
 		if err != nil {
 			t.Fatalf("unexpected error: %v", err)
 		}
