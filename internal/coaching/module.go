@@ -276,6 +276,21 @@ func Initialize(ctx context.Context, deps *ModuleDeps) (*coachingGrpc.Server, po
 		)
 	}
 
+	if store, ok := deps.RoadmapRepo.(port.StandaloneSessionStore); ok {
+		if createAdhocHandler != nil {
+			createAdhocHandler.WithStandaloneStore(store)
+		}
+		if queriesHandler != nil {
+			queriesHandler.WithStandaloneStore(store)
+		}
+		if completeSessionHandler != nil {
+			completeSessionHandler.WithStandaloneStore(store)
+		}
+		if abortSessionHandler != nil {
+			abortSessionHandler.WithStandaloneStore(store)
+		}
+	}
+
 	var detectCheckInsHandler *command.DetectCheckInsHandler
 	var respondCheckInHandler *command.RespondToCheckInHandler
 	var getCheckInHandler *query.GetActiveCheckInHandler

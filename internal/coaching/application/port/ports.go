@@ -75,6 +75,13 @@ type RoadmapRepository interface {
 	FindPendingSessionsStarting(ctx context.Context, from, to time.Time) ([]ScheduledSession, error)
 }
 
+// StandaloneSessionStore reads and persists session plans directly without
+// loading a parent Roadmap aggregate.
+type StandaloneSessionStore interface {
+	SaveStandaloneSession(ctx context.Context, s *roadmap.SessionPlan) error
+	FindSessionPlanByID(ctx context.Context, sessionPlanID string) (*roadmap.SessionPlan, error)
+}
+
 // OutboxRecord mirrors coaching.outbox row structure.
 type OutboxRecord struct {
 	ID            string     `json:"id"`

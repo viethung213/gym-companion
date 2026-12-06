@@ -131,7 +131,7 @@ func TestLocalizeSessionRecordsBatch_LegacyPlainPrescription(t *testing.T) {
 	recs := []sessionPlanRecord{
 		{
 			SessionPlanID: "sp-legacy",
-			DayPlanID:     "dp-1",
+			DayPlanID:     toNullString("dp-1"),
 			UserID:        "user-1",
 			ScheduledDate: time.Date(2026, 8, 1, 0, 0, 0, 0, time.UTC),
 			Status:        string(roadmap.SessionPlanStatusPending),

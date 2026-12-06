@@ -170,6 +170,11 @@ func (s *SessionPlan) ClearEased() { s.info.EasedAt = nil }
 // Kind returns TRAINING or RECOVERY.
 func (s *SessionPlan) Kind() SessionKind { return s.info.Kind }
 
+// IsStandalone reports whether the session exists outside any Roadmap/Week/Day.
+func (s *SessionPlan) IsStandalone() bool {
+	return s.info.RoadmapID == "" && s.info.WeekPlanID == "" && s.info.DayPlanID == ""
+}
+
 // ScheduledDate returns the calendar date the session is planned for.
 func (s *SessionPlan) ScheduledDate() time.Time { return s.info.ScheduledDate }
 
@@ -295,8 +300,18 @@ func (s *SessionPlan) validate() error {
 		return fmt.Errorf("%w: session_plan_id is required", ErrInvalidRoadmap)
 	}
 
-	if i.DayPlanID == "" {
+	hasDay := i.DayPlanID != ""
+	hasWeek := i.WeekPlanID != ""
+	hasRoadmap := i.RoadmapID != ""
+	switch {
+	case !hasDay && !hasWeek && !hasRoadmap:
+		if i.Source != SessionPlanSourceAdHoc {
+			return fmt.Errorf("%w: day_plan_id is required", ErrInvalidRoadmap)
+		}
+	case !hasDay:
 		return fmt.Errorf("%w: day_plan_id is required", ErrInvalidRoadmap)
+	case hasWeek != hasRoadmap:
+		return fmt.Errorf("%w: week_plan_id and roadmap_id must both be set or both empty", ErrInvalidRoadmap)
 	}
 
 	if i.UserID == "" {
