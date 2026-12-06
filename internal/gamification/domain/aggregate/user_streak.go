@@ -243,6 +243,10 @@ func (s *UserStreak) RepairMissedDays(
 		return StreakRepairEligibility{}, ErrStreakNotRepairable
 	}
 
+	if repairedAt.IsZero() {
+		repairedAt = time.Now().UTC()
+	}
+
 	s.lastActivityDate = eligibility.MissedDates[len(eligibility.MissedDates)-1]
 	s.updatedAt = repairedAt.UTC()
 	return eligibility, nil

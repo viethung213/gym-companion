@@ -46,7 +46,7 @@ message StreakHistoryEntry {
   string id = 1;
   string user_id = 2;
   string activity_date = 3; // YYYY-MM-DD
-  string activity_type = 4; // "WORKOUT", "NUTRITION"
+  string activity_type = 4; // "WORKOUT", "NUTRITION", "REPAIR"
   google.protobuf.Timestamp created_at = 5;
 }
 

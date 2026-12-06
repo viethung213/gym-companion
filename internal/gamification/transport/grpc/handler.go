@@ -502,10 +502,18 @@ func (h *Handler) SpendCoins(
 		note = &n
 	}
 
+	reason := vo.CoinTransactionReason(req.Reason)
+	if reason == vo.ReasonSpendStreakRepair {
+		return nil, connect.NewError(
+			connect.CodeInvalidArgument,
+			"use RepairStreak to spend FitCoins for streak repair",
+		)
+	}
+
 	res, err := h.spendCoinsHandler.Handle(ctx, command.SpendCoinsCommand{
 		UserID:         userID,
 		Amount:         req.Amount,
-		Reason:         vo.CoinTransactionReason(req.Reason),
+		Reason:         reason,
 		ReferenceID:    refID,
 		IdempotencyKey: req.IdempotencyKey,
 		Note:           note,

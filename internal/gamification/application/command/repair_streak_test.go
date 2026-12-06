@@ -3,6 +3,7 @@ package command_test
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -170,6 +171,26 @@ func TestRepairStreakHandler_MissedOneAndTwoDays(t *testing.T) {
 		}
 		if len(streakRepo.history) != 0 || len(walletRepo.ledger) != 0 {
 			t.Fatalf("expected no persisted history/ledger on failure, got history=%d ledger=%d", len(streakRepo.history), len(walletRepo.ledger))
+		}
+	})
+
+	t.Run("rejects blank or oversized idempotency keys before touching state", func(t *testing.T) {
+		streakRepo := newMockUserStreakRepo()
+		walletRepo := newMockRepairWalletRepo("user-4", 100)
+		txMgr := &mockTxManager{}
+		spendHandler := command.NewSpendCoinsHandler(walletRepo, txMgr, &mockOutboxWriter{})
+		handler := command.NewRepairStreakHandler(streakRepo, walletRepo, spendHandler, txMgr)
+
+		for _, badKey := range []string{"   ", strings.Repeat("a", aggregate.MaxIdempotencyKeyLength+1)} {
+			_, err := handler.Handle(context.Background(), command.RepairStreakCommand{
+				UserID:           "user-4",
+				CurrentLocalDate: "2026-12-06",
+				IdempotencyKey:   badKey,
+				RepairedAt:       now,
+			})
+			if !errors.Is(err, aggregate.ErrEmptyIdempotencyKey) {
+				t.Fatalf("key len=%d err = %v, want %v", len(badKey), err, aggregate.ErrEmptyIdempotencyKey)
+			}
 		}
 	})
 }

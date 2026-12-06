@@ -70,7 +70,8 @@ func (h *RepairStreakHandler) Handle(
 	if cmd.UserID == "" {
 		return nil, aggregate.ErrEmptyUserID
 	}
-	if cmd.IdempotencyKey == "" {
+	idempotencyKey := strings.TrimSpace(cmd.IdempotencyKey)
+	if idempotencyKey == "" || len(idempotencyKey) > aggregate.MaxIdempotencyKeyLength {
 		return nil, aggregate.ErrEmptyIdempotencyKey
 	}
 	if _, err := time.Parse("2006-01-02", cmd.CurrentLocalDate); err != nil {
@@ -96,7 +97,7 @@ func (h *RepairStreakHandler) Handle(
 		existing, err := h.userWalletRepo.FindLedgerEntryByIdempotencyKey(
 			txCtx,
 			cmd.UserID,
-			cmd.IdempotencyKey,
+			idempotencyKey,
 		)
 		if err != nil {
 			return fmt.Errorf("check repair idempotency key: %w", err)
@@ -130,7 +131,7 @@ func (h *RepairStreakHandler) Handle(
 			Amount:         eligibility.RepairCost,
 			Reason:         vo.ReasonSpendStreakRepair,
 			ReferenceID:    &refID,
-			IdempotencyKey: cmd.IdempotencyKey,
+			IdempotencyKey: idempotencyKey,
 			Note:           &note,
 			SpentAt:        repairedAt,
 		})

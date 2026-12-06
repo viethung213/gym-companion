@@ -497,10 +497,24 @@ func TestGRPCHandler_GetStreak_And_RepairStreak(t *testing.T) {
 		query.NewGetStreakHistoryHandler(streakRepo),
 		query.NewGetGlobalLeaderboardHandler(&mockLeaderboardRepo{}),
 		query.NewGetMyBadgesHandler(&mockBadgeRepo{}),
+	).WithWalletHandlers(
+		query.NewGetWalletHandler(walletRepo),
+		query.NewListTransactionsHandler(walletRepo),
+		spendHandler,
+		nil,
 	).WithStreakRepairHandler(repairHandler)
 
 	userCtx := context.WithValue(context.Background(), middleware.UserIDKey, "user-1")
 	userCtx = context.WithValue(userCtx, middleware.UserRoleKey, "user")
+
+	// Direct SpendCoins with SPEND_STREAK_REPAIR must be rejected to keep wallet/streak atomic.
+	_, err := handler.SpendCoins(userCtx, &gamificationv1message.SpendCoinsRequest{
+		Amount:         30,
+		Reason:         string(vo.ReasonSpendStreakRepair),
+		IdempotencyKey: "direct-repair-spend",
+	})
+	assert.Equal(t, connect.CodeInvalidArgument, connect.CodeOf(err))
+	assert.Equal(t, int64(100), walletRepo.wallet.Balance())
 
 	// Before repair: GetStreak shows broken streak (0) with repair offer for 1 missed day (30 FitCoins).
 	beforeResp, err := handler.GetStreak(userCtx, &gamificationv1message.GetStreakRequest{})
