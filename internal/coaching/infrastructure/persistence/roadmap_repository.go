@@ -21,7 +21,10 @@ type RoadmapRepository struct {
 	translator i18n.TextTranslator
 }
 
-var _ port.RoadmapRepository = (*RoadmapRepository)(nil)
+var (
+	_ port.RoadmapRepository      = (*RoadmapRepository)(nil)
+	_ port.StandaloneSessionStore = (*RoadmapRepository)(nil)
+)
 
 // NewRoadmapRepository constructs the repository.
 func NewRoadmapRepository(db *gorm.DB, translator i18n.TextTranslator) *RoadmapRepository {
@@ -221,6 +224,55 @@ func (r *RoadmapRepository) ListByUser(ctx context.Context, userID string, statu
 	return out, nil
 }
 
+// SaveStandaloneSession upserts a standalone ad-hoc session plan directly
+// without a parent Roadmap/WeekPlan/DayPlan.
+func (r *RoadmapRepository) SaveStandaloneSession(ctx context.Context, s *roadmap.SessionPlan) error {
+	if s == nil {
+		return errors.New("nil session plan")
+	}
+	if !s.IsStandalone() {
+		return errors.New("save standalone session: session has parent roadmap links")
+	}
+
+	locale := i18n.FromContext(ctx)
+	sr, err := toSessionPlanRecord(s, locale)
+	if err != nil {
+		return err
+	}
+
+	if err := r.getDB(ctx).Clauses(clause.OnConflict{
+		Columns: []clause.Column{{Name: "session_plan_id"}},
+		DoUpdates: clause.AssignmentColumns([]string{
+			"slot_time", "estimated_duration_minutes", "status", "session_kind", "target_muscle_groups", "prescription",
+			"reasoning", "generated_at", "completed_at", "session_scr", "session_delta_rpe", "abort_reason", "eased_at",
+		}),
+	}).Create(&sr).Error; err != nil {
+		return fmt.Errorf("upsert standalone session plan %s: %w", sr.SessionPlanID, err)
+	}
+
+	return nil
+}
+
+// FindSessionPlanByID loads a single session plan directly without loading its
+// parent roadmap tree. When called inside a transaction, it locks the row
+// (FOR UPDATE) so concurrent completion/abort events serialize cleanly.
+func (r *RoadmapRepository) FindSessionPlanByID(ctx context.Context, sessionPlanID string) (*roadmap.SessionPlan, error) {
+	db := r.getDB(ctx)
+	if GetTx(ctx) != nil {
+		db = db.Clauses(clause.Locking{Strength: "UPDATE"})
+	}
+
+	var srec sessionPlanRecord
+	if err := db.Where("session_plan_id = ?", sessionPlanID).First(&srec).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, roadmap.ErrSessionNotFound
+		}
+		return nil, fmt.Errorf("find session plan: %w", err)
+	}
+
+	return fromSessionPlanRecord(&srec, i18n.FromContext(ctx))
+}
+
 // FindSessionByID loads the parent roadmap of a session by session id.
 func (r *RoadmapRepository) FindSessionByID(ctx context.Context, sessionPlanID string) (*roadmap.Roadmap, error) {
 	db := r.getDB(ctx)
@@ -234,8 +286,11 @@ func (r *RoadmapRepository) FindSessionByID(ctx context.Context, sessionPlanID s
 
 		return nil, fmt.Errorf("find session: %w", err)
 	}
+	if !srec.RoadmapID.Valid || srec.RoadmapID.String == "" {
+		return nil, roadmap.ErrRoadmapNotFound
+	}
 
-	return r.FindByID(ctx, srec.RoadmapID)
+	return r.FindByID(ctx, srec.RoadmapID.String)
 }
 
 // loadTree loads all descendants of the given roadmap record.
@@ -292,7 +347,7 @@ func (r *RoadmapRepository) loadTree(ctx context.Context, rec *roadmapRecord) (*
 			return nil, err
 		}
 
-		sessionsByDay[s.DayPlanID] = append(sessionsByDay[s.DayPlanID], sp)
+		sessionsByDay[s.DayPlanID.String] = append(sessionsByDay[s.DayPlanID.String], sp)
 	}
 
 	daysByWeek := map[string][]*roadmap.DayPlan{}
@@ -382,7 +437,9 @@ func (r *RoadmapRepository) FindPendingSessionsStarting(ctx context.Context, fro
 
 	roadmapIDs := make([]string, 0, len(sRecs))
 	for i := range sRecs {
-		roadmapIDs = append(roadmapIDs, sRecs[i].RoadmapID)
+		if sRecs[i].RoadmapID.Valid {
+			roadmapIDs = append(roadmapIDs, sRecs[i].RoadmapID.String)
+		}
 	}
 	var zones []struct {
 		RoadmapID string
@@ -406,7 +463,7 @@ func (r *RoadmapRepository) FindPendingSessionsStarting(ctx context.Context, fro
 				slog.String("session_plan_id", sRecs[i].SessionPlanID), slog.String("error", err.Error()))
 			continue
 		}
-		loc := zoneOf[sRecs[i].RoadmapID]
+		loc := zoneOf[sRecs[i].RoadmapID.String]
 		if loc == nil {
 			loc = time.UTC
 		}

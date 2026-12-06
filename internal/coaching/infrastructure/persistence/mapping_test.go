@@ -81,3 +81,38 @@ func TestSessionPlanMapping_EasedAtRoundTrip(t *testing.T) {
 		}
 	}
 }
+
+func TestSessionPlanMapping_StandaloneRoundTrip(t *testing.T) {
+	now := time.Date(2026, 8, 3, 10, 0, 0, 0, time.UTC)
+	sp, err := roadmap.NewSessionPlan(&roadmap.SessionPlanInfo{
+		SessionPlanID:      "sp-standalone-1",
+		UserID:             "user-1",
+		ScheduledDate:      time.Date(2026, 8, 3, 0, 0, 0, 0, time.UTC),
+		Source:             roadmap.SessionPlanSourceAdHoc,
+		TargetMuscleGroups: []string{"Chest"},
+		Reasoning:          "ad-hoc session created by user",
+	}, now)
+	if err != nil {
+		t.Fatalf("NewSessionPlan() err = %v", err)
+	}
+
+	rec, err := toSessionPlanRecord(sp, i18n.LocaleEN)
+	if err != nil {
+		t.Fatalf("toSessionPlanRecord() err = %v", err)
+	}
+	if rec.DayPlanID.Valid || rec.WeekPlanID.Valid || rec.RoadmapID.Valid {
+		t.Fatalf("parent IDs valid = (%v, %v, %v), want all false",
+			rec.DayPlanID.Valid, rec.WeekPlanID.Valid, rec.RoadmapID.Valid)
+	}
+
+	restored, err := fromSessionPlanRecord(&rec, i18n.LocaleEN)
+	if err != nil {
+		t.Fatalf("fromSessionPlanRecord() err = %v", err)
+	}
+	if !restored.IsStandalone() {
+		t.Errorf("restored.IsStandalone() = false, want true")
+	}
+	if got := restored.Info().Source; got != roadmap.SessionPlanSourceAdHoc {
+		t.Errorf("restored Source = %q, want %q", got, roadmap.SessionPlanSourceAdHoc)
+	}
+}

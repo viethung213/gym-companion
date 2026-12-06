@@ -149,6 +149,53 @@ func TestRoadmapRepository_SecondActiveRoadmapIsDomainError_Integration(t *testi
 	require.ErrorIs(t, err, roadmap.ErrActiveRoadmapExists)
 }
 
+func TestRoadmapRepository_StandaloneSession_Integration(t *testing.T) {
+	db := getCoachingTestDB(t)
+	repo := persistence.NewRoadmapRepository(db, nil)
+	ctx := context.Background()
+	userID := uuid.NewString()
+	now := time.Date(2026, 11, 23, 10, 0, 0, 0, time.UTC)
+
+	sp, err := roadmap.NewSessionPlan(&roadmap.SessionPlanInfo{
+		SessionPlanID:      uuid.NewString(),
+		UserID:             userID,
+		ScheduledDate:      time.Date(2026, 11, 23, 0, 0, 0, 0, time.UTC),
+		Source:             roadmap.SessionPlanSourceAdHoc,
+		TargetMuscleGroups: []string{"Chest"},
+		Reasoning:          "ad-hoc session created by user",
+	}, now)
+	require.NoError(t, err)
+	t.Cleanup(func() { db.Exec("DELETE FROM coaching.session_plans WHERE session_plan_id = ?", sp.ID()) })
+
+	require.NoError(t, repo.SaveStandaloneSession(ctx, sp))
+
+	loaded, err := repo.FindSessionPlanByID(ctx, sp.ID())
+	require.NoError(t, err)
+	assert.True(t, loaded.IsStandalone())
+	assert.Equal(t, userID, loaded.Info().UserID)
+	assert.Equal(t, roadmap.SessionPlanStatusPending, loaded.Status())
+
+	_, err = repo.FindSessionByID(ctx, sp.ID())
+	require.ErrorIs(t, err, roadmap.ErrRoadmapNotFound)
+
+	// Update status via upsert and verify it persists.
+	require.NoError(t, loaded.MarkCompletedUnrated(100, now.Add(time.Hour)))
+	require.NoError(t, repo.SaveStandaloneSession(ctx, loaded))
+
+	reloaded, err := repo.FindSessionPlanByID(ctx, sp.ID())
+	require.NoError(t, err)
+	assert.Equal(t, roadmap.SessionPlanStatusCompleted, reloaded.Status())
+
+	// Database CHECK constraint must reject COACH_SCHEDULED with NULL parents.
+	badID := uuid.NewString()
+	t.Cleanup(func() { db.Exec("DELETE FROM coaching.session_plans WHERE session_plan_id = ?", badID) })
+	execErr := db.Exec(`
+		INSERT INTO coaching.session_plans (session_plan_id, user_id, scheduled_date, status, source)
+		VALUES (?, ?, '2026-11-23', 'PENDING', 'COACH_SCHEDULED')
+	`, badID, userID).Error
+	require.Error(t, execErr, "CHECK constraint must reject non-adhoc standalone rows")
+}
+
 // ownSessions keeps the sessions of one roadmap: the database may hold others.
 func ownSessions(all []port.ScheduledSession, roadmapID string) []port.ScheduledSession {
 	var out []port.ScheduledSession

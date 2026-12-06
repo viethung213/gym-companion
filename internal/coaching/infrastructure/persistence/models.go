@@ -58,9 +58,9 @@ func (dayPlanRecord) TableName() string { return "coaching.day_plans" }
 // TargetMuscleGroups are JSONB blobs.
 type sessionPlanRecord struct {
 	SessionPlanID            string          `gorm:"column:session_plan_id;primaryKey"`
-	DayPlanID                string          `gorm:"column:day_plan_id;not null"`
-	WeekPlanID               string          `gorm:"column:week_plan_id;not null"`
-	RoadmapID                string          `gorm:"column:roadmap_id;not null"`
+	DayPlanID                sql.NullString  `gorm:"column:day_plan_id"`
+	WeekPlanID               sql.NullString  `gorm:"column:week_plan_id"`
+	RoadmapID                sql.NullString  `gorm:"column:roadmap_id"`
 	UserID                   string          `gorm:"column:user_id;not null"`
 	ScheduledDate            time.Time       `gorm:"column:scheduled_date;not null;type:date"`
 	SlotTime                 string          `gorm:"column:slot_time"`

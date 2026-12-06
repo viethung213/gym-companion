@@ -190,11 +190,11 @@ func toSessionPlanRecord(s *roadmap.SessionPlan, locale i18n.Locale) (sessionPla
 	rec := sessionPlanRecord{
 		SessionPlanID: info.SessionPlanID,
 
-		DayPlanID: info.DayPlanID,
+		DayPlanID: toNullString(info.DayPlanID),
 
-		WeekPlanID: info.WeekPlanID,
+		WeekPlanID: toNullString(info.WeekPlanID),
 
-		RoadmapID: info.RoadmapID,
+		RoadmapID: toNullString(info.RoadmapID),
 
 		UserID: info.UserID,
 
@@ -261,11 +261,11 @@ func fromSessionPlanRecord(rec *sessionPlanRecord, locale i18n.Locale) (*roadmap
 	info := roadmap.SessionPlanInfo{
 		SessionPlanID: rec.SessionPlanID,
 
-		DayPlanID: rec.DayPlanID,
+		DayPlanID: fromNullString(rec.DayPlanID),
 
-		WeekPlanID: rec.WeekPlanID,
+		WeekPlanID: fromNullString(rec.WeekPlanID),
 
-		RoadmapID: rec.RoadmapID,
+		RoadmapID: fromNullString(rec.RoadmapID),
 
 		UserID: rec.UserID,
 
@@ -316,4 +316,18 @@ func fromSessionPlanRecord(rec *sessionPlanRecord, locale i18n.Locale) (*roadmap
 	info.AbortReason = rec.AbortReason
 
 	return roadmap.RehydrateSessionPlan(&info)
+}
+
+func toNullString(s string) sql.NullString {
+	if s == "" {
+		return sql.NullString{}
+	}
+	return sql.NullString{String: s, Valid: true}
+}
+
+func fromNullString(ns sql.NullString) string {
+	if !ns.Valid {
+		return ""
+	}
+	return ns.String
 }

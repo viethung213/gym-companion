@@ -34,12 +34,20 @@ type GetSessionPlanQuery struct {
 
 // Handlers exposes all read-side operations.
 type Handlers struct {
-	repo port.RoadmapRepository
+	repo       port.RoadmapRepository
+	standalone port.StandaloneSessionStore
 }
 
 // NewHandlers wires the query bundle.
 func NewHandlers(repo port.RoadmapRepository) *Handlers {
 	return &Handlers{repo: repo}
+}
+
+// WithStandaloneStore enables reading session plans directly without loading
+// a parent roadmap aggregate.
+func (h *Handlers) WithStandaloneStore(s port.StandaloneSessionStore) *Handlers {
+	h.standalone = s
+	return h
 }
 
 // GetActiveRoadmap returns the active roadmap for a user.
@@ -89,15 +97,24 @@ func listedStatuses(s roadmap.Status) []roadmap.Status {
 	return []roadmap.Status{roadmap.StatusActive, roadmap.StatusCompleted}
 }
 
-// GetSessionPlan returns the session by id (with ownership check via parent roadmap).
+// GetSessionPlan returns the session by id (verifying ownership).
 func (h *Handlers) GetSessionPlan(ctx context.Context, q GetSessionPlanQuery) (*roadmap.SessionPlan, error) {
 	if q.UserID == "" || q.SessionPlanID == "" {
 		return nil, errors.New("user_id and session_plan_id required")
 	}
 
 	rm, err := h.repo.FindSessionByID(ctx, q.SessionPlanID)
-
 	if err != nil {
+		if errors.Is(err, roadmap.ErrRoadmapNotFound) && h.standalone != nil {
+			s, standErr := h.standalone.FindSessionPlanByID(ctx, q.SessionPlanID)
+			if standErr != nil {
+				return nil, standErr
+			}
+			if s.Info().UserID != q.UserID {
+				return nil, roadmap.ErrRoadmapNotFound
+			}
+			return s, nil
+		}
 		return nil, err
 	}
 
@@ -106,7 +123,6 @@ func (h *Handlers) GetSessionPlan(ctx context.Context, q GetSessionPlanQuery) (*
 	}
 
 	s, ok := rm.FindSession(q.SessionPlanID)
-
 	if !ok {
 		return nil, roadmap.ErrSessionNotFound
 	}

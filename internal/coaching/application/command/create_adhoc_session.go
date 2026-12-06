@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"time"
 
 	"github.com/viethung213/gym-companion/internal/coaching/application/port"
@@ -53,6 +54,9 @@ type CreateAdhocSessionHandler struct {
 	// starter, when set, starts a fresh roadmap when the roll-over leaves
 	// the athlete without one and asks for it (RollOverResult.StartFresh).
 	starter roadmapStarter
+	// standalone, when set, stores an ad-hoc session directly without a parent
+	// roadmap when the athlete has no active roadmap covering today.
+	standalone port.StandaloneSessionStore
 }
 
 // roadmapRollover is the RollOverHandler contract.
@@ -78,6 +82,12 @@ func (h *CreateAdhocSessionHandler) WithRollover(r roadmapRollover) *CreateAdhoc
 // lifecycle worker would: the worker no longer sees a roadmap rolled over here.
 func (h *CreateAdhocSessionHandler) WithFreshStart(s roadmapStarter) *CreateAdhocSessionHandler {
 	h.starter = s
+	return h
+}
+
+// WithStandaloneStore enables saving ad-hoc sessions without a parent roadmap.
+func (h *CreateAdhocSessionHandler) WithStandaloneStore(s port.StandaloneSessionStore) *CreateAdhocSessionHandler {
+	h.standalone = s
 	return h
 }
 
@@ -112,12 +122,24 @@ func (h *CreateAdhocSessionHandler) Handle(ctx context.Context, cmd CreateAdhocS
 		return nil, errors.New("at least one exercise_id is required")
 	}
 
-	// Remote reads stay outside the transaction.
+	// Remote reads stay outside the transaction. A missing profile is allowed
+	// for ad-hoc workouts (injuries stay empty, zone defaults to UTC); transport
+	// or server failures still fail loudly.
+	var injuries []service.Injury
+	loc := time.UTC
 	profile, err := h.profiles.GetProfile(ctx, cmd.UserID)
 	if err != nil {
-		return nil, fmt.Errorf("load profile for ad-hoc session: %w", err)
+		if !errors.Is(err, port.ErrProfileNotFound) {
+			return nil, fmt.Errorf("load profile for ad-hoc session: %w", err)
+		}
+		slog.InfoContext(ctx, "creating ad-hoc session without profile",
+			slog.String("user_id", cmd.UserID))
+	} else {
+		injuries = profile.Athlete().Injuries
+		if z := profile.Zone(); z != nil {
+			loc = z
+		}
 	}
-	injuries := profile.Athlete().Injuries
 
 	var prescription roadmap.WorkoutPrescription
 	var mainExercises []port.Exercise
@@ -139,6 +161,13 @@ func (h *CreateAdhocSessionHandler) Handle(ctx context.Context, cmd CreateAdhocS
 		out, err = h.place(ctx, cmd.UserID, now, prescription, mainExercises)
 	}
 	if err != nil {
+		if h.standalone != nil &&
+			(errors.Is(err, roadmap.ErrRoadmapNotFound) || errors.Is(err, roadmap.ErrDateOutsideRoadmap)) {
+			slog.InfoContext(ctx, "creating standalone ad-hoc session",
+				slog.String("user_id", cmd.UserID),
+				slog.String("reason", err.Error()))
+			return h.placeStandalone(ctx, cmd.UserID, now, loc, prescription, mainExercises)
+		}
 		return nil, err
 	}
 	return out, nil
@@ -224,6 +253,39 @@ func (h *CreateAdhocSessionHandler) place(
 	}
 
 	return out, nil
+}
+
+// placeStandalone persists an ad-hoc session without a parent roadmap.
+func (h *CreateAdhocSessionHandler) placeStandalone(
+	ctx context.Context, userID string, now time.Time, loc *time.Location,
+	prescription roadmap.WorkoutPrescription, mainExercises []port.Exercise,
+) (*CreateAdhocSessionResult, error) {
+	today := roadmap.CalendarDate(now, loc)
+	sessionPlan, err := roadmap.NewSessionPlan(&roadmap.SessionPlanInfo{
+		SessionPlanID:      h.idgen.NewID(),
+		UserID:             userID,
+		ScheduledDate:      today,
+		SlotTime:           "",
+		Source:             roadmap.SessionPlanSourceAdHoc,
+		TargetMuscleGroups: uniqueMuscleGroups(mainExercises),
+		Prescription:       prescription,
+		Reasoning:          "ad-hoc session created by user",
+	}, now)
+	if err != nil {
+		return nil, fmt.Errorf("create standalone session plan: %w", err)
+	}
+
+	err = h.tx.WithTransaction(ctx, func(txCtx context.Context) error {
+		if saveErr := h.standalone.SaveStandaloneSession(txCtx, sessionPlan); saveErr != nil {
+			return fmt.Errorf("save standalone session: %w", saveErr)
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	return &CreateAdhocSessionResult{SessionPlan: sessionPlan}, nil
 }
 
 // defaultPrescription is the legacy ad-hoc session: each exercise a default
