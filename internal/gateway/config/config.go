@@ -14,19 +14,20 @@ import (
 
 // StartupConfig holds process-level configuration loaded from environment variables and .env files.
 type StartupConfig struct {
-	AppEnv          string
-	Port            string
-	InternalPort    string
-	ConfigPath      string
-	InternalSecret  string
-	TokenTTL        time.Duration
-	WatchInterval   time.Duration
-	EnforceTLS      bool
-	AdminHost       string
-	AdminPort       string
-	AdminKey        string
-	AdminEnabled    bool
-	TraceBufferSize int
+	AppEnv             string
+	Port               string
+	InternalPort       string
+	ConfigPath         string
+	InternalSecret     string
+	TokenTTL           time.Duration
+	WatchInterval      time.Duration
+	EnforceTLS         bool
+	AdminHost          string
+	AdminPort          string
+	AdminKey           string
+	AdminEnabled       bool
+	TraceBufferSize    int
+	CORSAllowedOrigins []string
 }
 
 // ServiceConfig defines a logical microservice, its handled path prefixes, and upstream addresses.
@@ -56,6 +57,16 @@ func (c *StartupConfig) Validate() error {
 		}
 		if strings.EqualFold(c.AppEnv, "production") && c.AdminKey == "gym-companion-admin-secret-2026" {
 			return errors.New("hardcoded default GATEWAY_ADMIN_KEY is forbidden in production")
+		}
+	}
+	if strings.EqualFold(c.AppEnv, "production") {
+		if len(c.CORSAllowedOrigins) == 0 {
+			return errors.New("CORS_ALLOWED_ORIGINS environment variable is required in production")
+		}
+		for _, origin := range c.CORSAllowedOrigins {
+			if origin == "*" {
+				return errors.New("wildcard '*' in CORS_ALLOWED_ORIGINS is forbidden in production")
+			}
 		}
 	}
 	return nil
@@ -128,20 +139,26 @@ func LoadStartupConfig() (*StartupConfig, error) {
 		}
 	}
 
+	corsOrigins := parseCORSOrigins(os.Getenv("CORS_ALLOWED_ORIGINS"))
+	if len(corsOrigins) == 0 && !strings.EqualFold(appEnv, "production") {
+		corsOrigins = []string{"http://localhost:3000", "http://localhost:5173"}
+	}
+
 	cfg := &StartupConfig{
-		AppEnv:          appEnv,
-		Port:            port,
-		InternalPort:    internalPort,
-		ConfigPath:      configPath,
-		InternalSecret:  internalSecret,
-		TokenTTL:        tokenTTL,
-		WatchInterval:   watchInterval,
-		EnforceTLS:      enforceTLS,
-		AdminHost:       adminHost,
-		AdminPort:       adminPort,
-		AdminKey:        adminKey,
-		AdminEnabled:    adminEnabled,
-		TraceBufferSize: traceBufferSize,
+		AppEnv:             appEnv,
+		Port:               port,
+		InternalPort:       internalPort,
+		ConfigPath:         configPath,
+		InternalSecret:     internalSecret,
+		TokenTTL:           tokenTTL,
+		WatchInterval:      watchInterval,
+		EnforceTLS:         enforceTLS,
+		AdminHost:          adminHost,
+		AdminPort:          adminPort,
+		AdminKey:           adminKey,
+		AdminEnabled:       adminEnabled,
+		TraceBufferSize:    traceBufferSize,
+		CORSAllowedOrigins: corsOrigins,
 	}
 
 	if err := cfg.Validate(); err != nil {
@@ -149,6 +166,21 @@ func LoadStartupConfig() (*StartupConfig, error) {
 	}
 
 	return cfg, nil
+}
+
+func parseCORSOrigins(raw string) []string {
+	if strings.TrimSpace(raw) == "" {
+		return nil
+	}
+	parts := strings.Split(raw, ",")
+	var origins []string
+	for _, p := range parts {
+		origin := strings.TrimRight(strings.TrimSpace(p), "/")
+		if origin != "" {
+			origins = append(origins, origin)
+		}
+	}
+	return origins
 }
 
 func loadEnvFiles() {

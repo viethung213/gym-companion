@@ -17,7 +17,6 @@ import (
 	"connectrpc.com/connect/v2"
 	"connectrpc.com/connect/v2/connecthttp"
 	"github.com/prometheus/client_golang/prometheus/promhttp"
-	"github.com/rs/cors"
 	"github.com/viethung213/gym-companion/internal/coaching"
 	coachingpersistence "github.com/viethung213/gym-companion/internal/coaching/infrastructure/persistence"
 	"github.com/viethung213/gym-companion/internal/notification"
@@ -183,7 +182,7 @@ func run() error {
 	}
 	defer shutdownNotification()
 
-	// Start HTTP Server with ConnectRPC, h2c, and CORS
+	// Start HTTP Server with ConnectRPC and h2c (CORS is enforced at API Gateway perimeter)
 	slog.Info("Starting AI Service", "port", appPort, "protocol", "ConnectRPC + gRPC over h2c")
 	mux := http.NewServeMux()
 
@@ -212,23 +211,8 @@ func run() error {
 	})
 	mux.Handle("/metrics", promhttp.Handler())
 
-	// Wrap multiplexer with CORS middleware
-	corsHandler := cors.New(cors.Options{
-		AllowedOrigins: []string{"*"},
-		AllowedMethods: []string{"GET", "POST", "PUT", "DELETE", "OPTIONS"},
-		AllowedHeaders: []string{
-			"Accept", "Accept-Language", "Content-Type", "Content-Length", "Accept-Encoding",
-			"Authorization", "Connect-Protocol-Version", "Connect-Timeout-Ms",
-			"Connect-Accept-Encoding", "Connect-Content-Encoding", "X-User-Id", "X-GRPC-Web",
-			"X-Locale",
-		},
-		ExposedHeaders:   []string{"Content-Type", "Content-Length", "Connect-Content-Encoding", "Grpc-Status", "Grpc-Message", "Grpc-Status-Details-Bin"},
-		AllowCredentials: true,
-		MaxAge:           7200,
-	}).Handler(mux)
-
-	// Wrap with h2c for unencrypted HTTP/2 support
-	h2cHandler := h2c.NewHandler(corsHandler, &http2.Server{})
+	// Wrap with h2c for unencrypted HTTP/2 support (internal service; CORS is handled by API Gateway)
+	h2cHandler := h2c.NewHandler(mux, &http2.Server{})
 
 	server := &http.Server{
 		Addr:              ":" + appPort,

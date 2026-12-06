@@ -53,16 +53,18 @@ func run() error {
 		"token_ttl", cfg.TokenTTL.String(),
 		"watch_interval", cfg.WatchInterval.String(),
 		"enforce_tls", cfg.EnforceTLS,
+		"cors_allowed_origins", cfg.CORSAllowedOrigins,
 	)
 
 	// Gateway automatically discovers Auth Service upstream from the route config!
 	gw, err := gateway.NewGateway(gateway.Options{
-		ConfigPath:      cfg.ConfigPath,
-		InternalSecret:  cfg.InternalSecret,
-		TokenTTL:        cfg.TokenTTL,
-		WatchInterval:   cfg.WatchInterval,
-		EnforceTLS:      cfg.EnforceTLS,
-		TraceBufferSize: cfg.TraceBufferSize,
+		ConfigPath:         cfg.ConfigPath,
+		InternalSecret:     cfg.InternalSecret,
+		TokenTTL:           cfg.TokenTTL,
+		WatchInterval:      cfg.WatchInterval,
+		EnforceTLS:         cfg.EnforceTLS,
+		TraceBufferSize:    cfg.TraceBufferSize,
+		CORSAllowedOrigins: cfg.CORSAllowedOrigins,
 	})
 	if err != nil {
 		return fmt.Errorf("create gateway instance: %w", err)

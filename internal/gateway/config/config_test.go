@@ -13,6 +13,7 @@ import (
 func TestStartupConfig_DefaultsAndCustomValues(t *testing.T) {
 	t.Setenv("INTERNAL_SECRET", "test-secret")
 	t.Setenv("GATEWAY_ADMIN_KEY", "test-admin-key")
+	t.Setenv("CORS_ALLOWED_ORIGINS", "")
 	// 1. Test Default Values
 	cfg, err := LoadStartupConfig()
 	require.NoError(t, err)
@@ -27,6 +28,7 @@ func TestStartupConfig_DefaultsAndCustomValues(t *testing.T) {
 	assert.Equal(t, "test-admin-key", cfg.AdminKey)
 	assert.True(t, cfg.AdminEnabled)
 	assert.Equal(t, 2000, cfg.TraceBufferSize)
+	assert.Equal(t, []string{"http://localhost:3000", "http://localhost:5173"}, cfg.CORSAllowedOrigins)
 }
 
 func TestStartupConfig_LoadsFromEnvFile(t *testing.T) {
@@ -41,6 +43,7 @@ INTERNAL_SECRET=unit-test-secret-from-env-file
 TOKEN_TTL=45s
 WATCH_INTERVAL=5s
 ENFORCE_TLS=true
+CORS_ALLOWED_ORIGINS=https://fitai.chien204.id.vn/, http://localhost:3000/
 `)
 	require.NoError(t, os.WriteFile(customEnv, envContent, 0o600))
 
@@ -53,6 +56,7 @@ ENFORCE_TLS=true
 	t.Setenv("TOKEN_TTL", "")
 	t.Setenv("WATCH_INTERVAL", "")
 	t.Setenv("ENFORCE_TLS", "")
+	t.Setenv("CORS_ALLOWED_ORIGINS", "")
 
 	cfg, err := LoadStartupConfig()
 	require.NoError(t, err)
@@ -64,6 +68,7 @@ ENFORCE_TLS=true
 	assert.Equal(t, 45*time.Second, cfg.TokenTTL)
 	assert.Equal(t, 5*time.Second, cfg.WatchInterval)
 	assert.True(t, cfg.EnforceTLS)
+	assert.Equal(t, []string{"https://fitai.chien204.id.vn", "http://localhost:3000"}, cfg.CORSAllowedOrigins)
 }
 
 func TestStartupConfig_Validation(t *testing.T) {
@@ -109,22 +114,47 @@ func TestStartupConfig_Validation(t *testing.T) {
 		assert.Contains(t, err.Error(), "forbidden in production")
 	})
 
-	t.Run("succeeds when admin is disabled without GATEWAY_ADMIN_KEY", func(t *testing.T) {
+	t.Run("fails in production when CORS_ALLOWED_ORIGINS is empty", func(t *testing.T) {
 		cfg := &StartupConfig{
 			AppEnv:         "production",
 			InternalSecret: "a-strong-production-internal-secret-key-32bytes",
 			AdminEnabled:   false,
-			AdminKey:       "",
+		}
+		err := cfg.Validate()
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "CORS_ALLOWED_ORIGINS")
+	})
+
+	t.Run("fails in production when CORS_ALLOWED_ORIGINS contains wildcard", func(t *testing.T) {
+		cfg := &StartupConfig{
+			AppEnv:             "production",
+			InternalSecret:     "a-strong-production-internal-secret-key-32bytes",
+			AdminEnabled:       false,
+			CORSAllowedOrigins: []string{"*"},
+		}
+		err := cfg.Validate()
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "forbidden in production")
+	})
+
+	t.Run("succeeds when admin is disabled without GATEWAY_ADMIN_KEY", func(t *testing.T) {
+		cfg := &StartupConfig{
+			AppEnv:             "production",
+			InternalSecret:     "a-strong-production-internal-secret-key-32bytes",
+			AdminEnabled:       false,
+			AdminKey:           "",
+			CORSAllowedOrigins: []string{"https://fitai.chien204.id.vn"},
 		}
 		require.NoError(t, cfg.Validate())
 	})
 
-	t.Run("succeeds when INTERNAL_SECRET and GATEWAY_ADMIN_KEY are provided", func(t *testing.T) {
+	t.Run("succeeds when INTERNAL_SECRET, GATEWAY_ADMIN_KEY, and CORS_ALLOWED_ORIGINS are provided", func(t *testing.T) {
 		cfg := &StartupConfig{
-			AppEnv:         "production",
-			InternalSecret: "a-strong-production-internal-secret-key-32bytes",
-			AdminEnabled:   true,
-			AdminKey:       "a-strong-production-admin-key-32bytes",
+			AppEnv:             "production",
+			InternalSecret:     "a-strong-production-internal-secret-key-32bytes",
+			AdminEnabled:       true,
+			AdminKey:           "a-strong-production-admin-key-32bytes",
+			CORSAllowedOrigins: []string{"https://fitai.chien204.id.vn"},
 		}
 		require.NoError(t, cfg.Validate())
 	})
