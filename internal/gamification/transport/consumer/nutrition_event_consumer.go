@@ -32,6 +32,7 @@ type NutritionEventConsumer struct {
 	handler       NutritionActivityHandler
 	outboxLogRepo port.OutboxLogRepository
 	inbox         appService.ActivityInbox
+	onQueued      func()
 }
 
 func (c *NutritionEventConsumer) WithDLQWriter(writer sharedKafka.MessageWriter) *NutritionEventConsumer {
@@ -91,7 +92,7 @@ func (c *NutritionEventConsumer) ProcessMessage(ctx context.Context, msg *kafka.
 				if id == "" || userID == "" {
 					return errors.New("nutrition event is missing identity")
 				}
-				return enqueueActivity(ctx, c.inbox, appService.PendingNutrition(id, &cmd))
+				return enqueueActivity(ctx, c.inbox, appService.PendingNutrition(id, &cmd), c.onQueued)
 			}
 			if c.handler == nil {
 				return nil

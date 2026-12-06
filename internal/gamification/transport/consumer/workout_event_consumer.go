@@ -22,6 +22,7 @@ type WorkoutEventConsumer struct {
 	coordinator   *appService.ActivityIngestionCoordinator
 	outboxLogRepo port.OutboxLogRepository
 	inbox         appService.ActivityInbox
+	onQueued      func()
 }
 
 func (c *WorkoutEventConsumer) WithDLQWriter(writer sharedKafka.MessageWriter) *WorkoutEventConsumer {
@@ -83,7 +84,7 @@ func (c *WorkoutEventConsumer) ProcessMessage(ctx context.Context, msg *kafka.Me
 				if cmd.SessionID == "" || cmd.UserID == "" {
 					return errors.New("workout event is missing identity")
 				}
-				return enqueueActivity(ctx, c.inbox, appService.PendingWorkout(cmd))
+				return enqueueActivity(ctx, c.inbox, appService.PendingWorkout(cmd), c.onQueued)
 			}
 			return c.coordinator.IngestWorkoutSession(ctx, cmd)
 		},

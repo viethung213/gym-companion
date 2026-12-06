@@ -16,8 +16,10 @@ type DueStreaks interface {
 }
 
 const (
-	streakInboxPruneInterval = time.Hour
-	streakInboxRetention     = 14 * 24 * time.Hour
+	streakActivityPollInterval = 5 * time.Second
+	streakClosingPollInterval  = time.Minute
+	streakInboxPruneInterval   = time.Hour
+	streakInboxRetention       = 14 * 24 * time.Hour
 )
 
 type StreakWorker struct {
@@ -25,6 +27,7 @@ type StreakWorker struct {
 	coordinator *service.ActivityIngestionCoordinator
 	due         DueStreaks
 	days        *service.StreakDays
+	wake        chan struct{}
 	lastPruned  time.Time
 }
 
@@ -32,18 +35,37 @@ func NewStreakWorker(
 	inbox service.ActivityInbox, coordinator *service.ActivityIngestionCoordinator,
 	due DueStreaks, days *service.StreakDays,
 ) *StreakWorker {
-	return &StreakWorker{inbox: inbox, coordinator: coordinator, due: due, days: days}
+	return &StreakWorker{
+		inbox:       inbox,
+		coordinator: coordinator,
+		due:         due,
+		days:        days,
+		wake:        make(chan struct{}, 1),
+	}
+}
+
+// NotifyActivity wakes the activity loop immediately after a new inbox item is persisted.
+func (w *StreakWorker) NotifyActivity() {
+	if w == nil {
+		return
+	}
+	select {
+	case w.wake <- struct{}{}:
+	default:
+	}
 }
 
 func (w *StreakWorker) Start(ctx context.Context) {
 	var running sync.WaitGroup
-	running.Go(func() { pollStreakWork(ctx, "activity", w.processActivity) })
-	pollStreakWork(ctx, "closing", w.processClosing)
+	running.Go(func() { pollStreakWork(ctx, "activity", streakActivityPollInterval, w.wake, w.processActivity) })
+	pollStreakWork(ctx, "closing", streakClosingPollInterval, nil, w.processClosing)
 	running.Wait()
 }
 
-func pollStreakWork(ctx context.Context, name string, process func(context.Context, time.Time)) {
-	ticker := time.NewTicker(3 * time.Second)
+func pollStreakWork(
+	ctx context.Context, name string, interval time.Duration, wake <-chan struct{}, process func(context.Context, time.Time),
+) {
+	ticker := time.NewTicker(interval)
 	defer ticker.Stop()
 	for {
 		func() {
@@ -57,6 +79,7 @@ func pollStreakWork(ctx context.Context, name string, process func(context.Conte
 		select {
 		case <-ctx.Done():
 			return
+		case <-wake:
 		case <-ticker.C:
 		}
 	}
@@ -111,6 +134,8 @@ func (w *StreakWorker) processClosing(ctx context.Context, now time.Time) {
 		if err := w.days.Close(ctx, id, now); err != nil {
 			if recoverErr := service.RecoverStreakActivities(ctx, w.inbox, err); recoverErr != nil {
 				slog.ErrorContext(ctx, "queue streak activity from source", "error", recoverErr)
+			} else if errors.Is(err, service.ErrStreakDayPending) {
+				w.NotifyActivity()
 			}
 			if !errors.Is(err, service.ErrStreakDayPending) {
 				slog.ErrorContext(ctx, "close streak day", "user_id", id, "error", err)

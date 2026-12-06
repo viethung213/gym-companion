@@ -108,15 +108,17 @@ func NewConsumerManager(
 	return mgr
 }
 
-func (m *ConsumerManager) WithActivityInbox(inbox appService.ActivityInbox) *ConsumerManager {
+func (m *ConsumerManager) WithActivityInbox(inbox appService.ActivityInbox, onQueued func()) *ConsumerManager {
 	if m == nil {
 		return nil
 	}
 	if m.workoutEventConsumer != nil {
 		m.workoutEventConsumer.inbox = inbox
+		m.workoutEventConsumer.onQueued = onQueued
 	}
 	if m.nutritionEventConsumer != nil {
 		m.nutritionEventConsumer.inbox = inbox
+		m.nutritionEventConsumer.onQueued = onQueued
 	}
 	return m
 }

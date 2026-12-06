@@ -21,9 +21,14 @@ const (
 
 var errActivityInboxUnavailable = errors.New("streak activity inbox unavailable")
 
-func enqueueActivity(ctx context.Context, inbox appService.ActivityInbox, activity appService.PendingActivity) error {
+func enqueueActivity(
+	ctx context.Context, inbox appService.ActivityInbox, activity appService.PendingActivity, onQueued func(),
+) error {
 	if err := inbox.Put(ctx, activity); err != nil {
 		return fmt.Errorf("%w: %w", errActivityInboxUnavailable, err)
+	}
+	if onQueued != nil {
+		onQueued()
 	}
 	return nil
 }

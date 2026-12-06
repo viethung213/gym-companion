@@ -159,7 +159,7 @@ func Initialize(ctx context.Context, deps ModuleDeps) (handler *gamificationGRPC
 			syncUserSnapshotHandler,
 		)
 		if activityInbox != nil {
-			consumerMgr.WithActivityInbox(activityInbox)
+			consumerMgr.WithActivityInbox(activityInbox, streakWorker.NotifyActivity)
 		}
 	}
 
