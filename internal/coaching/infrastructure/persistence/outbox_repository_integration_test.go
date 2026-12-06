@@ -149,8 +149,9 @@ func TestCoachingOutboxRepository_NodeCrashFailover_Integration(t *testing.T) {
 		require.NoError(t, err)
 	}
 
-	// Node 1 claims with 100ms short lock
-	node1Claimed, err := repo.ClaimBatch(ctx, 5, 100*time.Millisecond)
+	// Node 1 claims with a long lock so CI scheduling jitter cannot expire it
+	// before Node 2's immediate claim check.
+	node1Claimed, err := repo.ClaimBatch(ctx, 5, 30*time.Second)
 	require.NoError(t, err)
 	assert.Len(t, node1Claimed, 5)
 
@@ -161,8 +162,11 @@ func TestCoachingOutboxRepository_NodeCrashFailover_Integration(t *testing.T) {
 	require.NoError(t, err)
 	assert.Len(t, node2Immediate, 0)
 
-	// Wait 150ms for lock expiration
-	time.Sleep(150 * time.Millisecond)
+	// Simulate lock expiration deterministically without wall-clock sleep.
+	require.NoError(t, db.Exec(
+		"UPDATE coaching.outbox SET locked_until = ?",
+		time.Now().UTC().Add(-time.Minute),
+	).Error)
 
 	// Node 2 tries after lock expired -> claims all 5
 	node2Recovered, err := repo.ClaimBatch(ctx, 5, 5*time.Second)
