@@ -264,8 +264,17 @@ func (h *Handler) GetMatch(
 	ctx context.Context,
 	req *solomatchv1message.GetMatchRequest,
 ) (*solomatchv1message.GetMatchResponse, error) {
+	actor, err := middleware.RequireAuthenticated(ctx)
+	if err != nil {
+		return nil, status.Error(codes.Unauthenticated, "user authentication required")
+	}
+	if req.GetMatchId() == "" {
+		return nil, status.Error(codes.InvalidArgument, derror.ErrEmptyMatchID.Error())
+	}
+
 	matchDTO, err := h.getMatchHandler.Handle(ctx, query.GetSoloMatchByIDQuery{
-		MatchID: req.MatchId,
+		MatchID: req.GetMatchId(),
+		UserID:  actor.UserID,
 	})
 	if err != nil {
 		return nil, status.Errorf(codes.Internal, "get match by id: %v", err)

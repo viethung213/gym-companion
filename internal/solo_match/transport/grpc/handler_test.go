@@ -291,3 +291,107 @@ func TestGRPCHandler(t *testing.T) {
 		t.Fatalf("expected nil match when no active match, got err=%v, resp=%+v", err, noActiveResp)
 	}
 }
+
+func TestGetMatchAuthorization(t *testing.T) {
+	now := time.Now().UTC()
+	matchRepo := &mockMatchRepo{matches: make(map[string]*aggregate.SoloMatch)}
+	snapshotRepo := &mockSnapshotRepo{snapshots: make(map[string]*entity.UserSnapshot)}
+
+	p1, err := entity.NewMatchParticipant("p_1", "m_auth", "user_1")
+	if err != nil {
+		t.Fatalf("create participant 1: %v", err)
+	}
+	p2, err := entity.NewMatchParticipant("p_2", "m_auth", "user_2")
+	if err != nil {
+		t.Fatalf("create participant 2: %v", err)
+	}
+	match, err := aggregate.NewSoloMatchWithSource(
+		"m_auth",
+		"ex_1",
+		"Push Up",
+		valueobject.ChallengeTypeReps,
+		[]*entity.MatchParticipant{p1, p2},
+		valueobject.MatchSourceQueue,
+		now,
+	)
+	if err != nil {
+		t.Fatalf("create match: %v", err)
+	}
+	matchRepo.matches["m_auth"] = match
+
+	handler := transportgrpc.NewHandler(
+		nil,
+		nil,
+		nil,
+		query.NewGetSoloMatchByIDHandler(matchRepo, snapshotRepo),
+		nil,
+		snapshotRepo,
+		nil,
+		nil,
+	)
+
+	as := func(userID string) context.Context {
+		return context.WithValue(context.Background(), middleware.UserIDKey, userID)
+	}
+
+	type input struct {
+		ctx     context.Context
+		matchID string
+	}
+	tests := []struct {
+		name string
+		give input
+		want codes.Code
+	}{
+		{
+			name: "rejects unauthenticated caller",
+			give: input{ctx: context.Background(), matchID: "m_auth"},
+			want: codes.Unauthenticated,
+		},
+		{
+			name: "rejects guest caller",
+			give: input{ctx: as("guest"), matchID: "m_auth"},
+			want: codes.Unauthenticated,
+		},
+		{
+			name: "rejects empty match id",
+			give: input{ctx: as("user_1"), matchID: ""},
+			want: codes.InvalidArgument,
+		},
+		{
+			name: "returns not found for unknown match",
+			give: input{ctx: as("user_1"), matchID: "m_missing"},
+			want: codes.NotFound,
+		},
+		{
+			name: "hides match from non-participant",
+			give: input{ctx: as("stranger"), matchID: "m_auth"},
+			want: codes.NotFound,
+		},
+		{
+			name: "allows first participant",
+			give: input{ctx: as("user_1"), matchID: "m_auth"},
+			want: codes.OK,
+		},
+		{
+			name: "allows second participant",
+			give: input{ctx: as("user_2"), matchID: "m_auth"},
+			want: codes.OK,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			resp, err := handler.GetMatch(tt.give.ctx, &solomatchv1message.GetMatchRequest{
+				MatchId: tt.give.matchID,
+			})
+			got := status.Code(err)
+			if got != tt.want {
+				t.Fatalf("got code %v (err=%v), want %v", got, err, tt.want)
+			}
+			if tt.want == codes.OK && (resp == nil || resp.GetMatch().GetMatchId() != tt.give.matchID) {
+				t.Errorf("got resp %+v, want match %s", resp, tt.give.matchID)
+			}
+		})
+	}
+}

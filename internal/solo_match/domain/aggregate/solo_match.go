@@ -301,7 +301,7 @@ func (m *SoloMatch) LeaveBeforeStart(userID string, now time.Time) error {
 	if m.status != valueobject.MatchStatusPendingReady {
 		return derror.ErrMatchNotPendingReady
 	}
-	if !m.hasParticipant(userID) {
+	if !m.HasParticipant(userID) {
 		return derror.ErrParticipantNotFound
 	}
 
@@ -309,7 +309,11 @@ func (m *SoloMatch) LeaveBeforeStart(userID string, now time.Time) error {
 	return nil
 }
 
-func (m *SoloMatch) hasParticipant(userID string) bool {
+// HasParticipant reports whether userID is one of the match participants.
+func (m *SoloMatch) HasParticipant(userID string) bool {
+	if userID == "" {
+		return false
+	}
 	for _, p := range m.participants {
 		if p.UserID() == userID {
 			return true
