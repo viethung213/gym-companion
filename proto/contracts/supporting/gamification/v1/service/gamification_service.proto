@@ -106,14 +106,6 @@ service GamificationService {
     option (google.api.http) = { post: "/api/v1/gamification/shop/redemptions" body: "*" };
   }
 
-  rpc SetAvatarFrame (contracts.supporting.gamification.v1.message.SetAvatarFrameRequest) returns (contracts.supporting.gamification.v1.message.SetAvatarFrameResponse) {
-    option (google.api.http) = { put: "/api/v1/gamification/appearance/me" body: "*" };
-  }
-
-  rpc BatchGetAvatarAppearances (contracts.supporting.gamification.v1.message.BatchGetAvatarAppearancesRequest) returns (contracts.supporting.gamification.v1.message.BatchGetAvatarAppearancesResponse) {
-    option (google.api.http) = { post: "/api/v1/gamification/appearances:batchGet" body: "*" };
-  }
-
   // Điều chỉnh số dư FitCoins thủ công dành cho Quản trị viên (RBAC Admin)
   rpc AdminAdjustCoins (contracts.supporting.gamification.v1.message.AdminAdjustCoinsRequest) returns (contracts.supporting.gamification.v1.message.AdminAdjustCoinsResponse) {
     option (google.api.http) = {

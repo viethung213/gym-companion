@@ -111,21 +111,17 @@ func (f *shopFixture) seed(t *testing.T, days int32, date string, balance int) s
 	return id
 }
 
-func TestPostgresShopRedeemsAtomicallyAndSharesAppearance(t *testing.T) {
+func TestPostgresShopRedeemsAtomically(t *testing.T) {
 	f := newShopFixture(t)
 	ctx := t.Context()
 	user := f.seed(t, 0, "", 100)
-	other := f.seed(t, 0, "", 0)
-	if _, err := f.shop.SetFrame(ctx, other, "relay"); !errors.Is(err, service.ErrFrameNotOwned) {
-		t.Fatalf("SetFrame without ownership got %v, want ErrFrameNotOwned", err)
-	}
 	key := uuid.NewString()
 	var wg sync.WaitGroup
 	receipts := make([]string, 2)
 	errs := make([]error, 2)
 	for i := range receipts {
 		wg.Go(func() {
-			receipts[i], errs[i] = f.shop.Redeem(ctx, user, "avatar-frame-relay", key, 50)
+			receipts[i], errs[i] = f.shop.Redeem(ctx, user, "streak-freeze", key, 30)
 		})
 	}
 	wg.Wait()
@@ -135,26 +131,16 @@ func TestPostgresShopRedeemsAtomicallyAndSharesAppearance(t *testing.T) {
 	if receipts[0] == "" || receipts[0] != receipts[1] {
 		t.Fatalf("concurrent receipts got %v, want the same receipt", receipts)
 	}
-	if _, err := f.shop.Redeem(ctx, user, "streak-freeze", key, 30); !errors.Is(err, service.ErrShopReplay) {
+	if _, err := f.shop.Redeem(ctx, user, "streak-freeze", key, 40); !errors.Is(err, service.ErrShopReplay) {
 		t.Fatalf("changed replay got %v, want ErrShopReplay", err)
+	}
+	if _, err := f.shop.Redeem(ctx, user, "streak-freeze", uuid.NewString(), 30); !errors.Is(err, service.ErrShopOwned) {
+		t.Fatalf("second purchase while owned got %v, want ErrShopOwned", err)
 	}
 	items, _, balance, err := f.shop.Get(ctx, user)
 	mustShop(t, err)
-	if balance != 50 || !items[1].Owned {
-		t.Fatalf("shop got balance %d and items %+v, want balance 50 and owned frame", balance, items)
-	}
-	equipped, err := f.shop.SetFrame(ctx, user, "relay")
-	mustShop(t, err)
-	appearances, err := f.shop.Appearances(ctx, []string{other, user})
-	mustShop(t, err)
-	if appearances[0].ActiveFrame != "" || appearances[1].ActiveFrame != "relay" ||
-		appearances[1].Revision != equipped.Revision {
-		t.Fatalf("public appearances got %+v, want only the owner's equipped frame", appearances)
-	}
-	removed, err := f.shop.SetFrame(ctx, user, "")
-	mustShop(t, err)
-	if removed.ActiveFrame != "" || removed.Revision <= equipped.Revision {
-		t.Fatalf("remove got %+v, want empty frame and a newer version", removed)
+	if balance != 70 || len(items) != 1 || !items[0].Owned {
+		t.Fatalf("shop got balance %d and items %+v, want balance 70 and owned streak freeze", balance, items)
 	}
 }
 

@@ -1,10 +1,7 @@
 CREATE TABLE IF NOT EXISTS gamification.user_shop (
     user_id UUID PRIMARY KEY REFERENCES gamification.user_streak(user_id) ON DELETE CASCADE,
     freeze_acquired_at TIMESTAMPTZ,
-    owned_frame_key TEXT NOT NULL DEFAULT '',
-    active_frame_key TEXT NOT NULL DEFAULT '',
-    appearance_revision BIGINT NOT NULL DEFAULT 0,
-    CHECK (active_frame_key = '' OR active_frame_key = owned_frame_key)
+    freeze_price BIGINT NOT NULL DEFAULT 30
 );
 
 CREATE TABLE IF NOT EXISTS gamification.shop_redemptions (
@@ -35,7 +32,6 @@ CREATE INDEX IF NOT EXISTS idx_gamification_streak_activity_due
     ON gamification.streak_activity_inbox (retry_at, occurred_at)
     WHERE processed_at IS NULL;
 
-ALTER TABLE gamification.user_shop ADD COLUMN IF NOT EXISTS freeze_price BIGINT NOT NULL DEFAULT 30;
 ALTER TABLE gamification.streak_activity_inbox ADD COLUMN IF NOT EXISTS attempts INT NOT NULL DEFAULT 0;
 ALTER TABLE gamification.streak_activity_inbox ADD COLUMN IF NOT EXISTS last_error TEXT;
 

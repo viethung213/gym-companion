@@ -13,22 +13,20 @@ import (
 )
 
 const (
-	relayFrame        = "relay"
+	streakFreezeSKU   = "streak-freeze"
 	streakFreezePrice = 30
 )
 
 var (
-	ErrShopItem      = errors.New("unknown shop item")
-	ErrShopOwned     = errors.New("shop item already owned")
-	ErrShopPrice     = errors.New("shop price changed")
-	ErrShopReplay    = errors.New("request key already used for a different purchase")
-	ErrFrameNotOwned = errors.New("avatar frame is not owned")
+	ErrShopItem   = errors.New("unknown shop item")
+	ErrShopOwned  = errors.New("shop item already owned")
+	ErrShopPrice  = errors.New("shop price changed")
+	ErrShopReplay = errors.New("request key already used for a different purchase")
 )
 
 type ShopItem struct {
 	SKU   string
 	Price int64
-	Frame string
 	Owned bool
 }
 
@@ -36,9 +34,6 @@ type ShopAccount struct {
 	UserID           string
 	FreezeAcquiredAt *time.Time
 	FreezePrice      int64
-	OwnedFrame       string
-	ActiveFrame      string
-	Revision         int64
 }
 
 type ShopOrder struct {
@@ -59,7 +54,7 @@ type CoinCreditor interface {
 }
 
 type ShopRepository interface {
-	GetAccounts(context.Context, []string) (map[string]ShopAccount, error)
+	GetAccount(context.Context, string) (ShopAccount, error)
 	GetOverview(context.Context, string) (ShopAccount, int64, error)
 	SaveAccount(context.Context, ShopAccount) error
 	FindOrder(context.Context, string, string) (*ShopOrder, error)
@@ -117,24 +112,16 @@ func (s *Shop) Redeem(ctx context.Context, userID, sku, key string, expectedPric
 		if err != nil {
 			return err
 		}
-		reason := vo.ReasonSpendStreakFreeze
-		if item.Frame != "" {
-			reason = vo.ReasonSpendCosmetic
-		}
 		result, err := s.spend.Handle(txCtx, command.SpendCoinsCommand{
-			UserID: userID, Amount: item.Price, Reason: reason, ReferenceID: &item.SKU,
+			UserID: userID, Amount: item.Price, Reason: vo.ReasonSpendStreakFreeze, ReferenceID: &item.SKU,
 			IdempotencyKey: "shop:" + key, SpentAt: time.Now().UTC(),
 		})
 		if err != nil {
 			return err
 		}
-		if item.Frame == "" {
-			acquired := time.Now().UTC()
-			account.FreezeAcquiredAt = &acquired
-			account.FreezePrice = item.Price
-		} else {
-			account.OwnedFrame = item.Frame
-		}
+		acquired := time.Now().UTC()
+		account.FreezeAcquiredAt = &acquired
+		account.FreezePrice = item.Price
 		if err := s.repo.SaveAccount(txCtx, account); err != nil {
 			return err
 		}
@@ -144,46 +131,6 @@ func (s *Shop) Redeem(ctx context.Context, userID, sku, key string, expectedPric
 		})
 	})
 	return receipt, err
-}
-
-func (s *Shop) SetFrame(ctx context.Context, userID, key string) (ShopAccount, error) {
-	var result ShopAccount
-	err := s.tx.WithTransaction(ctx, func(txCtx context.Context) error {
-		if _, err := s.streaks.FindByIDForUpdate(txCtx, userID); err != nil {
-			return fmt.Errorf("lock avatar appearance: %w", err)
-		}
-		account, err := s.account(txCtx, userID)
-		if err != nil {
-			return err
-		}
-		if key != "" && account.OwnedFrame != key {
-			return ErrFrameNotOwned
-		}
-		if account.ActiveFrame != key {
-			account.ActiveFrame = key
-			account.Revision++
-			if err := s.repo.SaveAccount(txCtx, account); err != nil {
-				return err
-			}
-		}
-		result = account
-		return nil
-	})
-	return result, err
-}
-
-func (s *Shop) Appearances(ctx context.Context, userIDs []string) ([]ShopAccount, error) {
-	accounts, err := s.repo.GetAccounts(ctx, userIDs)
-	if err != nil {
-		return nil, err
-	}
-	result := make([]ShopAccount, 0, len(userIDs))
-	for _, id := range userIDs {
-		account := accounts[id]
-		account.UserID = id
-		result = append(result, account)
-	}
-	return result, nil
 }
 
 func (s *Shop) ConsumeFreeze(ctx context.Context, userID string, cutoff time.Time) (*FreezeCredit, error) {
@@ -221,16 +168,14 @@ func (s *Shop) RestoreFreeze(
 }
 
 func (s *Shop) account(ctx context.Context, userID string) (ShopAccount, error) {
-	accounts, err := s.repo.GetAccounts(ctx, []string{userID})
-	account := accounts[userID]
+	account, err := s.repo.GetAccount(ctx, userID)
 	account.UserID = userID
 	return account, err
 }
 
 func shopItems(account ShopAccount) []ShopItem {
 	return []ShopItem{
-		{SKU: "streak-freeze", Price: streakFreezePrice, Owned: account.FreezeAcquiredAt != nil},
-		{SKU: "avatar-frame-relay", Price: 50, Frame: relayFrame, Owned: account.OwnedFrame == relayFrame},
+		{SKU: streakFreezeSKU, Price: streakFreezePrice, Owned: account.FreezeAcquiredAt != nil},
 	}
 }
 

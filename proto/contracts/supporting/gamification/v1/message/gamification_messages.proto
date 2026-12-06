@@ -163,32 +163,23 @@ message ListTransactionsResponse {
   string next_cursor = 2;
 }
 
-// Request / Response cho API SpendCoins
+// Request / Response cho API Shop
 enum ShopReward {
   SHOP_REWARD_UNSPECIFIED = 0;
   SHOP_REWARD_STREAK_FREEZE = 1;
-  SHOP_REWARD_AVATAR_FRAME = 2;
 }
 
 message ShopItem {
   string sku = 1;
   ShopReward reward = 2;
   int64 price = 3;
-  string frame_key = 4;
-  bool owned = 5;
-}
-
-message AvatarAppearance {
-  string user_id = 1;
-  string frame_key = 2;
-  int64 revision = 3;
+  bool owned = 4;
 }
 
 message GetShopRequest {}
 message GetShopResponse {
   int64 balance = 1;
   repeated ShopItem items = 2;
-  AvatarAppearance appearance = 3;
 }
 
 message RedeemShopItemRequest {
@@ -198,11 +189,7 @@ message RedeemShopItemRequest {
 }
 message RedeemShopItemResponse { string transaction_id = 1; }
 
-message SetAvatarFrameRequest { string frame_key = 1; }
-message SetAvatarFrameResponse { AvatarAppearance appearance = 1; }
-
-message BatchGetAvatarAppearancesRequest { repeated string user_ids = 1; }
-message BatchGetAvatarAppearancesResponse { repeated AvatarAppearance appearances = 1; }
+// Request / Response cho API SpendCoins
 
 message SpendCoinsRequest {
   int64 amount = 1;
