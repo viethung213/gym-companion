@@ -4,6 +4,7 @@ import (
 	"errors"
 	"os"
 	"testing"
+	"time"
 
 	"github.com/viethung213/gym-companion/internal/notification/infrastructure/config"
 )
@@ -23,6 +24,8 @@ func TestLoadConfig_Success(t *testing.T) {
 	os.Setenv("SMTP_PASSWORD", "apppassword123")
 	os.Setenv("SMTP_FROM_EMAIL", "testuser@gmail.com")
 	os.Setenv("SMTP_FROM_NAME", "Gym Companion")
+	os.Setenv("SMTP_DISABLE_AUTH", "true")
+	os.Setenv("SMTP_TIMEOUT", "10s")
 	os.Setenv("SMS_PROVIDER", "twilio")
 	os.Setenv("TWILIO_ACCOUNT_SID", "AC123456")
 	os.Setenv("TWILIO_AUTH_TOKEN", "auth-token-xyz")
@@ -45,6 +48,8 @@ func TestLoadConfig_Success(t *testing.T) {
 		os.Unsetenv("SMTP_PASSWORD")
 		os.Unsetenv("SMTP_FROM_EMAIL")
 		os.Unsetenv("SMTP_FROM_NAME")
+		os.Unsetenv("SMTP_DISABLE_AUTH")
+		os.Unsetenv("SMTP_TIMEOUT")
 		os.Unsetenv("SMS_PROVIDER")
 		os.Unsetenv("TWILIO_ACCOUNT_SID")
 		os.Unsetenv("TWILIO_AUTH_TOKEN")
@@ -99,6 +104,12 @@ func TestLoadConfig_Success(t *testing.T) {
 	}
 	if got, want := cfg.SMTPFromName, "Gym Companion"; got != want {
 		t.Errorf("got SMTPFromName %s, want %s", got, want)
+	}
+	if got, want := cfg.SMTPDisableAuth, true; got != want {
+		t.Errorf("got SMTPDisableAuth %v, want %v", got, want)
+	}
+	if got, want := cfg.SMTPTimeout, 10*time.Second; got != want {
+		t.Errorf("got SMTPTimeout %v, want %v", got, want)
 	}
 
 	// SMS config: Twilio should be loaded, Infobip should NOT be loaded
