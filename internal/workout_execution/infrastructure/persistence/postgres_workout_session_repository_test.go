@@ -129,6 +129,29 @@ func TestPostgresWorkoutSessionRepository_Integration(t *testing.T) {
 	if err != nil || len(history) != 1 {
 		t.Errorf("FindHistoryByUserID failed: err=%v, len=%d", err, len(history))
 	}
+
+	// 7. Share session and verify is_shared is persisted
+	completed, err := repo.FindByID(ctx, sessID)
+	if err != nil || completed == nil {
+		t.Fatalf("FindByID after complete failed: err=%v, session=%v", err, completed)
+	}
+	if err := completed.Share("Great workout!", nil, "PUBLIC", "Bench Press", 1); err != nil {
+		t.Fatalf("Share failed: %v", err)
+	}
+	if err := repo.Save(ctx, completed); err != nil {
+		t.Fatalf("Save shared session failed: %v", err)
+	}
+
+	reloaded, err := repo.FindByID(ctx, sessID)
+	if err != nil || reloaded == nil {
+		t.Fatalf("FindByID after share failed: err=%v, session=%v", err, reloaded)
+	}
+	if !reloaded.IsShared() {
+		t.Errorf("got IsShared() = %v, want true", reloaded.IsShared())
+	}
+	if err := reloaded.Share("Duplicate share", nil, "PUBLIC", "Bench Press", 1); !errors.Is(err, derror.ErrSessionAlreadyShared) {
+		t.Errorf("got second Share err = %v, want %v", err, derror.ErrSessionAlreadyShared)
+	}
 }
 
 func TestPostgresPersonalRecordRepository_Integration(t *testing.T) {
