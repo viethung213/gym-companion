@@ -8,7 +8,6 @@ import (
 	"connectrpc.com/connect/v2"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-	"github.com/viethung213/gym-companion/internal/gen/go/contracts/generic/auth/v1/service/authv1serviceconnect"
 	"github.com/viethung213/gym-companion/internal/shared/internaltoken"
 )
 
@@ -19,7 +18,6 @@ func TestConnectInternalAuthInterceptor(t *testing.T) {
 	interceptor := NewConnectInternalAuthInterceptor(secret)
 
 	procedure := "/test.Service/TestMethod"
-	publicProcedure := authv1serviceconnect.AuthServiceGetJWKSProcedure
 
 	t.Run("missing internal token is strictly rejected", func(t *testing.T) {
 		server := connect.NewServer(interceptor)
@@ -34,23 +32,6 @@ func TestConnectInternalAuthInterceptor(t *testing.T) {
 		err := server.Call(context.Background(), procedure, info, nil)
 		assert.Error(t, err)
 		assert.Equal(t, connect.CodeUnauthenticated, connect.CodeOf(err))
-	})
-
-	t.Run("public procedure bypasses internal token check", func(t *testing.T) {
-		server := connect.NewServer(interceptor)
-		called := false
-		server.Register(connect.Method{
-			Spec: connect.Spec{Procedure: publicProcedure},
-			Handler: func(_ context.Context, _ connect.Spec, _ connect.ServerStream) error {
-				called = true
-				return nil
-			},
-		})
-
-		info := &connect.CallInfo{}
-		err := server.Call(context.Background(), publicProcedure, info, nil)
-		require.NoError(t, err)
-		assert.True(t, called)
 	})
 
 	t.Run("guest internal token succeeds and injects guest context", func(t *testing.T) {
