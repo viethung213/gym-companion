@@ -219,6 +219,8 @@ func (s *StreakDays) reallocateFreeze(
 }
 
 // VerifyBefore checks external activity sources for missed days before opening a transaction.
+// At most 3 days are checked (the first two missed days after LastCoveredDate plus the day before
+// activityDate) so a dormant user returning after months never triggers an unbounded RPC loop.
 func (s *StreakDays) VerifyBefore(
 	ctx context.Context, userID, before string, now time.Time,
 ) error {
@@ -226,28 +228,30 @@ func (s *StreakDays) VerifyBefore(
 	if err != nil {
 		return fmt.Errorf("read streak before activity: %w", err)
 	}
-	if streak == nil {
+	if streak == nil || (streak.LastResolvedDate() != "" && before <= streak.LastResolvedDate()) {
 		return nil
 	}
-	if streak.LastResolvedDate() != "" && before <= streak.LastResolvedDate() {
-		return nil
+	target, err := time.Parse(time.DateOnly, before)
+	if err != nil {
+		return fmt.Errorf("parse activity date: %w", err)
 	}
 	if streak.CurrentStreak() == 0 {
-		day, parseErr := time.Parse(time.DateOnly, before)
-		if parseErr != nil {
-			return fmt.Errorf("parse activity date: %w", parseErr)
-		}
-		previous := day.AddDate(0, 0, -1)
+		previous := target.AddDate(0, 0, -1)
 		if streak.LastCoveredDate() < previous.Format(time.DateOnly) {
-			return s.ensurePriorDayApplied(ctx, userID, previous, day)
+			return s.ensurePriorDayApplied(ctx, userID, previous, target)
 		}
 		return nil
 	}
-	covered, parseErr := time.Parse(time.DateOnly, streak.LastCoveredDate())
-	if parseErr != nil {
-		return fmt.Errorf("parse last covered date: %w", parseErr)
+	covered, err := time.Parse(time.DateOnly, streak.LastCoveredDate())
+	if err != nil {
+		return fmt.Errorf("parse last covered date: %w", err)
 	}
-	for day := covered.AddDate(0, 0, 1); day.Format(time.DateOnly) < before; day = day.AddDate(0, 0, 1) {
+	var lastChecked time.Time
+	for offset := 1; offset <= 2; offset++ {
+		day := covered.AddDate(0, 0, offset)
+		if !day.Before(target) {
+			return nil
+		}
 		cutoff := day.AddDate(0, 0, 1)
 		if now.Before(cutoff.Add(DayCloseGrace)) {
 			return ErrStreakDayPending
@@ -255,6 +259,13 @@ func (s *StreakDays) VerifyBefore(
 		if verifyErr := s.ensurePriorDayApplied(ctx, userID, day, cutoff); verifyErr != nil {
 			return verifyErr
 		}
+		lastChecked = day
+	}
+	if previous := target.AddDate(0, 0, -1); previous.After(lastChecked) {
+		if now.Before(target.Add(DayCloseGrace)) {
+			return ErrStreakDayPending
+		}
+		return s.ensurePriorDayApplied(ctx, userID, previous, target)
 	}
 	return nil
 }

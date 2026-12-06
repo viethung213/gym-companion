@@ -248,31 +248,36 @@ func (s *Shop) account(ctx context.Context, userID string) (ShopAccount, error) 
 func buildShopItems(account ShopAccount) []ShopItem {
 	items := make([]ShopItem, 0, len(shopCatalog))
 	for _, entry := range shopCatalog {
-		items = append(items, ShopItem{
-			SKU:    entry.sku,
-			Reward: entry.reward,
-			Price:  entry.price,
-			Reason: entry.reason,
-			Owned:  entry.isOwned(account),
-		})
+		items = append(items, entry.toItem(account))
 	}
 	return items
 }
 
 func resolveShopItem(account ShopAccount, sku string, expectedPrice int64) (ShopItem, error) {
-	for _, item := range buildShopItems(account) {
-		if item.SKU != sku {
+	for _, entry := range shopCatalog {
+		if entry.sku != sku {
 			continue
 		}
-		if expectedPrice != item.Price {
+		if expectedPrice != entry.price {
 			return ShopItem{}, ErrShopPrice
 		}
+		item := entry.toItem(account)
 		if item.Owned {
 			return ShopItem{}, ErrShopOwned
 		}
 		return item, nil
 	}
 	return ShopItem{}, ErrShopItem
+}
+
+func (e shopCatalogEntry) toItem(account ShopAccount) ShopItem {
+	return ShopItem{
+		SKU:    e.sku,
+		Reward: e.reward,
+		Price:  e.price,
+		Reason: e.reason,
+		Owned:  e.isOwned(account),
+	}
 }
 
 func grantShopReward(account *ShopAccount, item ShopItem, now time.Time) error {

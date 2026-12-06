@@ -25,15 +25,14 @@ CREATE TABLE IF NOT EXISTS gamification.streak_activity_inbox (
     occurred_at TIMESTAMPTZ NOT NULL,
     payload JSONB NOT NULL,
     retry_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    processed_at TIMESTAMPTZ
+    processed_at TIMESTAMPTZ,
+    attempts INT NOT NULL DEFAULT 0,
+    last_error TEXT
 );
 
 CREATE INDEX IF NOT EXISTS idx_gamification_streak_activity_due
     ON gamification.streak_activity_inbox (retry_at, occurred_at)
     WHERE processed_at IS NULL;
-
-ALTER TABLE gamification.streak_activity_inbox ADD COLUMN IF NOT EXISTS attempts INT NOT NULL DEFAULT 0;
-ALTER TABLE gamification.streak_activity_inbox ADD COLUMN IF NOT EXISTS last_error TEXT;
 
 CREATE TABLE IF NOT EXISTS gamification.streak_day_resolutions (
     user_id UUID NOT NULL REFERENCES gamification.user_streak(user_id) ON DELETE CASCADE,
