@@ -6,7 +6,6 @@ import (
 	"fmt"
 
 	"connectrpc.com/connect/v2"
-	"github.com/viethung213/gym-companion/internal/gen/go/contracts/generic/auth/v1/service/authv1serviceconnect"
 	"github.com/viethung213/gym-companion/internal/shared/internaltoken"
 )
 
@@ -31,11 +30,6 @@ func NewConnectInternalAuthInterceptor(secret string) connect.ServerInterceptor 
 			}
 			if reqID != "" {
 				ctx = context.WithValue(ctx, RequestIDKey, reqID)
-			}
-
-			// Public procedures defined in proto contracts (e.g. GetJWKS) do not require internal token
-			if spec.Procedure == authv1serviceconnect.AuthServiceGetJWKSProcedure {
-				return next(ctx, spec, stream)
 			}
 
 			if tokenStr == "" {
