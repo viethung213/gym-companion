@@ -53,28 +53,28 @@ func (r *PasswordResetTokenRepository) Save(ctx context.Context, token *entity.P
 	return nil
 }
 
-// FindByToken retrieves a reset token record by its token string.
-func (r *PasswordResetTokenRepository) FindByToken(ctx context.Context, token string) (*entity.PasswordResetToken, error) {
+// FindByToken retrieves a reset token record by its hashed token digest.
+func (r *PasswordResetTokenRepository) FindByToken(ctx context.Context, tokenHash string) (*entity.PasswordResetToken, error) {
 	var m PasswordResetTokenModel
-	err := GetDB(ctx, r.db).Where("token = ?", token).First(&m).Error
+	err := GetDB(ctx, r.db).Where("token = ?", tokenHash).First(&m).Error
 	if err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return nil, derror.ErrNotFound
 		}
-		return nil, fmt.Errorf("failed to find password reset token: %w", err)
+		return nil, fmt.Errorf("find password reset token: %w", err)
 	}
 	return m.ToDomain(), nil
 }
 
-// FindByTokenForUpdate retrieves a reset token record with row-level lock (SELECT FOR UPDATE).
-func (r *PasswordResetTokenRepository) FindByTokenForUpdate(ctx context.Context, token string) (*entity.PasswordResetToken, error) {
+// FindByTokenForUpdate retrieves a reset token record with row-level lock (SELECT FOR UPDATE) by its hashed token digest.
+func (r *PasswordResetTokenRepository) FindByTokenForUpdate(ctx context.Context, tokenHash string) (*entity.PasswordResetToken, error) {
 	var m PasswordResetTokenModel
-	err := GetDB(ctx, r.db).Clauses(clause.Locking{Strength: "UPDATE"}).Where("token = ?", token).First(&m).Error
+	err := GetDB(ctx, r.db).Clauses(clause.Locking{Strength: "UPDATE"}).Where("token = ?", tokenHash).First(&m).Error
 	if err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return nil, derror.ErrNotFound
 		}
-		return nil, fmt.Errorf("failed to find password reset token for update: %w", err)
+		return nil, fmt.Errorf("find password reset token for update: %w", err)
 	}
 	return m.ToDomain(), nil
 }

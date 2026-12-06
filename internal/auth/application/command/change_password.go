@@ -20,28 +20,42 @@ type ChangePasswordCommand struct {
 
 // ChangePasswordResult contains result of change password operation.
 type ChangePasswordResult struct {
-	Success bool
-	Message string
+	Success      bool
+	Message      string
+	AccessToken  string
+	RefreshToken string
 }
 
 // ChangePasswordHandler handles password change for authenticated users.
 type ChangePasswordHandler struct {
-	userRepo repository.UserRepository
-	hasher   port.Hasher
+	userRepo     repository.UserRepository
+	hasher       port.Hasher
+	sessionRepo  port.SessionRepository
+	keyRepo      port.KeyRepository
+	tokenService port.TokenService
+	txManager    port.TxManager
 }
 
 // NewChangePasswordHandler creates a new ChangePasswordHandler.
 func NewChangePasswordHandler(
 	userRepo repository.UserRepository,
 	hasher port.Hasher,
+	sessionRepo port.SessionRepository,
+	keyRepo port.KeyRepository,
+	tokenService port.TokenService,
+	txManager port.TxManager,
 ) *ChangePasswordHandler {
 	return &ChangePasswordHandler{
-		userRepo: userRepo,
-		hasher:   hasher,
+		userRepo:     userRepo,
+		hasher:       hasher,
+		sessionRepo:  sessionRepo,
+		keyRepo:      keyRepo,
+		tokenService: tokenService,
+		txManager:    txManager,
 	}
 }
 
-// Handle executes the password change verifying the current old password.
+// Handle executes the password change, revokes all prior sessions, and issues fresh tokens.
 func (h *ChangePasswordHandler) Handle(ctx context.Context, cmd ChangePasswordCommand) (*ChangePasswordResult, error) {
 	if cmd.UserID == "" {
 		return nil, derror.ErrUnauthorized
@@ -73,14 +87,43 @@ func (h *ChangePasswordHandler) Handle(ctx context.Context, cmd ChangePasswordCo
 		return nil, fmt.Errorf("invalid hashed password: %w", err)
 	}
 
+	activeKey, err := h.keyRepo.GetActiveKey(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("retrieve active key: %w", err)
+	}
+
+	accessToken, _, err := h.tokenService.GenerateAccessToken(ctx, user, activeKey.ID)
+	if err != nil {
+		return nil, fmt.Errorf("generate access token: %w", err)
+	}
+
+	refreshToken, expiresAt, err := h.tokenService.GenerateRefreshToken(ctx, user)
+	if err != nil {
+		return nil, fmt.Errorf("generate refresh token: %w", err)
+	}
+
 	user.UpdatePassword(hashedVO.Value())
 
-	if err := h.userRepo.Update(ctx, user); err != nil {
-		return nil, fmt.Errorf("update user password: %w", err)
+	err = h.txManager.WithTransaction(ctx, func(txCtx context.Context) error {
+		if err := h.userRepo.Update(txCtx, user); err != nil {
+			return fmt.Errorf("update user password: %w", err)
+		}
+		if err := h.sessionRepo.DeleteAllByUserID(txCtx, user.ID()); err != nil {
+			return fmt.Errorf("revoke user sessions: %w", err)
+		}
+		if err := h.sessionRepo.Save(txCtx, refreshToken, user.ID(), expiresAt); err != nil {
+			return fmt.Errorf("save new session: %w", err)
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, err
 	}
 
 	return &ChangePasswordResult{
-		Success: true,
-		Message: "Đổi mật khẩu thành công",
+		Success:      true,
+		Message:      "Đổi mật khẩu thành công",
+		AccessToken:  accessToken,
+		RefreshToken: refreshToken,
 	}, nil
 }

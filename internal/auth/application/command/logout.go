@@ -35,6 +35,13 @@ func (h *LogoutHandler) Handle(ctx context.Context, cmd LogoutCommand) error {
 		return apperror.ErrUnauthorized
 	}
 
+	if sess.FamilyID != "" {
+		if err := h.sessRepo.DeleteByFamilyID(ctx, sess.FamilyID); err != nil {
+			return fmt.Errorf("revoke session family: %w", err)
+		}
+		return nil
+	}
+
 	if err := h.sessRepo.Delete(ctx, cmd.RefreshToken); err != nil {
 		return fmt.Errorf("revoke session: %w", err)
 	}

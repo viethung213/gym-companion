@@ -159,9 +159,20 @@ type mockSessionRepo struct {
 }
 
 func (m *mockSessionRepo) Save(ctx context.Context, token string, userID string, expiresAt time.Time) error {
+	return m.SaveInFamily(ctx, token, userID, "family-"+token, expiresAt)
+}
+
+func (m *mockSessionRepo) SaveInFamily(
+	ctx context.Context,
+	token string,
+	userID string,
+	familyID string,
+	expiresAt time.Time,
+) error {
 	m.sessions[token] = &port.SessionRecord{
 		Token:     token,
 		UserID:    userID,
+		FamilyID:  familyID,
 		CreatedAt: time.Now(),
 		ExpiresAt: expiresAt,
 	}
@@ -176,8 +187,31 @@ func (m *mockSessionRepo) FindByToken(ctx context.Context, token string) (*port.
 	return s, nil
 }
 
+func (m *mockSessionRepo) FindByTokenForUpdate(ctx context.Context, token string) (*port.SessionRecord, error) {
+	return m.FindByToken(ctx, token)
+}
+
+func (m *mockSessionRepo) Revoke(ctx context.Context, token string, revokedAt time.Time) error {
+	s, ok := m.sessions[token]
+	if !ok {
+		return apperror.ErrSessionNotFound
+	}
+	ts := revokedAt.UTC()
+	s.RevokedAt = &ts
+	return nil
+}
+
 func (m *mockSessionRepo) Delete(ctx context.Context, token string) error {
 	delete(m.sessions, token)
+	return nil
+}
+
+func (m *mockSessionRepo) DeleteByFamilyID(ctx context.Context, familyID string) error {
+	for k, v := range m.sessions {
+		if v.FamilyID == familyID {
+			delete(m.sessions, k)
+		}
+	}
 	return nil
 }
 

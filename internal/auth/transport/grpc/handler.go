@@ -475,8 +475,10 @@ func (h *GRPCHandler) ChangePassword(
 		return nil, status.Errorf(codes.InvalidArgument, "đổi mật khẩu thất bại: %v", err)
 	}
 	return &authv1message.ChangePasswordResponse{
-		Success: res.Success,
-		Message: res.Message,
+		Success:      res.Success,
+		Message:      res.Message,
+		AccessToken:  res.AccessToken,
+		RefreshToken: res.RefreshToken,
 	}, nil
 }
 
