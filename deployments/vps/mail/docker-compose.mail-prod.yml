@@ -1,0 +1,63 @@
+# =============================================================================
+# STALWART MAIL SERVER - Self-hosted SMTP + Web Admin UI (Production với Domain)
+# =============================================================================
+# Cách chạy (từ thư mục deployments/vps):
+#   docker compose -f mail/docker-compose.mail-prod.yml up -d
+#
+# Xem mật khẩu admin khởi tạo lần đầu:
+#   docker logs fitai-stalwart 2>&1 | grep -i "password"
+#
+# Truy cập Web Admin UI an toàn từ máy cá nhân qua SSH Tunnel:
+#   ssh -L 8085:127.0.0.1:8085 <user>@<vps-ip>
+#   Sau đó mở trình duyệt: http://localhost:8085
+# =============================================================================
+
+x-logging: &default-logging
+  logging:
+    driver: "json-file"
+    options:
+      max-size: "10m"
+      max-file: "3"
+
+services:
+  stalwart:
+    image: stalwartlabs/stalwart:latest
+    container_name: fitai-stalwart
+    hostname: ${MAIL_HOSTNAME:-mail.yourdomain.com}
+    restart: unless-stopped
+    environment:
+      # Bắt buộc khi chạy sau Nginx HTTPS để OIDC/Web UI khớp đúng origin https://
+      STALWART_PUBLIC_URL: "https://${MAIL_HOSTNAME:-mail.yourdomain.com}"
+    ports:
+      - "25:25"               # SMTP Server-to-Server (bắt buộc để gửi/nhận Internet)
+      - "587:587"             # SMTP Submission (STARTTLS - fitai-core kết nối vào đây)
+      - "465:465"             # SMTPS (Implicit TLS)
+      - "993:993"             # IMAPS (Tùy chọn: đăng nhập xem hộp thư trên Thunderbird/Mail app)
+      # Web Admin UI chỉ bind 127.0.0.1 (truy cập qua SSH tunnel hoặc Reverse Proxy HTTPS)
+      - "127.0.0.1:8085:8080"
+      # Nếu VPS chưa dùng port 80/443 cho Nginx/Caddy và muốn Stalwart tự cấp Let's Encrypt:
+      # - "80:80"
+      # - "443:443"
+    volumes:
+      # Stalwart v1.x tách riêng thư mục cấu hình (/etc/stalwart) và dữ liệu (/var/lib/stalwart)
+      - stalwart-etc:/etc/stalwart
+      - stalwart-data:/var/lib/stalwart
+      # Tái sử dụng chứng chỉ Let's Encrypt từ stack fitai-tls (tự động gia hạn)
+      - fitai-tls-certificates:/etc/letsencrypt:ro
+    networks:
+      - fitai-network
+    <<: *default-logging
+
+volumes:
+  stalwart-etc:
+    name: fitai-stalwart-etc
+  stalwart-data:
+    name: fitai-stalwart-data
+  fitai-tls-certificates:
+    external: true
+    name: fitai-tls_certificates
+
+networks:
+  fitai-network:
+    external: true
+    name: fitai-network

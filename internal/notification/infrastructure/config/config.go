@@ -3,7 +3,9 @@ package config
 import (
 	"errors"
 	"os"
+	"strconv"
 	"strings"
+	"time"
 )
 
 var ErrMissingEmailProvider = errors.New("EMAIL_PROVIDER environment variable is required")
@@ -21,12 +23,14 @@ type Config struct {
 	EmailProvider string
 
 	// Gmail / SMTP configuration (chỉ đọc khi EmailProvider là "smtp" hoặc "gmail")
-	SMTPHost      string
-	SMTPPort      string
-	SMTPUsername  string
-	SMTPPassword  string
-	SMTPFromEmail string
-	SMTPFromName  string
+	SMTPHost        string
+	SMTPPort        string
+	SMTPUsername    string
+	SMTPPassword    string
+	SMTPFromEmail   string
+	SMTPFromName    string
+	SMTPDisableAuth bool
+	SMTPTimeout     time.Duration
 
 	// SMS Provider selection ("twilio", "infobip", or "mock")
 	SMSProvider string
@@ -73,6 +77,12 @@ func LoadConfig() (Config, error) {
 		cfg.SMTPPassword = os.Getenv("SMTP_PASSWORD")
 		cfg.SMTPFromEmail = os.Getenv("SMTP_FROM_EMAIL")
 		cfg.SMTPFromName = os.Getenv("SMTP_FROM_NAME")
+		if v, err := strconv.ParseBool(strings.TrimSpace(os.Getenv("SMTP_DISABLE_AUTH"))); err == nil {
+			cfg.SMTPDisableAuth = v
+		}
+		if d, err := time.ParseDuration(strings.TrimSpace(os.Getenv("SMTP_TIMEOUT"))); err == nil && d > 0 {
+			cfg.SMTPTimeout = d
+		}
 	case "mock":
 	}
 
