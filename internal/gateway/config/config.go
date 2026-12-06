@@ -22,6 +22,7 @@ type StartupConfig struct {
 	TokenTTL        time.Duration
 	WatchInterval   time.Duration
 	EnforceTLS      bool
+	AdminHost       string
 	AdminPort       string
 	AdminKey        string
 	AdminEnabled    bool
@@ -48,6 +49,14 @@ func (c *StartupConfig) Validate() error {
 	}
 	if strings.EqualFold(c.AppEnv, "production") && c.InternalSecret == "gym-companion-internal-secret-2026-key" {
 		return errors.New("hardcoded default INTERNAL_SECRET is forbidden in production")
+	}
+	if c.AdminEnabled {
+		if c.AdminKey == "" {
+			return errors.New("GATEWAY_ADMIN_KEY environment variable is required when gateway admin is enabled")
+		}
+		if strings.EqualFold(c.AppEnv, "production") && c.AdminKey == "gym-companion-admin-secret-2026" {
+			return errors.New("hardcoded default GATEWAY_ADMIN_KEY is forbidden in production")
+		}
 	}
 	return nil
 }
@@ -94,15 +103,17 @@ func LoadStartupConfig() (*StartupConfig, error) {
 
 	enforceTLS := strings.EqualFold(os.Getenv("ENFORCE_TLS"), "true")
 
+	adminHost := os.Getenv("GATEWAY_ADMIN_HOST")
+	if adminHost == "" {
+		adminHost = "127.0.0.1"
+	}
+
 	adminPort := os.Getenv("GATEWAY_ADMIN_PORT")
 	if adminPort == "" {
 		adminPort = "8001"
 	}
 
 	adminKey := os.Getenv("GATEWAY_ADMIN_KEY")
-	if adminKey == "" {
-		adminKey = "gym-companion-admin-secret-2026"
-	}
 
 	adminEnabled := true
 	if enabledStr := os.Getenv("GATEWAY_ADMIN_ENABLED"); enabledStr != "" {
@@ -126,6 +137,7 @@ func LoadStartupConfig() (*StartupConfig, error) {
 		TokenTTL:        tokenTTL,
 		WatchInterval:   watchInterval,
 		EnforceTLS:      enforceTLS,
+		AdminHost:       adminHost,
 		AdminPort:       adminPort,
 		AdminKey:        adminKey,
 		AdminEnabled:    adminEnabled,

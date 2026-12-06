@@ -20,11 +20,14 @@ type Server struct {
 }
 
 // NewServer creates a new admin control plane HTTP server.
-func NewServer(port, adminKey string, inspector Inspector) *Server {
+func NewServer(host, port, adminKey string, inspector Inspector) *Server {
+	if host == "" {
+		host = "127.0.0.1"
+	}
 	if port == "" {
 		port = "8001"
 	}
-	addr := net.JoinHostPort("", port)
+	addr := net.JoinHostPort(host, port)
 
 	handler := NewHandler(adminKey, inspector)
 	h2cHandler := h2c.NewHandler(handler.Routes(), &http2.Server{})
@@ -44,7 +47,7 @@ func NewServer(port, adminKey string, inspector Inspector) *Server {
 
 // Start begins listening and serving incoming admin requests.
 func (s *Server) Start() error {
-	slog.Info("Gateway Admin Control Plane listening", "addr", "http://0.0.0.0"+s.addr)
+	slog.Info("Gateway Admin Control Plane listening", "addr", "http://"+s.addr)
 	if err := s.httpServer.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 		return fmt.Errorf("gateway admin server: %w", err)
 	}

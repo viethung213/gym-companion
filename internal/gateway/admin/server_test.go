@@ -8,7 +8,7 @@ import (
 
 func TestAdminServer_Lifecycle(t *testing.T) {
 	mock := &mockInspector{}
-	server := NewServer("0", "admin-secret", mock)
+	server := NewServer("127.0.0.1", "0", "admin-secret", mock)
 
 	errChan := make(chan error, 1)
 	go func() {
@@ -27,5 +27,14 @@ func TestAdminServer_Lifecycle(t *testing.T) {
 	err := <-errChan
 	if err != nil {
 		t.Fatalf("Server Start returned unexpected error: %v", err)
+	}
+}
+
+func TestAdminServer_DefaultBindHost(t *testing.T) {
+	mock := &mockInspector{}
+	server := NewServer("", "", "admin-secret", mock)
+
+	if server.addr != "127.0.0.1:8001" {
+		t.Fatalf("got addr %q, want %q", server.addr, "127.0.0.1:8001")
 	}
 }
