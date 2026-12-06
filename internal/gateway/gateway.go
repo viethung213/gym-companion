@@ -34,25 +34,27 @@ type RuntimeRoute struct {
 
 // Gateway manages dynamic routing, reverse proxying, and authentication.
 type Gateway struct {
-	mu                sync.RWMutex
-	routes            []*RuntimeRoute
-	configMgr         *config.Manager
-	proxyEngine       *proxy.Engine
-	hostFilter        *middleware.HostFilter
-	pipeline          *middleware.Pipeline
-	telemetry         *telemetry.Telemetry
-	discoveryRegistry *discovery.Registry
+	mu                 sync.RWMutex
+	routes             []*RuntimeRoute
+	configMgr          *config.Manager
+	proxyEngine        *proxy.Engine
+	hostFilter         *middleware.HostFilter
+	pipeline           *middleware.Pipeline
+	telemetry          *telemetry.Telemetry
+	discoveryRegistry  *discovery.Registry
+	corsAllowedOrigins []string
 }
 
 // Options contains parameters to initialize the Gateway.
 type Options struct {
-	ConfigPath      string
-	KeyProvider     middleware.KeyProvider
-	InternalSecret  string
-	TokenTTL        time.Duration
-	WatchInterval   time.Duration
-	EnforceTLS      bool
-	TraceBufferSize int
+	ConfigPath         string
+	KeyProvider        middleware.KeyProvider
+	InternalSecret     string
+	TokenTTL           time.Duration
+	WatchInterval      time.Duration
+	EnforceTLS         bool
+	TraceBufferSize    int
+	CORSAllowedOrigins []string
 }
 
 // NewGateway creates and initializes a Gateway instance.
@@ -74,10 +76,19 @@ func NewGateway(opts Options) (*Gateway, error) {
 		bufSize = 2000
 	}
 
+	var corsOrigins []string
+	for _, raw := range opts.CORSAllowedOrigins {
+		origin := strings.TrimRight(strings.TrimSpace(raw), "/")
+		if origin != "" {
+			corsOrigins = append(corsOrigins, origin)
+		}
+	}
+
 	gw := &Gateway{
-		proxyEngine: proxy.NewEngine(),
-		hostFilter:  middleware.NewHostFilter(),
-		telemetry:   telemetry.NewTelemetry(bufSize),
+		proxyEngine:        proxy.NewEngine(),
+		hostFilter:         middleware.NewHostFilter(),
+		telemetry:          telemetry.NewTelemetry(bufSize),
+		corsAllowedOrigins: corsOrigins,
 	}
 
 	gw.discoveryRegistry = discovery.NewRegistry(15*time.Second, gw.onInstanceEvicted)
@@ -527,9 +538,8 @@ func (gw *Gateway) Handler() http.Handler {
 	// Wrap in Security & Translation Pipeline
 	wrappedPipeline := gw.pipeline.Wrap(mux)
 
-	// Wrap in CORS
-	corsHandler := cors.New(cors.Options{
-		AllowedOrigins: []string{"*"},
+	// Wrap in CORS (fail-closed when no origins are configured; never combine wildcard "*" with AllowCredentials).
+	corsOpts := cors.Options{
 		AllowedMethods: []string{"GET", "POST", "PUT", "DELETE", "OPTIONS"},
 		AllowedHeaders: []string{
 			"Accept", "Accept-Language", "Content-Type", "Content-Length", "Accept-Encoding",
@@ -543,9 +553,22 @@ func (gw *Gateway) Handler() http.Handler {
 			"Grpc-Status", "Grpc-Message", "Grpc-Status-Details-Bin",
 			middleware.HeaderRequestID,
 		},
-		AllowCredentials: true,
-		MaxAge:           7200,
-	}).Handler(wrappedPipeline)
+		MaxAge: 7200,
+	}
+	if len(gw.corsAllowedOrigins) == 0 {
+		corsOpts.AllowOriginFunc = func(_ string) bool { return false }
+	} else {
+		hasWildcard := false
+		for _, o := range gw.corsAllowedOrigins {
+			if o == "*" {
+				hasWildcard = true
+				break
+			}
+		}
+		corsOpts.AllowedOrigins = append([]string(nil), gw.corsAllowedOrigins...)
+		corsOpts.AllowCredentials = !hasWildcard
+	}
+	corsHandler := cors.New(corsOpts).Handler(wrappedPipeline)
 
 	return gw.wrapTelemetry(corsHandler)
 }

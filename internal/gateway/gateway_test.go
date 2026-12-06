@@ -460,3 +460,77 @@ func TestGateway_CircuitBreaker_TripsAndFastFails(t *testing.T) {
 	assert.Equal(t, http.StatusServiceUnavailable, resp.StatusCode)
 	assert.Equal(t, int64(5), backendHits.Load(), "Backend should NOT have received the 6th request (Fast-Fail)")
 }
+
+func TestGateway_CORS_EnforcesAllowedOrigins(t *testing.T) {
+	t.Parallel()
+
+	tmpDir := t.TempDir()
+	cfgFile := filepath.Join(tmpDir, "gateway_routes.json")
+	cfgJSON := []byte(`{"services": []}`)
+	require.NoError(t, os.WriteFile(cfgFile, cfgJSON, 0o600))
+
+	tests := []struct {
+		name            string
+		configured      []string
+		requestOrigin   string
+		wantAllowOrigin string
+		wantAllowCreds  string
+	}{
+		{
+			name:            "allows configured production origin and normalizes trailing slash",
+			configured:      []string{"https://fitai.chien204.id.vn/"},
+			requestOrigin:   "https://fitai.chien204.id.vn",
+			wantAllowOrigin: "https://fitai.chien204.id.vn",
+			wantAllowCreds:  "true",
+		},
+		{
+			name:            "blocks untrusted origin",
+			configured:      []string{"https://fitai.chien204.id.vn"},
+			requestOrigin:   "https://evil.example.com",
+			wantAllowOrigin: "",
+			wantAllowCreds:  "",
+		},
+		{
+			name:            "fails closed when no origins configured",
+			configured:      nil,
+			requestOrigin:   "https://fitai.chien204.id.vn",
+			wantAllowOrigin: "",
+			wantAllowCreds:  "",
+		},
+		{
+			name:            "disables credentials when wildcard is explicitly configured",
+			configured:      []string{"*"},
+			requestOrigin:   "https://any.example.com",
+			wantAllowOrigin: "*",
+			wantAllowCreds:  "",
+		},
+	}
+
+	for _, tt := range tests {
+		tt := tt
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			gw, err := NewGateway(Options{
+				ConfigPath:         cfgFile,
+				KeyProvider:        &mockKeyProvider{},
+				InternalSecret:     "test-secret",
+				TokenTTL:           time.Minute,
+				WatchInterval:      time.Hour,
+				CORSAllowedOrigins: tt.configured,
+			})
+			require.NoError(t, err)
+			defer gw.Close()
+
+			req := httptest.NewRequest(http.MethodOptions, "/health", nil)
+			req.Header.Set("Origin", tt.requestOrigin)
+			req.Header.Set("Access-Control-Request-Method", http.MethodPost)
+			rec := httptest.NewRecorder()
+
+			gw.Handler().ServeHTTP(rec, req)
+
+			assert.Equal(t, tt.wantAllowOrigin, rec.Header().Get("Access-Control-Allow-Origin"))
+			assert.Equal(t, tt.wantAllowCreds, rec.Header().Get("Access-Control-Allow-Credentials"))
+		})
+	}
+}
