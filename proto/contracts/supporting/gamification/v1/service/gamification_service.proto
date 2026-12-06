@@ -62,6 +62,14 @@ service GamificationService {
     };
   }
 
+  // Tiêu FitCoins khôi phục chuỗi ngày bị gián đoạn (tối đa 2 ngày, 30 FitCoins/ngày)
+  rpc RepairStreak (contracts.supporting.gamification.v1.message.RepairStreakRequest) returns (contracts.supporting.gamification.v1.message.RepairStreakResponse) {
+    option (google.api.http) = {
+      post: "/api/v1/gamification/streak/repair"
+      body: "*"
+    };
+  }
+
   // Lấy bảng xếp hạng toàn hệ thống theo điểm XP (Top 50) kèm thứ hạng cá nhân
   rpc GetGlobalLeaderboard (contracts.supporting.gamification.v1.message.GetGlobalLeaderboardRequest) returns (contracts.supporting.gamification.v1.message.GetGlobalLeaderboardResponse) {
     option (google.api.http) = {

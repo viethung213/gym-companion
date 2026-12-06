@@ -35,6 +35,10 @@ message StreakSummary {
   string last_active_date = 4; // YYYY-MM-DD
   bool is_active_today = 5;
   google.protobuf.Timestamp updated_at = 6;
+  bool can_repair = 7;
+  int32 missed_days = 8;
+  int32 repairable_streak = 9;
+  int64 repair_cost = 10;
 }
 
 // StreakHistoryEntry biểu diễn một ngày hoạt động duy trì chuỗi thành công.
@@ -42,7 +46,7 @@ message StreakHistoryEntry {
   string id = 1;
   string user_id = 2;
   string activity_date = 3; // YYYY-MM-DD
-  string activity_type = 4; // "WORKOUT", "NUTRITION"
+  string activity_type = 4; // "WORKOUT", "NUTRITION", "REPAIR"
   google.protobuf.Timestamp created_at = 5;
 }
 
@@ -188,4 +192,15 @@ message AdminAdjustCoinsRequest {
 message AdminAdjustCoinsResponse {
   int64 balance_after = 1;
   string transaction_id = 2;
+}
+
+// Request / Response cho API RepairStreak
+message RepairStreakRequest {
+  string idempotency_key = 1;
+}
+
+message RepairStreakResponse {
+  StreakSummary streak_summary = 1;
+  int64 balance_after = 2;
+  string transaction_id = 3;
 }

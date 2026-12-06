@@ -7,6 +7,7 @@ import (
 
 	"connectrpc.com/connect/v2"
 	"github.com/stretchr/testify/assert"
+	"github.com/viethung213/gym-companion/internal/gamification/application/command"
 	"github.com/viethung213/gym-companion/internal/gamification/application/query"
 	"github.com/viethung213/gym-companion/internal/gamification/domain/aggregate"
 	"github.com/viethung213/gym-companion/internal/gamification/domain/entity"
@@ -396,4 +397,152 @@ func TestGRPCHandler_ListTransactions_SelfAndAdmin(t *testing.T) {
 	assert.Equal(t, "entry-1", resp.Entries[0].Id)
 	assert.Equal(t, int64(50), resp.Entries[0].Amount)
 	assert.Equal(t, "next-cur", resp.NextCursor)
+}
+
+type noopTxManager struct{}
+
+func (noopTxManager) WithTransaction(ctx context.Context, fn func(txCtx context.Context) error) error {
+	return fn(ctx)
+}
+
+type noopOutboxWriter struct{}
+
+func (noopOutboxWriter) WriteEvents(_ context.Context, _, _ string, _ []any) error {
+	return nil
+}
+
+type statefulStreakRepo struct {
+	streak *aggregate.UserStreak
+}
+
+func (r *statefulStreakRepo) FindByID(_ context.Context, _ string) (*aggregate.UserStreak, error) {
+	return r.streak, nil
+}
+
+func (r *statefulStreakRepo) FindByIDForUpdate(_ context.Context, _ string) (*aggregate.UserStreak, error) {
+	return r.streak, nil
+}
+
+func (r *statefulStreakRepo) Save(_ context.Context, s *aggregate.UserStreak) error {
+	r.streak = s
+	return nil
+}
+
+func (r *statefulStreakRepo) SaveHistory(_ context.Context, _ *entity.StreakHistoryEntry) error {
+	return nil
+}
+
+func (r *statefulStreakRepo) GetHistory(_ context.Context, _ string, _, _ int) ([]*entity.StreakHistoryEntry, int64, error) {
+	return nil, 0, nil
+}
+
+type statefulWalletRepo struct {
+	wallet *aggregate.UserWallet
+	ledger map[string]*entity.CoinLedgerEntry
+}
+
+func (r *statefulWalletRepo) FindByID(_ context.Context, _ string) (*aggregate.UserWallet, error) {
+	return r.wallet, nil
+}
+
+func (r *statefulWalletRepo) FindByIDForUpdate(_ context.Context, _ string) (*aggregate.UserWallet, error) {
+	return r.wallet, nil
+}
+
+func (r *statefulWalletRepo) Save(_ context.Context, w *aggregate.UserWallet) error {
+	r.wallet = w
+	return nil
+}
+
+func (r *statefulWalletRepo) SaveLedgerEntry(_ context.Context, e *entity.CoinLedgerEntry) error {
+	r.ledger[e.IdempotencyKey] = e
+	return nil
+}
+
+func (r *statefulWalletRepo) SaveLedgerEntries(_ context.Context, entries []*entity.CoinLedgerEntry) error {
+	for _, e := range entries {
+		r.ledger[e.IdempotencyKey] = e
+	}
+	return nil
+}
+
+func (r *statefulWalletRepo) FindLedgerEntryByIdempotencyKey(_ context.Context, _, key string) (*entity.CoinLedgerEntry, error) {
+	return r.ledger[key], nil
+}
+
+func (r *statefulWalletRepo) ListLedgerEntries(_ context.Context, _ string, _ int, _ string) ([]*entity.CoinLedgerEntry, string, error) {
+	return nil, "", nil
+}
+
+func TestGRPCHandler_GetStreak_And_RepairStreak(t *testing.T) {
+	now := time.Now().UTC()
+	twoDaysAgo := now.AddDate(0, 0, -2).Format("2006-01-02")
+	yesterday := now.AddDate(0, 0, -1).Format("2006-01-02")
+
+	streakRepo := &statefulStreakRepo{
+		streak: aggregate.ReconstituteUserStreak("user-1", 11, 14, twoDaysAgo, now),
+	}
+	walletRepo := &statefulWalletRepo{
+		wallet: aggregate.ReconstituteUserWallet("user-1", 100, nil, nil, nil, nil, now),
+		ledger: make(map[string]*entity.CoinLedgerEntry),
+	}
+	txMgr := noopTxManager{}
+	spendHandler := command.NewSpendCoinsHandler(walletRepo, txMgr, noopOutboxWriter{})
+	repairHandler := command.NewRepairStreakHandler(streakRepo, walletRepo, spendHandler, txMgr)
+
+	handler := gamificationGRPC.NewHandler(
+		query.NewGetMyXpHandler(&mockUserXpRepo{}),
+		query.NewGetXpHistoryHandler(&mockUserXpRepo{}),
+		query.NewGetStreakHandler(streakRepo),
+		query.NewGetStreakHistoryHandler(streakRepo),
+		query.NewGetGlobalLeaderboardHandler(&mockLeaderboardRepo{}),
+		query.NewGetMyBadgesHandler(&mockBadgeRepo{}),
+	).WithWalletHandlers(
+		query.NewGetWalletHandler(walletRepo),
+		query.NewListTransactionsHandler(walletRepo),
+		spendHandler,
+		nil,
+	).WithStreakRepairHandler(repairHandler)
+
+	userCtx := context.WithValue(context.Background(), middleware.UserIDKey, "user-1")
+	userCtx = context.WithValue(userCtx, middleware.UserRoleKey, "user")
+
+	// Direct SpendCoins with SPEND_STREAK_REPAIR must be rejected to keep wallet/streak atomic.
+	_, err := handler.SpendCoins(userCtx, &gamificationv1message.SpendCoinsRequest{
+		Amount:         30,
+		Reason:         string(vo.ReasonSpendStreakRepair),
+		IdempotencyKey: "direct-repair-spend",
+	})
+	assert.Equal(t, connect.CodeInvalidArgument, connect.CodeOf(err))
+	assert.Equal(t, int64(100), walletRepo.wallet.Balance())
+
+	// Before repair: GetStreak shows broken streak (0) with repair offer for 1 missed day (30 FitCoins).
+	beforeResp, err := handler.GetStreak(userCtx, &gamificationv1message.GetStreakRequest{})
+	assert.NoError(t, err)
+	assert.Equal(t, int32(0), beforeResp.StreakSummary.CurrentStreak)
+	assert.True(t, beforeResp.StreakSummary.CanRepair)
+	assert.Equal(t, int32(1), beforeResp.StreakSummary.MissedDays)
+	assert.Equal(t, int32(11), beforeResp.StreakSummary.RepairableStreak)
+	assert.Equal(t, int64(30), beforeResp.StreakSummary.RepairCost)
+
+	// Missing idempotency_key returns InvalidArgument.
+	_, err = handler.RepairStreak(userCtx, &gamificationv1message.RepairStreakRequest{})
+	assert.Equal(t, connect.CodeInvalidArgument, connect.CodeOf(err))
+
+	// Valid repair deducts 30 FitCoins and restores streak to 11 with last_active_date = yesterday.
+	repairResp, err := handler.RepairStreak(userCtx, &gamificationv1message.RepairStreakRequest{
+		IdempotencyKey: "grpc-repair-1",
+	})
+	assert.NoError(t, err)
+	assert.Equal(t, int32(11), repairResp.StreakSummary.CurrentStreak)
+	assert.Equal(t, yesterday, repairResp.StreakSummary.LastActiveDate)
+	assert.False(t, repairResp.StreakSummary.CanRepair)
+	assert.Equal(t, int64(70), repairResp.BalanceAfter)
+	assert.NotEmpty(t, repairResp.TransactionId)
+
+	// A different key after repair returns FailedPrecondition.
+	_, err = handler.RepairStreak(userCtx, &gamificationv1message.RepairStreakRequest{
+		IdempotencyKey: "grpc-repair-2",
+	})
+	assert.Equal(t, connect.CodeFailedPrecondition, connect.CodeOf(err))
 }

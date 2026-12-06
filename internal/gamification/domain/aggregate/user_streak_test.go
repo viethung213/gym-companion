@@ -144,3 +144,83 @@ func TestUserStreak_RecordActivity_InvalidDateFormat(t *testing.T) {
 		t.Errorf("RecordActivity('invalid-date') err = %v, want %v", err, aggregate.ErrInvalidDateFormat)
 	}
 }
+
+func TestUserStreak_RepairEligibility_And_RepairMissedDays(t *testing.T) {
+	now := time.Date(2026, 10, 15, 9, 0, 0, 0, time.UTC)
+
+	t.Run("1 missed day costs 30 and allows today activity to advance +1", func(t *testing.T) {
+		streak := aggregate.ReconstituteUserStreak("user-1", 15, 15, "2026-10-13", now)
+
+		elig := streak.RepairEligibility("2026-10-15")
+		if !elig.CanRepair || elig.MissedDays != 1 || elig.RepairableStreak != 15 || elig.RepairCost != 30 {
+			t.Fatalf("unexpected eligibility: %+v", elig)
+		}
+		if len(elig.MissedDates) != 1 || elig.MissedDates[0] != "2026-10-14" {
+			t.Fatalf("unexpected missed dates: %+v", elig.MissedDates)
+		}
+
+		repaired, err := streak.RepairMissedDays("2026-10-15", now)
+		if err != nil {
+			t.Fatalf("RepairMissedDays error: %v", err)
+		}
+		if repaired.RepairCost != 30 || streak.LastActivityDate() != "2026-10-14" || streak.CurrentStreak() != 15 {
+			t.Fatalf("unexpected repaired state: last=%s current=%d", streak.LastActivityDate(), streak.CurrentStreak())
+		}
+
+		// Subsequent workout today naturally advances streak from 15 -> 16.
+		events, err := streak.RecordActivity("2026-10-15", "WORKOUT", now.Add(time.Hour))
+		if err != nil {
+			t.Fatalf("RecordActivity after repair error: %v", err)
+		}
+		if len(events) == 0 || streak.CurrentStreak() != 16 || streak.LongestStreak() != 16 {
+			t.Fatalf("after same-day workout got streak=(%d,%d), want (16,16)", streak.CurrentStreak(), streak.LongestStreak())
+		}
+	})
+
+	t.Run("2 missed days costs 60 and bridges both dates", func(t *testing.T) {
+		streak := aggregate.ReconstituteUserStreak("user-1", 9, 12, "2026-10-12", now)
+
+		elig := streak.RepairEligibility("2026-10-15")
+		if !elig.CanRepair || elig.MissedDays != 2 || elig.RepairableStreak != 9 || elig.RepairCost != 60 {
+			t.Fatalf("unexpected eligibility: %+v", elig)
+		}
+		if len(elig.MissedDates) != 2 || elig.MissedDates[0] != "2026-10-13" || elig.MissedDates[1] != "2026-10-14" {
+			t.Fatalf("unexpected missed dates: %+v", elig.MissedDates)
+		}
+
+		if _, err := streak.RepairMissedDays("2026-10-15", now); err != nil {
+			t.Fatalf("RepairMissedDays error: %v", err)
+		}
+		if streak.LastActivityDate() != "2026-10-14" || streak.CurrentStreak() != 9 || streak.LongestStreak() != 12 {
+			t.Fatalf("unexpected repaired state: last=%s current=%d longest=%d", streak.LastActivityDate(), streak.CurrentStreak(), streak.LongestStreak())
+		}
+	})
+
+	t.Run("3 or more missed days is not repairable", func(t *testing.T) {
+		streak := aggregate.ReconstituteUserStreak("user-1", 10, 10, "2026-10-11", now)
+		if elig := streak.RepairEligibility("2026-10-15"); elig.CanRepair {
+			t.Fatalf("expected 3 missed days to be ineligible, got %+v", elig)
+		}
+		if _, err := streak.RepairMissedDays("2026-10-15", now); !errors.Is(err, aggregate.ErrStreakNotRepairable) {
+			t.Fatalf("err = %v, want %v", err, aggregate.ErrStreakNotRepairable)
+		}
+	})
+
+	t.Run("active yesterday or today is not repairable", func(t *testing.T) {
+		yesterday := aggregate.ReconstituteUserStreak("user-1", 5, 5, "2026-10-14", now)
+		if yesterday.RepairEligibility("2026-10-15").CanRepair {
+			t.Fatal("active yesterday should not be repairable")
+		}
+		today := aggregate.ReconstituteUserStreak("user-1", 5, 5, "2026-10-15", now)
+		if today.RepairEligibility("2026-10-15").CanRepair {
+			t.Fatal("active today should not be repairable")
+		}
+	})
+
+	t.Run("zero streak is not repairable", func(t *testing.T) {
+		empty, _ := aggregate.NewUserStreak("user-1")
+		if empty.RepairEligibility("2026-10-15").CanRepair {
+			t.Fatal("zero streak should not be repairable")
+		}
+	})
+}
