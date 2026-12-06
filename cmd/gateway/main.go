@@ -91,7 +91,7 @@ func run() error {
 	if cfg.AdminEnabled {
 		// Adapter lấy trực tiếp Telemetry, ConfigManager và Discovery từ Gateway
 		adminInspector := admin.NewAdapter(gw.Telemetry(), gw.ConfigManager(), gw)
-		adminServer = admin.NewServer(cfg.AdminPort, cfg.AdminKey, adminInspector)
+		adminServer = admin.NewServer(cfg.AdminHost, cfg.AdminPort, cfg.AdminKey, adminInspector)
 	}
 
 	errChan := make(chan error, 3)

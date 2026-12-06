@@ -77,3 +77,12 @@ func TestRegistrar_Lifecycle(t *testing.T) {
 	assert.NoError(t, err)
 	assert.Equal(t, int32(1), deregisterCalls.Load())
 }
+
+func TestNewRegistrar_NoDefaultAdminKey(t *testing.T) {
+	reg := NewRegistrar(&Config{
+		GatewayAdminURL: "http://127.0.0.1:8001",
+		ServiceID:       "test-service",
+		ServicePort:     "1234",
+	})
+	assert.Empty(t, reg.cfg.AdminKey)
+}

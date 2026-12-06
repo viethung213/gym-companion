@@ -139,7 +139,7 @@ func setupTestEnvironment(t *testing.T) *testEnvironment {
 
 	// Start Admin Server
 	adminAdapter := admin.NewAdapter(gw.Telemetry(), gw.ConfigManager(), gw)
-	adminSrv := admin.NewServer("0", defaultAdminKey, adminAdapter)
+	adminSrv := admin.NewServer("127.0.0.1", "0", defaultAdminKey, adminAdapter)
 	adminListener, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatalf("failed to listen on admin port: %v", err)

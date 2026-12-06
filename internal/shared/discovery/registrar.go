@@ -51,9 +51,6 @@ func NewRegistrar(cfg *Config) *Registrar {
 	}
 	adminURL := strings.TrimRight(conf.GatewayAdminURL, "/")
 
-	if conf.AdminKey == "" {
-		conf.AdminKey = "gym-companion-admin-secret-2026"
-	}
 	if conf.HeartbeatInterval <= 0 {
 		conf.HeartbeatInterval = 5 * time.Second
 	}

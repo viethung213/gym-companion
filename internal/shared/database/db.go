@@ -67,20 +67,20 @@ func (r *Registry) GetPool(module string) (*sql.DB, error) {
 	dbURL := os.Getenv(envKey)
 
 	group := getModuleGroup(module)
+	groupEnvKey := strings.ToUpper(group) + "_DATABASE_URL"
 
 	if dbURL == "" {
 		// Look up group-level URL (e.g., CORE_DATABASE_URL or AI_DATABASE_URL)
-		groupEnvKey := strings.ToUpper(group) + "_DATABASE_URL"
 		dbURL = os.Getenv(groupEnvKey)
 	}
 
 	if dbURL == "" {
 		// Fallback to global DATABASE_URL
-		globalURL := os.Getenv("DATABASE_URL")
-		if globalURL == "" {
-			globalURL = "postgres://postgres:postgres@localhost:5432/fitai?sslmode=disable"
-		}
-		dbURL = globalURL
+		dbURL = os.Getenv("DATABASE_URL")
+	}
+
+	if dbURL == "" {
+		return nil, fmt.Errorf("database URL not configured for module %s (set %s, %s, or DATABASE_URL)", module, envKey, groupEnvKey)
 	}
 
 	// Inject search_path parameter to enforce module schema isolation at query time

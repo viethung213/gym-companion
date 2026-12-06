@@ -250,7 +250,7 @@ func run() error {
 	gatewayAdminURL := os.Getenv("GATEWAY_ADMIN_URL")
 	gatewayAdminKey := os.Getenv("GATEWAY_ADMIN_KEY")
 	if gatewayAdminKey == "" {
-		gatewayAdminKey = "gym-companion-admin-secret-2026"
+		return errors.New("GATEWAY_ADMIN_KEY environment variable is required")
 	}
 
 	serviceID := os.Getenv("SERVICE_ID")
