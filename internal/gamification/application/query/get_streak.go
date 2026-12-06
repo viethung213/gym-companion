@@ -21,6 +21,10 @@ type GetStreakResult struct {
 	LastActivityDate string
 	IsActiveToday    bool
 	UpdatedAt        time.Time
+	CanRepair        bool
+	MissedDays       int32
+	RepairableStreak int32
+	RepairCost       int64
 }
 
 // GetStreakHandler handles GetStreakQuery.
@@ -72,11 +76,17 @@ func (h *GetStreakHandler) Handle(ctx context.Context, q GetStreakQuery) (*GetSt
 		isActiveToday = true
 	}
 
+	eligibility := streak.RepairEligibility(q.CurrentLocalDate)
+
 	return &GetStreakResult{
 		CurrentStreak:    currentStreak,
 		LongestStreak:    streak.LongestStreak(),
 		LastActivityDate: streak.LastActivityDate(),
 		IsActiveToday:    isActiveToday,
 		UpdatedAt:        streak.UpdatedAt(),
+		CanRepair:        eligibility.CanRepair,
+		MissedDays:       eligibility.MissedDays,
+		RepairableStreak: eligibility.RepairableStreak,
+		RepairCost:       eligibility.RepairCost,
 	}, nil
 }

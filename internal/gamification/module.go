@@ -72,6 +72,7 @@ func Initialize(ctx context.Context, deps ModuleDeps) (handler *gamificationGRPC
 	awardCoinsHandler := command.NewAwardCoinsHandler(userWalletRepo, txManager, outboxWriter)
 	spendCoinsHandler := command.NewSpendCoinsHandler(userWalletRepo, txManager, outboxWriter)
 	adminAdjustCoinsHandler := command.NewAdminAdjustCoinsHandler(userWalletRepo, txManager, outboxWriter)
+	repairStreakHandler := command.NewRepairStreakHandler(userStreakRepo, userWalletRepo, spendCoinsHandler, txManager)
 	evaluateBadgesHandler := command.NewEvaluateBadgesHandler(badgeRepo, txManager, outboxWriter)
 
 	processWorkoutXpHandler := command.NewProcessWorkoutXpHandler(userXpRepo, txManager, outboxWriter)
@@ -120,7 +121,7 @@ func Initialize(ctx context.Context, deps ModuleDeps) (handler *gamificationGRPC
 		listTransactionsHandler,
 		spendCoinsHandler,
 		adminAdjustCoinsHandler,
-	)
+	).WithStreakRepairHandler(repairStreakHandler)
 
 	// 6. Kafka & Workers Setup
 	var (

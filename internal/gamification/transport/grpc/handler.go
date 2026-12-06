@@ -30,6 +30,7 @@ type Handler struct {
 	listTransactionsHandler     *query.ListTransactionsHandler
 	spendCoinsHandler           *command.SpendCoinsHandler
 	adminAdjustCoinsHandler     *command.AdminAdjustCoinsHandler
+	repairStreakHandler         *command.RepairStreakHandler
 }
 
 // Compile-time interface check.
@@ -84,6 +85,12 @@ func (h *Handler) WithWalletHandlers(
 	h.listTransactionsHandler = listTransactionsHandler
 	h.spendCoinsHandler = spendCoinsHandler
 	h.adminAdjustCoinsHandler = adminAdjustCoinsHandler
+	return h
+}
+
+// WithStreakRepairHandler attaches the streak repair command handler to the transport Handler.
+func (h *Handler) WithStreakRepairHandler(repairStreakHandler *command.RepairStreakHandler) *Handler {
+	h.repairStreakHandler = repairStreakHandler
 	return h
 }
 
@@ -187,13 +194,59 @@ func (h *Handler) GetStreak(
 
 	return &gamificationv1message.GetStreakResponse{
 		StreakSummary: &gamificationv1message.StreakSummary{
-			UserId:         userID,
-			CurrentStreak:  res.CurrentStreak,
-			LongestStreak:  res.LongestStreak,
-			LastActiveDate: res.LastActivityDate,
-			IsActiveToday:  res.IsActiveToday,
-			UpdatedAt:      timestamppb.New(res.UpdatedAt),
+			UserId:           userID,
+			CurrentStreak:    res.CurrentStreak,
+			LongestStreak:    res.LongestStreak,
+			LastActiveDate:   res.LastActivityDate,
+			IsActiveToday:    res.IsActiveToday,
+			UpdatedAt:        timestamppb.New(res.UpdatedAt),
+			CanRepair:        res.CanRepair,
+			MissedDays:       res.MissedDays,
+			RepairableStreak: res.RepairableStreak,
+			RepairCost:       res.RepairCost,
 		},
+	}, nil
+}
+
+// RepairStreak spends FitCoins to bridge 1 or 2 missed streak days before today's activity.
+func (h *Handler) RepairStreak(
+	ctx context.Context,
+	req *gamificationv1message.RepairStreakRequest,
+) (*gamificationv1message.RepairStreakResponse, error) {
+	userID, err := getUserIDFromContext(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if h.repairStreakHandler == nil {
+		return nil, connect.NewError(connect.CodeInternal, "repair streak handler is not initialized")
+	}
+
+	now := time.Now().UTC()
+	res, err := h.repairStreakHandler.Handle(ctx, command.RepairStreakCommand{
+		UserID:           userID,
+		CurrentLocalDate: now.Format("2006-01-02"),
+		IdempotencyKey:   req.GetIdempotencyKey(),
+		RepairedAt:       now,
+	})
+	if err != nil {
+		return nil, mapWalletDomainError(err)
+	}
+
+	return &gamificationv1message.RepairStreakResponse{
+		StreakSummary: &gamificationv1message.StreakSummary{
+			UserId:           userID,
+			CurrentStreak:    res.CurrentStreak,
+			LongestStreak:    res.LongestStreak,
+			LastActiveDate:   res.LastActivityDate,
+			IsActiveToday:    res.IsActiveToday,
+			UpdatedAt:        timestamppb.New(res.UpdatedAt),
+			CanRepair:        res.CanRepair,
+			MissedDays:       res.MissedDays,
+			RepairableStreak: res.RepairableStreak,
+			RepairCost:       res.RepairCost,
+		},
+		BalanceAfter:  res.BalanceAfter,
+		TransactionId: res.TransactionID,
 	}, nil
 }
 
@@ -522,7 +575,8 @@ func (h *Handler) AdminAdjustCoins(
 
 func mapWalletDomainError(err error) error {
 	switch {
-	case errors.Is(err, aggregate.ErrInsufficientFunds):
+	case errors.Is(err, aggregate.ErrInsufficientFunds),
+		errors.Is(err, aggregate.ErrStreakNotRepairable):
 		return connect.NewError(connect.CodeFailedPrecondition, err.Error()).WithCause(err)
 	case errors.Is(err, aggregate.ErrInvalidCoinAmount),
 		errors.Is(err, aggregate.ErrInvalidTransactionReason),
@@ -532,7 +586,8 @@ func mapWalletDomainError(err error) error {
 		errors.Is(err, aggregate.ErrEmptyAdjustmentNote),
 		errors.Is(err, aggregate.ErrEmptyUserID),
 		errors.Is(err, aggregate.ErrInvalidCursor),
-		errors.Is(err, aggregate.ErrBalanceOverflow):
+		errors.Is(err, aggregate.ErrBalanceOverflow),
+		errors.Is(err, aggregate.ErrInvalidDateFormat):
 		return connect.NewError(connect.CodeInvalidArgument, err.Error()).WithCause(err)
 	default:
 		return connect.NewError(connect.CodeInternal, err.Error()).WithCause(err)

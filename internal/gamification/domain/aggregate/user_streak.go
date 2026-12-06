@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/viethung213/gym-companion/internal/gamification/domain/event"
+	"github.com/viethung213/gym-companion/internal/gamification/domain/vo"
 )
 
 var (
@@ -13,7 +14,18 @@ var (
 	ErrInvalidDateFormat = errors.New("invalid activity date format, must be YYYY-MM-DD")
 	// ErrFutureActivityDate indicates an activity date in the future.
 	ErrFutureActivityDate = errors.New("activity date cannot be in the future")
+	// ErrStreakNotRepairable indicates the streak cannot currently be repaired with FitCoins.
+	ErrStreakNotRepairable = errors.New("streak is not eligible for repair")
 )
+
+// StreakRepairEligibility describes whether a broken streak can currently be repaired with FitCoins.
+type StreakRepairEligibility struct {
+	CanRepair        bool
+	MissedDays       int32
+	RepairableStreak int32
+	RepairCost       int64
+	MissedDates      []string
+}
 
 // UserStreak is the aggregate root managing the user's consecutive active days.
 type UserStreak struct {
@@ -181,6 +193,59 @@ func (s *UserStreak) RecordActivity(
 			AdvancedAt:    recordedAt,
 		},
 	}, nil
+}
+
+// RepairEligibility evaluates whether the streak was missed by 1..MaxRepairableMissedDays days
+// prior to currentDate (YYYY-MM-DD) and can be restored before any new activity is logged today.
+func (s *UserStreak) RepairEligibility(currentDate string) StreakRepairEligibility {
+	if s == nil || s.currentStreak <= 0 || s.lastActivityDate == "" || currentDate == "" {
+		return StreakRepairEligibility{}
+	}
+
+	parsedLast, errLast := time.Parse("2006-01-02", s.lastActivityDate)
+	parsedCurr, errCurr := time.Parse("2006-01-02", currentDate)
+	if errLast != nil || errCurr != nil {
+		return StreakRepairEligibility{}
+	}
+
+	daysDiff := daysBetween(parsedLast, parsedCurr)
+	missedDays := int32(daysDiff - 1)
+	if missedDays < 1 || missedDays > vo.MaxRepairableMissedDays {
+		return StreakRepairEligibility{}
+	}
+
+	missedDates := make([]string, 0, missedDays)
+	for i := 1; i <= int(missedDays); i++ {
+		missedDates = append(missedDates, parsedLast.AddDate(0, 0, i).Format("2006-01-02"))
+	}
+
+	return StreakRepairEligibility{
+		CanRepair:        true,
+		MissedDays:       missedDays,
+		RepairableStreak: s.currentStreak,
+		RepairCost:       int64(missedDays) * vo.StreakRepairCostPerDay,
+		MissedDates:      missedDates,
+	}
+}
+
+// RepairMissedDays bridges 1..MaxRepairableMissedDays consecutive missed days up to yesterday,
+// preserving currentStreak so the next activity today advances the streak naturally.
+func (s *UserStreak) RepairMissedDays(
+	currentDate string,
+	repairedAt time.Time,
+) (StreakRepairEligibility, error) {
+	if _, err := time.Parse("2006-01-02", currentDate); err != nil {
+		return StreakRepairEligibility{}, fmt.Errorf("%w: %w", ErrInvalidDateFormat, err)
+	}
+
+	eligibility := s.RepairEligibility(currentDate)
+	if !eligibility.CanRepair {
+		return StreakRepairEligibility{}, ErrStreakNotRepairable
+	}
+
+	s.lastActivityDate = eligibility.MissedDates[len(eligibility.MissedDates)-1]
+	s.updatedAt = repairedAt.UTC()
+	return eligibility, nil
 }
 
 func daysBetween(d1, d2 time.Time) int {

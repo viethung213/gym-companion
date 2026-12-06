@@ -23,6 +23,8 @@ const (
 	ReasonSpendStreakFreeze CoinTransactionReason = "SPEND_STREAK_FREEZE"
 	// ReasonSpendCosmetic deducts FitCoins when unlocking a profile cosmetic item.
 	ReasonSpendCosmetic CoinTransactionReason = "SPEND_COSMETIC"
+	// ReasonSpendStreakRepair deducts FitCoins when repairing missed streak days.
+	ReasonSpendStreakRepair CoinTransactionReason = "SPEND_STREAK_REPAIR"
 
 	// ReasonAdminAdjust represents a manual balance adjustment (positive or negative) by an administrator.
 	ReasonAdminAdjust CoinTransactionReason = "ADMIN_ADJUST"
@@ -42,6 +44,11 @@ const (
 	StreakMilestone50Reward  int64 = 250
 	StreakMilestone100Reward int64 = 500
 	StreakMilestone365Reward int64 = 1500
+
+	// StreakRepairCostPerDay is the FitCoins price to repair a single missed streak day.
+	StreakRepairCostPerDay int64 = 30
+	// MaxRepairableMissedDays is the maximum consecutive missed days eligible for FitCoins repair.
+	MaxRepairableMissedDays int32 = 2
 )
 
 // IsEarn returns true if the reason is a valid positive earning category.
@@ -57,7 +64,7 @@ func (r CoinTransactionReason) IsEarn() bool {
 // IsSpend returns true if the reason is a valid user spending category.
 func (r CoinTransactionReason) IsSpend() bool {
 	switch r {
-	case ReasonSpendRedeem, ReasonSpendStreakFreeze, ReasonSpendCosmetic:
+	case ReasonSpendRedeem, ReasonSpendStreakFreeze, ReasonSpendCosmetic, ReasonSpendStreakRepair:
 		return true
 	default:
 		return false
