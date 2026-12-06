@@ -218,25 +218,54 @@ func (s *StreakDays) reallocateFreeze(
 	return counts, nil
 }
 
-func (s *StreakDays) ResolveBefore(
-	ctx context.Context, streak *aggregate.UserStreak, before string, now time.Time,
+// VerifyBefore checks external activity sources for missed days before opening a transaction.
+func (s *StreakDays) VerifyBefore(
+	ctx context.Context, userID, before string, now time.Time,
 ) error {
+	streak, err := s.streaks.FindByID(ctx, userID)
+	if err != nil {
+		return fmt.Errorf("read streak before activity: %w", err)
+	}
+	if streak == nil {
+		return nil
+	}
+	if streak.LastResolvedDate() != "" && before <= streak.LastResolvedDate() {
+		return nil
+	}
 	if streak.CurrentStreak() == 0 {
-		day, err := time.Parse(time.DateOnly, before)
-		if err != nil {
-			return fmt.Errorf("parse activity date: %w", err)
+		day, parseErr := time.Parse(time.DateOnly, before)
+		if parseErr != nil {
+			return fmt.Errorf("parse activity date: %w", parseErr)
 		}
 		previous := day.AddDate(0, 0, -1)
 		if streak.LastCoveredDate() < previous.Format(time.DateOnly) {
-			return s.ensurePriorDayApplied(ctx, streak.UserID(), previous, day)
+			return s.ensurePriorDayApplied(ctx, userID, previous, day)
+		}
+		return nil
+	}
+	covered, parseErr := time.Parse(time.DateOnly, streak.LastCoveredDate())
+	if parseErr != nil {
+		return fmt.Errorf("parse last covered date: %w", parseErr)
+	}
+	for day := covered.AddDate(0, 0, 1); day.Format(time.DateOnly) < before; day = day.AddDate(0, 0, 1) {
+		cutoff := day.AddDate(0, 0, 1)
+		if now.Before(cutoff.Add(DayCloseGrace)) {
+			return ErrStreakDayPending
+		}
+		if verifyErr := s.ensurePriorDayApplied(ctx, userID, day, cutoff); verifyErr != nil {
+			return verifyErr
 		}
 	}
+	return nil
+}
+
+// ResolveBefore settles any missed days prior to before inside the caller's locked transaction.
+func (s *StreakDays) ResolveBefore(
+	ctx context.Context, streak *aggregate.UserStreak, before string, now time.Time,
+) error {
 	for streak.CurrentStreak() > 0 {
 		next, err := nextDayToClose(streak, before, now)
 		if err != nil || next == nil {
-			return err
-		}
-		if err := s.ensurePriorDayApplied(ctx, streak.UserID(), next.start, next.cutoff); err != nil {
 			return err
 		}
 		if err := s.settle(ctx, streak, next.date, next.cutoff, now); err != nil {

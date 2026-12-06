@@ -19,24 +19,48 @@ const (
 	activityInboxMaxAttempts = 10
 )
 
+type queuedWorkoutRecord struct {
+	UserID           string    `json:"userId"`
+	SessionID        string    `json:"sessionId"`
+	ActivityDate     string    `json:"activityDate"`
+	TotalSets        int32     `json:"totalSets"`
+	TotalVolumeKg    float64   `json:"totalVolumeKg"`
+	VolumeRatio      *float64  `json:"volumeRatio,omitempty"`
+	AverageFormScore *float32  `json:"averageFormScore,omitempty"`
+	HasNewPR         bool      `json:"hasNewPr"`
+	CurrentStreak    int32     `json:"currentStreak"`
+	CompletedAt      time.Time `json:"completedAt"`
+}
+
+type queuedNutritionRecord struct {
+	UserID       string    `json:"userId"`
+	ActivityDate string    `json:"activityDate"`
+	RecordedAt   time.Time `json:"recordedAt"`
+}
+
+// ActivityInbox stores and leases queued streak activities in PostgreSQL.
 type ActivityInbox struct{ db *gorm.DB }
 
-var (
-	_ service.ActivityInbox           = (*ActivityInbox)(nil)
-	_ service.ActivityInboxMaintainer = (*ActivityInbox)(nil)
-)
+var _ service.ActivityInbox = (*ActivityInbox)(nil)
 
+// NewActivityInbox constructs a PostgreSQL-backed ActivityInbox.
 func NewActivityInbox(db *gorm.DB) *ActivityInbox { return &ActivityInbox{db: db} }
 
 func (r *ActivityInbox) Put(ctx context.Context, activity service.PendingActivity) error {
-	var source string
-	var occurredAt time.Time
-	var payload any
+	var (
+		source     string
+		occurredAt time.Time
+		payload    any
+	)
 	switch {
 	case activity.Workout != nil:
-		source, occurredAt, payload = "WORKOUT", activity.Workout.CompletedAt, activity.Workout
+		source = "WORKOUT"
+		occurredAt = activity.Workout.CompletedAt
+		payload = toQueuedWorkoutRecord(activity.Workout)
 	case activity.Nutrition != nil:
-		source, occurredAt, payload = "NUTRITION", activity.Nutrition.RecordedAt, activity.Nutrition
+		source = "NUTRITION"
+		occurredAt = activity.Nutrition.RecordedAt
+		payload = toQueuedNutritionRecord(activity.Nutrition)
 	default:
 		return errors.New("cannot queue empty activity")
 	}
@@ -47,8 +71,11 @@ func (r *ActivityInbox) Put(ctx context.Context, activity service.PendingActivit
 	err = GetDB(ctx, r.db).Table(activityInboxTable).Clauses(clause.OnConflict{
 		Columns: []clause.Column{{Name: "event_id"}}, DoNothing: true,
 	}).Create(map[string]any{
-		"event_id": activity.ID, "source": source, "occurred_at": occurredAt,
-		"payload": string(raw), "retry_at": time.Now().UTC(),
+		"event_id":    activity.ID,
+		"source":      source,
+		"occurred_at": occurredAt,
+		"payload":     string(raw),
+		"retry_at":    time.Now().UTC(),
 	}).Error
 	if err != nil {
 		return fmt.Errorf("queue streak activity: %w", err)
@@ -70,24 +97,9 @@ func (r *ActivityInbox) Pending(ctx context.Context, at time.Time, limit int) ([
 	}
 	pending := make([]service.PendingActivity, 0, len(rows))
 	for _, row := range rows {
-		activity := service.PendingActivity{ID: row.EventID}
-		switch row.Source {
-		case "WORKOUT":
-			activity.Workout = new(command.ProcessWorkoutXpCommand)
-			err = json.Unmarshal(row.Payload, activity.Workout)
-		case "NUTRITION":
-			activity.Nutrition = new(command.ProcessNutritionActivityCommand)
-			err = json.Unmarshal(row.Payload, activity.Nutrition)
-		default:
-			err = fmt.Errorf("unknown activity source %q", row.Source)
-		}
-		if err != nil {
-			slog.ErrorContext(ctx, "quarantine corrupt queued streak activity", "event_id", row.EventID, "error", err)
-			if qErr := GetDB(ctx, r.db).Table(activityInboxTable).
-				Where("event_id = ? AND processed_at IS NULL", row.EventID).
-				Updates(map[string]any{"attempts": activityInboxMaxAttempts, "last_error": err.Error()}).Error; qErr != nil {
-				slog.ErrorContext(ctx, "mark corrupt queued activity failed", "event_id", row.EventID, "error", qErr)
-			}
+		activity, decodeErr := decodeQueuedActivity(row.EventID, row.Source, row.Payload)
+		if decodeErr != nil {
+			r.quarantineCorruptRow(ctx, row.EventID, decodeErr)
 			continue
 		}
 		pending = append(pending, activity)
@@ -144,4 +156,75 @@ func (r *ActivityInbox) PruneProcessed(ctx context.Context, before time.Time) er
 		return fmt.Errorf("prune processed streak activities: %w", err)
 	}
 	return nil
+}
+
+func (r *ActivityInbox) quarantineCorruptRow(ctx context.Context, eventID string, cause error) {
+	slog.ErrorContext(ctx, "quarantine corrupt queued streak activity", "event_id", eventID, "error", cause)
+	if err := GetDB(ctx, r.db).Table(activityInboxTable).
+		Where("event_id = ? AND processed_at IS NULL", eventID).
+		Updates(map[string]any{
+			"attempts":   activityInboxMaxAttempts,
+			"last_error": cause.Error(),
+		}).Error; err != nil {
+		slog.ErrorContext(ctx, "mark corrupt queued activity failed", "event_id", eventID, "error", err)
+	}
+}
+
+func toQueuedWorkoutRecord(cmd *command.ProcessWorkoutXpCommand) queuedWorkoutRecord {
+	return queuedWorkoutRecord{
+		UserID:           cmd.UserID,
+		SessionID:        cmd.SessionID,
+		ActivityDate:     cmd.ActivityDate,
+		TotalSets:        cmd.TotalSets,
+		TotalVolumeKg:    cmd.TotalVolumeKg,
+		VolumeRatio:      cmd.VolumeRatio,
+		AverageFormScore: cmd.AverageFormScore,
+		HasNewPR:         cmd.HasNewPR,
+		CurrentStreak:    cmd.CurrentStreak,
+		CompletedAt:      cmd.CompletedAt,
+	}
+}
+
+func toQueuedNutritionRecord(cmd *command.ProcessNutritionActivityCommand) queuedNutritionRecord {
+	return queuedNutritionRecord{
+		UserID:       cmd.UserID,
+		ActivityDate: cmd.ActivityDate,
+		RecordedAt:   cmd.RecordedAt,
+	}
+}
+
+func decodeQueuedActivity(eventID, source string, raw []byte) (service.PendingActivity, error) {
+	activity := service.PendingActivity{ID: eventID}
+	switch source {
+	case "WORKOUT":
+		var rec queuedWorkoutRecord
+		if err := json.Unmarshal(raw, &rec); err != nil {
+			return service.PendingActivity{}, fmt.Errorf("decode workout payload: %w", err)
+		}
+		activity.Workout = &command.ProcessWorkoutXpCommand{
+			UserID:           rec.UserID,
+			SessionID:        rec.SessionID,
+			ActivityDate:     rec.ActivityDate,
+			TotalSets:        rec.TotalSets,
+			TotalVolumeKg:    rec.TotalVolumeKg,
+			VolumeRatio:      rec.VolumeRatio,
+			AverageFormScore: rec.AverageFormScore,
+			HasNewPR:         rec.HasNewPR,
+			CurrentStreak:    rec.CurrentStreak,
+			CompletedAt:      rec.CompletedAt,
+		}
+	case "NUTRITION":
+		var rec queuedNutritionRecord
+		if err := json.Unmarshal(raw, &rec); err != nil {
+			return service.PendingActivity{}, fmt.Errorf("decode nutrition payload: %w", err)
+		}
+		activity.Nutrition = &command.ProcessNutritionActivityCommand{
+			UserID:       rec.UserID,
+			ActivityDate: rec.ActivityDate,
+			RecordedAt:   rec.RecordedAt,
+		}
+	default:
+		return service.PendingActivity{}, fmt.Errorf("unknown activity source %q", source)
+	}
+	return activity, nil
 }

@@ -92,7 +92,9 @@ func RunConsumerLoop(
 						slog.String("consumer", cfg.Name),
 						slog.Any("error", err),
 					)
-					time.Sleep(500 * time.Millisecond)
+					if !sleepWithContext(ctx, 500*time.Millisecond) {
+						return
+					}
 					continue
 				}
 			}
@@ -138,12 +140,16 @@ func RunConsumerLoop(
 					slog.Duration("backoff", backoff),
 					slog.Any("error", lastErr),
 				)
-				time.Sleep(backoff)
+				if !sleepWithContext(ctx, backoff) {
+					return
+				}
 			}
 
 			if lastErr != nil {
 				if cfg.KeepPending != nil && cfg.KeepPending(lastErr) {
-					time.Sleep(cfg.BaseBackoff)
+					if !sleepWithContext(ctx, cfg.BaseBackoff) {
+						return
+					}
 					continue
 				}
 				slog.ErrorContext(ctx, "Kafka consumer exhausted all retries",
@@ -198,7 +204,9 @@ func RunConsumerLoop(
 						slog.String("topic", msg.Topic),
 						slog.Int64("offset", msg.Offset),
 					)
-					time.Sleep(cfg.BaseBackoff)
+					if !sleepWithContext(ctx, cfg.BaseBackoff) {
+						return
+					}
 					if !cfg.PreservePendingOffset {
 						uncommitted = nil
 					}
@@ -223,8 +231,19 @@ func commitConsumerMessage(ctx context.Context, reader MessageReader, cfg Consum
 	if err := reader.CommitMessages(ctx, *msg); err != nil {
 		slog.ErrorContext(ctx, "Kafka consumer commit message error",
 			"consumer", cfg.Name, "topic", msg.Topic, "offset", msg.Offset, "error", err)
-		time.Sleep(cfg.BaseBackoff)
+		sleepWithContext(ctx, cfg.BaseBackoff)
 		return false
 	}
 	return true
+}
+
+func sleepWithContext(ctx context.Context, d time.Duration) bool {
+	timer := time.NewTimer(d)
+	defer timer.Stop()
+	select {
+	case <-ctx.Done():
+		return false
+	case <-timer.C:
+		return true
+	}
 }

@@ -438,7 +438,7 @@ func (h *Handler) SpendCoins(
 	if err != nil {
 		return nil, err
 	}
-	if strings.HasPrefix(req.IdempotencyKey, "shop:") {
+	if strings.HasPrefix(req.IdempotencyKey, service.ShopIdempotencyPrefix) {
 		return nil, connect.NewError(connect.CodeInvalidArgument, "reserved request key")
 	}
 	if h.spendCoinsHandler == nil {
@@ -490,7 +490,7 @@ func (h *Handler) AdminAdjustCoins(
 	if h.adminAdjustCoinsHandler == nil {
 		return nil, connect.NewError(connect.CodeInternal, "admin adjust coins handler is not initialized")
 	}
-	if strings.HasPrefix(req.IdempotencyKey, "shop:") {
+	if strings.HasPrefix(req.IdempotencyKey, service.ShopIdempotencyPrefix) {
 		return nil, connect.NewError(connect.CodeInvalidArgument, "reserved request key")
 	}
 

@@ -34,14 +34,34 @@ type RecordStreakActivityHandler struct {
 	days           StreakDayCloser
 }
 
+// StreakDayCloser coordinates prior-day verification, day closing, and late activity reconciliation.
 type StreakDayCloser interface {
-	ResolveBefore(context.Context, *aggregate.UserStreak, string, time.Time) error
-	ReconcileActivity(context.Context, *aggregate.UserStreak, RecordStreakActivityCommand, time.Time) (*RecordStreakActivityResult, error)
+	VerifyBefore(ctx context.Context, userID, activityDate string, now time.Time) error
+	ResolveBefore(ctx context.Context, streak *aggregate.UserStreak, before string, now time.Time) error
+	ReconcileActivity(
+		ctx context.Context,
+		streak *aggregate.UserStreak,
+		cmd RecordStreakActivityCommand,
+		now time.Time,
+	) (*RecordStreakActivityResult, error)
 }
 
+// WithDayCloser attaches streak day closing and reconciliation to the handler.
 func (h *RecordStreakActivityHandler) WithDayCloser(days StreakDayCloser) *RecordStreakActivityHandler {
 	h.days = days
 	return h
+}
+
+// VerifyBefore verifies external activity sources for missed prior days before opening a transaction.
+func (h *RecordStreakActivityHandler) VerifyBefore(
+	ctx context.Context,
+	userID, activityDate string,
+	now time.Time,
+) error {
+	if h == nil || h.days == nil {
+		return nil
+	}
+	return h.days.VerifyBefore(ctx, userID, activityDate, now)
 }
 
 func NewRecordStreakActivityHandler(
@@ -60,14 +80,34 @@ func (h *RecordStreakActivityHandler) HandleEvents(
 	ctx context.Context,
 	events []event.Event,
 ) ([]event.Event, error) {
+	return h.handleEvents(ctx, events, false)
+}
+
+// HandleEventsInTx processes streak events inside an existing transaction whose prior days were verified.
+func (h *RecordStreakActivityHandler) HandleEventsInTx(
+	ctx context.Context,
+	events []event.Event,
+) ([]event.Event, error) {
+	return h.handleEvents(ctx, events, true)
+}
+
+func (h *RecordStreakActivityHandler) handleEvents(
+	ctx context.Context,
+	events []event.Event,
+	inTx bool,
+) ([]event.Event, error) {
 	if h == nil {
 		return nil, nil
+	}
+	run := h.Handle
+	if inTx {
+		run = h.HandleInTx
 	}
 	var emitted []event.Event
 	for _, ev := range events {
 		switch e := ev.(type) {
 		case *event.WorkoutActivityIngested:
-			res, err := h.Handle(ctx, RecordStreakActivityCommand{
+			res, err := run(ctx, RecordStreakActivityCommand{
 				UserID:       e.UserID,
 				ActivityDate: e.ActivityDate,
 				ActivityType: "WORKOUT",
@@ -78,7 +118,7 @@ func (h *RecordStreakActivityHandler) HandleEvents(
 			}
 			emitted = append(emitted, res.Events...)
 		case *event.NutritionActivityIngested:
-			res, err := h.Handle(ctx, RecordStreakActivityCommand{
+			res, err := run(ctx, RecordStreakActivityCommand{
 				UserID:       e.UserID,
 				ActivityDate: e.ActivityDate,
 				ActivityType: "NUTRITION",
@@ -94,6 +134,17 @@ func (h *RecordStreakActivityHandler) HandleEvents(
 }
 
 func (h *RecordStreakActivityHandler) Handle(
+	ctx context.Context,
+	cmd RecordStreakActivityCommand,
+) (*RecordStreakActivityResult, error) {
+	if err := h.VerifyBefore(ctx, cmd.UserID, cmd.ActivityDate, time.Now().UTC()); err != nil {
+		return nil, err
+	}
+	return h.HandleInTx(ctx, cmd)
+}
+
+// HandleInTx records streak activity inside an already-verified transaction context.
+func (h *RecordStreakActivityHandler) HandleInTx(
 	ctx context.Context,
 	cmd RecordStreakActivityCommand,
 ) (*RecordStreakActivityResult, error) {

@@ -63,8 +63,8 @@ func pollStreakWork(ctx context.Context, name string, process func(context.Conte
 }
 
 func (w *StreakWorker) processActivity(ctx context.Context, now time.Time) {
-	if maintainer, ok := w.inbox.(service.ActivityInboxMaintainer); ok && now.Sub(w.lastPruned) >= streakInboxPruneInterval {
-		if err := maintainer.PruneProcessed(ctx, now.Add(-streakInboxRetention)); err != nil {
+	if now.Sub(w.lastPruned) >= streakInboxPruneInterval {
+		if err := w.inbox.PruneProcessed(ctx, now.Add(-streakInboxRetention)); err != nil {
 			slog.WarnContext(ctx, "prune processed streak activities", "error", err)
 		} else {
 			w.lastPruned = now
@@ -90,12 +90,8 @@ func (w *StreakWorker) processActivity(ctx context.Context, now time.Time) {
 				continue
 			}
 			slog.ErrorContext(ctx, "apply queued streak activity", "event_id", job.ID, "error", err)
-			if maintainer, ok := w.inbox.(service.ActivityInboxMaintainer); ok {
-				if failErr := maintainer.RecordFailure(ctx, job.ID, now.Add(time.Minute), err.Error()); failErr != nil {
-					slog.ErrorContext(ctx, "record queued activity failure", "event_id", job.ID, "error", failErr)
-				}
-			} else if retryErr := w.inbox.RetryAfter(ctx, job.ID, now.Add(time.Minute)); retryErr != nil {
-				slog.ErrorContext(ctx, "schedule queued activity retry", "event_id", job.ID, "error", retryErr)
+			if failErr := w.inbox.RecordFailure(ctx, job.ID, now.Add(time.Minute), err.Error()); failErr != nil {
+				slog.ErrorContext(ctx, "record queued activity failure", "event_id", job.ID, "error", failErr)
 			}
 		}
 	}

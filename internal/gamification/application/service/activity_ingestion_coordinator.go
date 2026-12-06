@@ -74,6 +74,14 @@ func (c *ActivityIngestionCoordinator) IngestWorkoutSession(
 	ctx context.Context,
 	cmd *command.ProcessWorkoutXpCommand,
 ) error {
+	return c.ingestWorkout(ctx, cmd, nil)
+}
+
+func (c *ActivityIngestionCoordinator) ingestWorkout(
+	ctx context.Context,
+	cmd *command.ProcessWorkoutXpCommand,
+	job *inboxJob,
+) error {
 	if cmd == nil {
 		return errors.New("process workout xp command is nil")
 	}
@@ -82,6 +90,8 @@ func (c *ActivityIngestionCoordinator) IngestWorkoutSession(
 		cmd.UserID,
 		cmd.ActivityDate,
 		cmd.CompletedAt,
+		true, /* verifyStreak */
+		job,
 		&event.WorkoutActivityIngested{
 			UserID:           cmd.UserID,
 			SessionID:        cmd.SessionID,
@@ -94,7 +104,7 @@ func (c *ActivityIngestionCoordinator) IngestWorkoutSession(
 			CompletedAt:      cmd.CompletedAt,
 		},
 		func(txCtx context.Context, events []event.Event) ([]event.Event, error) {
-			streakRes, err := c.streakHandler.Handle(txCtx, command.RecordStreakActivityCommand{
+			streakRes, err := c.streakHandler.HandleInTx(txCtx, command.RecordStreakActivityCommand{
 				UserID:       cmd.UserID,
 				ActivityDate: cmd.ActivityDate,
 				ActivityType: "WORKOUT",
@@ -118,18 +128,28 @@ func (c *ActivityIngestionCoordinator) IngestNutritionActivity(
 	ctx context.Context,
 	cmd command.ProcessNutritionActivityCommand,
 ) error {
+	return c.ingestNutrition(ctx, cmd, nil)
+}
+
+func (c *ActivityIngestionCoordinator) ingestNutrition(
+	ctx context.Context,
+	cmd command.ProcessNutritionActivityCommand,
+	job *inboxJob,
+) error {
 	return c.runPipeline(
 		ctx,
 		cmd.UserID,
 		cmd.ActivityDate,
 		cmd.RecordedAt,
+		true, /* verifyStreak */
+		job,
 		&event.NutritionActivityIngested{
 			UserID:       cmd.UserID,
 			ActivityDate: cmd.ActivityDate,
 			RecordedAt:   cmd.RecordedAt,
 		},
 		func(txCtx context.Context, events []event.Event) ([]event.Event, error) {
-			streakEvents, err := c.streakHandler.HandleEvents(txCtx, events)
+			streakEvents, err := c.streakHandler.HandleEventsInTx(txCtx, events)
 			if err != nil {
 				return nil, fmt.Errorf("coordinator step 1 (nutrition streak): %w", err)
 			}
@@ -157,6 +177,8 @@ func (c *ActivityIngestionCoordinator) IngestPersonalRecord(
 		cmd.UserID,
 		cmd.ActivityDate,
 		cmd.AchievedAt,
+		false, /* verifyStreak */
+		nil,
 		&event.PersonalRecordIngested{
 			UserID:       cmd.UserID,
 			ExerciseID:   cmd.ExerciseID,
@@ -179,13 +201,19 @@ func (c *ActivityIngestionCoordinator) runPipeline(
 	ctx context.Context,
 	userID, activityDate string,
 	occurredAt time.Time,
+	verifyStreak bool,
+	job *inboxJob,
 	seedEvent event.Event,
 	progressionSteps func(txCtx context.Context, events []event.Event) ([]event.Event, error),
 ) error {
+	if verifyStreak {
+		if err := c.streakHandler.VerifyBefore(ctx, userID, activityDate, time.Now().UTC()); err != nil {
+			return err
+		}
+	}
 	var committedEvents []event.Event
 	err := c.txManager.WithTransaction(ctx, func(txCtx context.Context) error {
-		job, queued := ctx.Value(inboxJobKey{}).(inboxJob)
-		if queued {
+		if job != nil {
 			pending, err := job.inbox.LockPending(txCtx, job.id)
 			if err != nil || !pending {
 				return err
@@ -211,7 +239,7 @@ func (c *ActivityIngestionCoordinator) runPipeline(
 		}
 
 		committedEvents = pipelineEvents
-		if queued {
+		if job != nil {
 			return job.inbox.Complete(txCtx, job.id)
 		}
 		return nil

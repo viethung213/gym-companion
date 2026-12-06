@@ -20,14 +20,17 @@ func (h *Handler) GetShop(ctx context.Context, _ *pb.GetShopRequest) (*pb.GetSho
 	if err != nil {
 		return nil, err
 	}
-	items, _, balance, err := h.shop.Get(ctx, id)
+	overview, err := h.shop.Get(ctx, id)
 	if err != nil {
 		return nil, mapShopError(err)
 	}
-	res := &pb.GetShopResponse{Balance: balance}
-	for _, item := range items {
+	res := &pb.GetShopResponse{Balance: overview.Balance}
+	for _, item := range overview.Items {
 		res.Items = append(res.Items, &pb.ShopItem{
-			Sku: item.SKU, Reward: pb.ShopReward_SHOP_REWARD_STREAK_FREEZE, Price: item.Price, Owned: item.Owned,
+			Sku:    item.SKU,
+			Reward: mapShopReward(item.Reward),
+			Price:  item.Price,
+			Owned:  item.Owned,
 		})
 	}
 	return res, nil
@@ -58,6 +61,15 @@ func (h *Handler) shopUser(ctx context.Context) (string, error) {
 		return "", connect.NewError(connect.CodeUnavailable, "shop is unavailable")
 	}
 	return id, nil
+}
+
+func mapShopReward(kind service.ShopRewardKind) pb.ShopReward {
+	switch kind {
+	case service.ShopRewardStreakFreeze:
+		return pb.ShopReward_SHOP_REWARD_STREAK_FREEZE
+	default:
+		return pb.ShopReward_SHOP_REWARD_UNSPECIFIED
+	}
 }
 
 func mapShopError(err error) error {

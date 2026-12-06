@@ -9,20 +9,24 @@ import (
 	"github.com/viethung213/gym-companion/internal/gamification/application/command"
 )
 
+// PendingActivity represents a queued workout or nutrition event awaiting streak ingestion.
 type PendingActivity struct {
 	ID        string
 	Workout   *command.ProcessWorkoutXpCommand
 	Nutrition *command.ProcessNutritionActivityCommand
 }
 
+// PendingWorkout constructs a PendingActivity for a completed workout session.
 func PendingWorkout(workout *command.ProcessWorkoutXpCommand) PendingActivity {
 	return PendingActivity{ID: "workout:" + workout.SessionID, Workout: workout}
 }
 
+// PendingNutrition constructs a PendingActivity for a logged meal.
 func PendingNutrition(id string, nutrition *command.ProcessNutritionActivityCommand) PendingActivity {
 	return PendingActivity{ID: "nutrition:" + id, Nutrition: nutrition}
 }
 
+// MissingStreakActivityError signals that an earlier day has unapplied source activities.
 type MissingStreakActivityError struct {
 	Activities []PendingActivity
 }
@@ -31,6 +35,7 @@ func (*MissingStreakActivityError) Error() string { return ErrStreakDayPending.E
 
 func (*MissingStreakActivityError) Unwrap() error { return ErrStreakDayPending }
 
+// RecoverStreakActivities enqueues any missing prior-day activities reported by failure.
 func RecoverStreakActivities(ctx context.Context, inbox ActivityInbox, failure error) error {
 	var missing *MissingStreakActivityError
 	if !errors.As(failure, &missing) {
@@ -45,17 +50,15 @@ func RecoverStreakActivities(ctx context.Context, inbox ActivityInbox, failure e
 	return errors.Join(failures...)
 }
 
+// ActivityInbox persists, leases, retries, and prunes queued streak activities.
 type ActivityInbox interface {
-	Put(context.Context, PendingActivity) error
-	Pending(context.Context, time.Time, int) ([]PendingActivity, error)
-	LockPending(context.Context, string) (bool, error)
-	Complete(context.Context, string) error
-	RetryAfter(context.Context, string, time.Time) error
-}
-
-type ActivityInboxMaintainer interface {
-	RecordFailure(context.Context, string, time.Time, string) error
-	PruneProcessed(context.Context, time.Time) error
+	Put(ctx context.Context, activity PendingActivity) error
+	Pending(ctx context.Context, at time.Time, limit int) ([]PendingActivity, error)
+	LockPending(ctx context.Context, id string) (bool, error)
+	Complete(ctx context.Context, id string) error
+	RetryAfter(ctx context.Context, id string, at time.Time) error
+	RecordFailure(ctx context.Context, id string, retryAt time.Time, errMsg string) error
+	PruneProcessed(ctx context.Context, before time.Time) error
 }
 
 type inboxJob struct {
@@ -63,17 +66,16 @@ type inboxJob struct {
 	id    string
 }
 
-type inboxJobKey struct{}
-
+// IngestPending processes a queued activity atomically with its inbox lease and completion.
 func (c *ActivityIngestionCoordinator) IngestPending(
 	ctx context.Context, inbox ActivityInbox, activity PendingActivity,
 ) error {
-	ctx = context.WithValue(ctx, inboxJobKey{}, inboxJob{inbox: inbox, id: activity.ID})
+	job := &inboxJob{inbox: inbox, id: activity.ID}
 	switch {
 	case activity.Workout != nil:
-		return c.IngestWorkoutSession(ctx, activity.Workout)
+		return c.ingestWorkout(ctx, activity.Workout, job)
 	case activity.Nutrition != nil:
-		return c.IngestNutritionActivity(ctx, *activity.Nutrition)
+		return c.ingestNutrition(ctx, *activity.Nutrition, job)
 	default:
 		return errors.New("invalid queued streak activity")
 	}

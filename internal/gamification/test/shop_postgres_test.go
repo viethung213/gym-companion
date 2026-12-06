@@ -137,10 +137,11 @@ func TestPostgresShopRedeemsAtomically(t *testing.T) {
 	if _, err := f.shop.Redeem(ctx, user, "streak-freeze", uuid.NewString(), 30); !errors.Is(err, service.ErrShopOwned) {
 		t.Fatalf("second purchase while owned got %v, want ErrShopOwned", err)
 	}
-	items, _, balance, err := f.shop.Get(ctx, user)
+	overview, err := f.shop.Get(ctx, user)
 	mustShop(t, err)
-	if balance != 70 || len(items) != 1 || !items[0].Owned {
-		t.Fatalf("shop got balance %d and items %+v, want balance 70 and owned streak freeze", balance, items)
+	if overview.Balance != 70 || len(overview.Items) != 1 || !overview.Items[0].Owned {
+		t.Fatalf("shop got balance %d and items %+v, want balance 70 and owned streak freeze",
+			overview.Balance, overview.Items)
 	}
 }
 
@@ -164,11 +165,11 @@ func TestPostgresShopRollsBackChargeAndGrantWhenReceiptFails(t *testing.T) {
 	if _, err := shop.Redeem(ctx, user, "streak-freeze", uuid.NewString(), 30); err == nil {
 		t.Fatal("redeeming with a broken receipt store succeeded")
 	}
-	_, account, balance, err := shop.Get(ctx, user)
+	overview, err := shop.Get(ctx, user)
 	mustShop(t, err)
-	if balance != 100 || account.FreezeAcquiredAt != nil {
-		t.Fatalf("after rollback got balance %d and freeze %v, want 100 with no freeze", balance,
-			account.FreezeAcquiredAt != nil)
+	if overview.Balance != 100 || overview.Account.FreezeAcquiredAt != nil {
+		t.Fatalf("after rollback got balance %d and freeze %v, want 100 with no freeze",
+			overview.Balance, overview.Account.FreezeAcquiredAt != nil)
 	}
 }
 
@@ -200,11 +201,11 @@ func TestPostgresStreakDayClosesOnceAndUsesOnlyEligibleFreeze(t *testing.T) {
 			}
 			streak, err := f.streaks.FindByID(ctx, user)
 			mustShop(t, err)
-			_, shop, _, err := f.shop.Get(ctx, user)
+			overview, err := f.shop.Get(ctx, user)
 			mustShop(t, err)
-			if streak.CurrentStreak() != tt.wantStreak || (shop.FreezeAcquiredAt != nil) != tt.wantFreeze {
+			if streak.CurrentStreak() != tt.wantStreak || (overview.Account.FreezeAcquiredAt != nil) != tt.wantFreeze {
 				t.Fatalf("got streak %d with freeze %v, want %d with freeze %v",
-					streak.CurrentStreak(), shop.FreezeAcquiredAt != nil, tt.wantStreak, tt.wantFreeze)
+					streak.CurrentStreak(), overview.Account.FreezeAcquiredAt != nil, tt.wantStreak, tt.wantFreeze)
 			}
 			if tt.wantStreak > 0 {
 				history, _, err := f.streaks.GetHistory(ctx, user, 10, 0)
@@ -357,14 +358,14 @@ func TestPostgresLateMealReconcilesStreakAndReturnsFreeze(t *testing.T) {
 				t.Fatalf("corrected streak got %d on %s, want 6 on %s",
 					streak.CurrentStreak(), streak.LastActivityDate(), lateDay.Format(time.DateOnly))
 			}
-			items, account, balance, err := f.shop.Get(ctx, user)
+			overview, err := f.shop.Get(ctx, user)
 			mustShop(t, err)
-			if items[0].Owned != tt.owned || balance != 103 {
+			if overview.Items[0].Owned != tt.owned || overview.Balance != 103 {
 				t.Fatalf("after correction got freeze owned %v and balance %d, want %v and 103",
-					items[0].Owned, balance, tt.owned)
+					overview.Items[0].Owned, overview.Balance, tt.owned)
 			}
-			if tt.owned && !tt.replacement && !account.FreezeAcquiredAt.Equal(first) {
-				t.Fatalf("restored freeze got acquisition %v, want %v", account.FreezeAcquiredAt, first)
+			if tt.owned && !tt.replacement && !overview.Account.FreezeAcquiredAt.Equal(first) {
+				t.Fatalf("restored freeze got acquisition %v, want %v", overview.Account.FreezeAcquiredAt, first)
 			}
 			var refunds int
 			mustShop(t, f.db.QueryRowContext(ctx, `SELECT count(*) FROM gamification.coin_ledger
@@ -491,10 +492,10 @@ func TestPostgresLateMealDoesNotBreakTodaysNutritionDailyCap(t *testing.T) {
 		mustShop(t, f.inbox.Put(ctx, ev))
 		mustShop(t, f.ingest.IngestPending(ctx, f.inbox, ev))
 	}
-	_, _, balance, err := f.shop.Get(ctx, user)
+	overview, err := f.shop.Get(ctx, user)
 	mustShop(t, err)
-	if balance != 106 {
-		t.Fatalf("balance got %d, want 106 (100 + 3 today + 3 late yesterday, no duplicate today)", balance)
+	if overview.Balance != 106 {
+		t.Fatalf("balance got %d, want 106 (100 + 3 today + 3 late yesterday, no duplicate today)", overview.Balance)
 	}
 	var nutritionRewards int
 	mustShop(t, f.db.QueryRowContext(ctx,

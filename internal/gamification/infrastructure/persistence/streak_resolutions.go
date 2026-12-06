@@ -59,7 +59,12 @@ func (r *StreakResolutions) Timeline(ctx context.Context, userID, day string) ([
 		Activity string
 	}
 	err := GetDB(ctx, r.db).Raw(`
-		SELECT day, COALESCE(MAX(activity), '') AS activity
+		SELECT day,
+		       CASE
+		           WHEN BOOL_OR(activity IS NOT NULL AND activity <> 'FREEZE')
+		               THEN MAX(activity) FILTER (WHERE activity <> 'FREEZE')
+		           ELSE COALESCE(MAX(activity), '')
+		       END AS activity
 		FROM (
 			SELECT activity_date AS day, activity_type AS activity
 			FROM gamification.streak_history WHERE user_id = ? AND activity_date >= ?

@@ -16,16 +16,16 @@ import (
 )
 
 type ProcessWorkoutXpCommand struct {
-	UserID           string    `json:"UserID"`
-	SessionID        string    `json:"SessionID"`
-	ActivityDate     string    `json:"ActivityDate"`
-	TotalSets        int32     `json:"TotalSets"`
-	TotalVolumeKg    float64   `json:"TotalVolumeKg"`
-	VolumeRatio      *float64  `json:"VolumeRatio"`
-	AverageFormScore *float32  `json:"AverageFormScore"`
-	HasNewPR         bool      `json:"HasNewPR"`
-	CurrentStreak    int32     `json:"CurrentStreak"`
-	CompletedAt      time.Time `json:"CompletedAt"`
+	UserID           string
+	SessionID        string
+	ActivityDate     string
+	TotalSets        int32
+	TotalVolumeKg    float64
+	VolumeRatio      *float64
+	AverageFormScore *float32
+	HasNewPR         bool
+	CurrentStreak    int32
+	CompletedAt      time.Time
 }
 
 type ProcessWorkoutXpResult struct {
