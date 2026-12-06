@@ -116,6 +116,8 @@ CREATE TABLE IF NOT EXISTS auth.otps (
     expires_at TIMESTAMP NOT NULL,
     resend_available_at TIMESTAMP NOT NULL,
     is_used BOOLEAN NOT NULL DEFAULT FALSE,
+    verified_at TIMESTAMP WITH TIME ZONE,
+    registration_proof_hash TEXT NOT NULL DEFAULT '',
     created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 

@@ -14,9 +14,8 @@ import (
 
 // Registry manages and isolates database connection pools for all modules.
 type Registry struct {
-	mu             sync.RWMutex
-	pools          map[string]*sql.DB
-	migrationOnces sync.Map
+	mu    sync.RWMutex
+	pools map[string]*sql.DB
 }
 
 var (
@@ -123,24 +122,6 @@ func (r *Registry) GetPool(module string) (*sql.DB, error) {
 	}
 
 	r.pools[module] = conn
-
-	// Ensure embedded database schema migrations and seeds are automatically applied
-	// for this module's target group safely across processes/pods using a PostgreSQL distributed advisory lock.
-	onceVal, _ := r.migrationOnces.LoadOrStore(group, &sync.Once{})
-	groupOnce, ok := onceVal.(*sync.Once)
-	if !ok {
-		return nil, fmt.Errorf("unexpected type for migration once: %T", onceVal)
-	}
-
-	var migErr error
-	groupOnce.Do(func() {
-		migCtx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
-		defer cancel()
-		migErr = RunAutoMigrations(migCtx, conn, group)
-	})
-	if migErr != nil {
-		return nil, fmt.Errorf("auto-migrate database on pool initialization for module %s (%s): %w", module, group, migErr)
-	}
 
 	return conn, nil
 }

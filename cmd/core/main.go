@@ -93,8 +93,11 @@ func run() error {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 
-	// Explicitly ensure core SQL migrations and seeds are executed
-	if migErr := database.RunAutoMigrations(ctx, db, "core"); migErr != nil {
+	// Explicitly ensure core SQL migrations and seeds are executed once at startup
+	migCtx, migCancel := context.WithTimeout(ctx, 60*time.Second)
+	migErr := database.RunAutoMigrations(migCtx, db, "core")
+	migCancel()
+	if migErr != nil {
 		return fmt.Errorf("run core database auto migrations: %w", migErr)
 	}
 
