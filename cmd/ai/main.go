@@ -103,8 +103,11 @@ func run() error {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 
-	// Explicitly ensure AI SQL migrations are executed
-	if migErr := database.RunAutoMigrations(ctx, coachingDB, "ai"); migErr != nil {
+	// Explicitly ensure AI SQL migrations are executed once at startup
+	migCtx, migCancel := context.WithTimeout(ctx, 60*time.Second)
+	migErr := database.RunAutoMigrations(migCtx, coachingDB, "ai")
+	migCancel()
+	if migErr != nil {
 		return fmt.Errorf("run ai database auto migrations: %w", migErr)
 	}
 

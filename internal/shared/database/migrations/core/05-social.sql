@@ -71,6 +71,12 @@ CREATE TABLE IF NOT EXISTS social.feed_items (
 CREATE INDEX IF NOT EXISTS idx_social_feed_items_user_created ON social.feed_items (user_id, created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_social_feed_items_visibility_created ON social.feed_items (visibility, created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_social_feed_items_caption_trgm ON social.feed_items USING gin (caption gin_trgm_ops);
+CREATE INDEX IF NOT EXISTS idx_social_feed_items_sponsored_created
+    ON social.feed_items (user_id, created_at DESC)
+    WHERE item_type = 'SPONSORED';
+CREATE INDEX IF NOT EXISTS idx_social_feed_items_sponsored_created_global
+    ON social.feed_items (created_at DESC, id ASC)
+    WHERE item_type = 'SPONSORED';
 
 -- 4. REACTIONS
 DO $$

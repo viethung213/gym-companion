@@ -54,6 +54,7 @@ CREATE TABLE IF NOT EXISTS workout_execution.workout_sessions (
     updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
     version INT NOT NULL DEFAULT 1,
     is_shared BOOLEAN NOT NULL DEFAULT FALSE,
+    solo_match_id VARCHAR(255),
     CONSTRAINT chk_workout_session_status CHECK (
         status IN ('SCHEDULED', 'IN_PROGRESS', 'COMPLETED', 'ABORTED', 'ANOMALOUS')
     )
@@ -65,6 +66,9 @@ CREATE INDEX IF NOT EXISTS idx_workout_sessions_status ON workout_execution.work
 CREATE INDEX IF NOT EXISTS idx_workout_sessions_user_status_started ON workout_execution.workout_sessions(user_id, status, started_at DESC);
 CREATE INDEX IF NOT EXISTS idx_workout_sessions_started_at ON workout_execution.workout_sessions(started_at);
 CREATE UNIQUE INDEX IF NOT EXISTS uq_workout_sessions_active_user ON workout_execution.workout_sessions(user_id) WHERE status = 'IN_PROGRESS';
+CREATE INDEX IF NOT EXISTS idx_workout_sessions_solo_match_in_progress
+    ON workout_execution.workout_sessions(solo_match_id)
+    WHERE status = 'IN_PROGRESS';
 
 -- 3. WORKOUT SET LOGS
 CREATE TABLE IF NOT EXISTS workout_execution.workout_set_logs (
@@ -78,6 +82,7 @@ CREATE TABLE IF NOT EXISTS workout_execution.workout_set_logs (
     form_score NUMERIC(5, 2),
     rpe NUMERIC(5, 2) DEFAULT 0.0,
     camera_angle VARCHAR(50),
+    version BIGINT NOT NULL DEFAULT 1 CHECK (version > 0),
     created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
 );
 

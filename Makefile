@@ -127,6 +127,12 @@ test-env-up:
 	docker compose -f infra/db/postgres/docker-compose.yml up -d
 	docker compose -f infra/kafka/docker-compose.yml up -d
 	docker compose -f infra/redis/docker-compose.yml up -d
+	@echo "Waiting for fitai-postgres-test to accept TCP connections..."
+	@for i in $$(seq 1 30); do \
+		if docker exec fitai-postgres-test pg_isready -h 127.0.0.1 -U postgres -d fitai >/dev/null 2>&1; then break; fi; \
+		sleep 1; \
+	done
+	$(MAKE) db-init-postgres
 
 # Dừng toàn bộ môi trường hạ tầng kiểm thử và xóa toàn bộ dữ liệu rác (volumes) để tránh đầy bộ nhớ
 test-env-down:
@@ -245,12 +251,12 @@ endif
 # 4. Data Initialization & Seeding (Khởi tạo dữ liệu)
 # =====================================================================
 
-# Tìm và chạy tất cả các file SQL khởi tạo dữ liệu ở internal/shared/database/migrations/ vào Postgres
+# Tìm và chạy tất cả các file SQL khởi tạo dữ liệu ở internal/shared/database/migrations/ và seeds/ vào Postgres
 db-init-postgres:
-	@echo "Running PostgreSQL init scripts found in internal/shared/database/migrations/..."
-	@for file in $$(find internal/shared/database/migrations -name "*.sql" 2>/dev/null | sort); do \
+	@echo "Running PostgreSQL init scripts found in internal/shared/database/migrations/ and seeds/..."
+	@for file in $$(find internal/shared/database/migrations -name "*.sql" 2>/dev/null | sort) $$(find internal/shared/database/seeds -name "*.sql" 2>/dev/null | sort); do \
 		echo "Executing $$file in Postgres..."; \
-		docker exec -i fitai-postgres-test psql -U postgres -d fitai < $$file; \
+		docker exec -i fitai-postgres-test psql -v ON_ERROR_STOP=1 -U postgres -d fitai < $$file; \
 	done
 
 
