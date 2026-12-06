@@ -27,6 +27,13 @@ type StreakRepairEligibility struct {
 	MissedDates      []string
 }
 
+// StreakDisplayStatus represents the read-only virtual streak state for a calendar date (ADR-0001).
+type StreakDisplayStatus struct {
+	CurrentStreak int32
+	IsActiveToday bool
+	Eligibility   StreakRepairEligibility
+}
+
 // UserStreak is the aggregate root managing the user's consecutive active days.
 type UserStreak struct {
 	userID           string
@@ -193,6 +200,38 @@ func (s *UserStreak) RecordActivity(
 			AdvancedAt:    recordedAt,
 		},
 	}, nil
+}
+
+// DisplayStatus computes the virtual streak display and repair eligibility for currentDate
+// (YYYY-MM-DD) without mutating aggregate state (ADR-0001).
+func (s *UserStreak) DisplayStatus(currentDate string) StreakDisplayStatus {
+	if s == nil {
+		return StreakDisplayStatus{}
+	}
+
+	currentStreak := s.currentStreak
+	isActiveToday := false
+
+	if currentDate != "" && s.lastActivityDate != "" {
+		lastDate, errLast := time.Parse("2006-01-02", s.lastActivityDate)
+		currDate, errCurr := time.Parse("2006-01-02", currentDate)
+		if errLast == nil && errCurr == nil {
+			daysDiff := daysBetween(lastDate, currDate)
+			if daysDiff <= 0 {
+				isActiveToday = true
+			} else if daysDiff >= 2 {
+				currentStreak = 0
+			}
+		} else if s.lastActivityDate >= currentDate {
+			isActiveToday = true
+		}
+	}
+
+	return StreakDisplayStatus{
+		CurrentStreak: currentStreak,
+		IsActiveToday: isActiveToday,
+		Eligibility:   s.RepairEligibility(currentDate),
+	}
 }
 
 // RepairEligibility evaluates whether the streak was missed by 1..MaxRepairableMissedDays days

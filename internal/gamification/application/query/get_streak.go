@@ -57,36 +57,17 @@ func (h *GetStreakHandler) Handle(ctx context.Context, q GetStreakQuery) (*GetSt
 		}, nil
 	}
 
-	currentStreak := streak.CurrentStreak()
-	isActiveToday := false
-
-	if q.CurrentLocalDate != "" && streak.LastActivityDate() != "" {
-		lastDate, errLast := time.Parse("2006-01-02", streak.LastActivityDate())
-		currDate, errCurr := time.Parse("2006-01-02", q.CurrentLocalDate)
-		if errLast == nil && errCurr == nil {
-			daysDiff := int(currDate.Sub(lastDate).Hours() / 24)
-			if daysDiff <= 0 {
-				isActiveToday = true
-			} else if daysDiff >= 2 {
-				// The streak was broken yesterday! Virtual display shows 0 to be truthful to user (ADR-0001)
-				currentStreak = 0
-			}
-		}
-	} else if q.CurrentLocalDate != "" && streak.LastActivityDate() >= q.CurrentLocalDate {
-		isActiveToday = true
-	}
-
-	eligibility := streak.RepairEligibility(q.CurrentLocalDate)
+	status := streak.DisplayStatus(q.CurrentLocalDate)
 
 	return &GetStreakResult{
-		CurrentStreak:    currentStreak,
+		CurrentStreak:    status.CurrentStreak,
 		LongestStreak:    streak.LongestStreak(),
 		LastActivityDate: streak.LastActivityDate(),
-		IsActiveToday:    isActiveToday,
+		IsActiveToday:    status.IsActiveToday,
 		UpdatedAt:        streak.UpdatedAt(),
-		CanRepair:        eligibility.CanRepair,
-		MissedDays:       eligibility.MissedDays,
-		RepairableStreak: eligibility.RepairableStreak,
-		RepairCost:       eligibility.RepairCost,
+		CanRepair:        status.Eligibility.CanRepair,
+		MissedDays:       status.Eligibility.MissedDays,
+		RepairableStreak: status.Eligibility.RepairableStreak,
+		RepairCost:       status.Eligibility.RepairCost,
 	}, nil
 }

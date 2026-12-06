@@ -180,33 +180,18 @@ func buildRepairResult(
 		}
 	}
 
-	currentStreak := streak.CurrentStreak()
-	isActiveToday := false
-	if currentLocalDate != "" && streak.LastActivityDate() != "" {
-		lastDate, errLast := time.Parse("2006-01-02", streak.LastActivityDate())
-		currDate, errCurr := time.Parse("2006-01-02", currentLocalDate)
-		if errLast == nil && errCurr == nil {
-			daysDiff := int(currDate.Sub(lastDate).Hours() / 24)
-			if daysDiff <= 0 {
-				isActiveToday = true
-			} else if daysDiff >= 2 {
-				currentStreak = 0
-			}
-		}
-	}
-
-	eligibility := streak.RepairEligibility(currentLocalDate)
+	status := streak.DisplayStatus(currentLocalDate)
 
 	return RepairStreakResult{
-		CurrentStreak:    currentStreak,
+		CurrentStreak:    status.CurrentStreak,
 		LongestStreak:    streak.LongestStreak(),
 		LastActivityDate: streak.LastActivityDate(),
-		IsActiveToday:    isActiveToday,
+		IsActiveToday:    status.IsActiveToday,
 		UpdatedAt:        streak.UpdatedAt(),
-		CanRepair:        eligibility.CanRepair,
-		MissedDays:       eligibility.MissedDays,
-		RepairableStreak: eligibility.RepairableStreak,
-		RepairCost:       eligibility.RepairCost,
+		CanRepair:        status.Eligibility.CanRepair,
+		MissedDays:       status.Eligibility.MissedDays,
+		RepairableStreak: status.Eligibility.RepairableStreak,
+		RepairCost:       status.Eligibility.RepairCost,
 		BalanceAfter:     balanceAfter,
 		TransactionID:    transactionID,
 	}
