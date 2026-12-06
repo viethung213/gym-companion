@@ -164,10 +164,12 @@ func (m *JSONWebKeyModel) ToRepositoryRecord() *port.JWKRecord {
 
 // SessionModel is the GORM model mapping to auth.sessions table.
 type SessionModel struct {
-	Token     string    `gorm:"primaryKey;column:token"`
-	UserID    string    `gorm:"column:user_id;not null;index:idx_sessions_user_id"`
-	CreatedAt time.Time `gorm:"column:created_at"`
-	ExpiresAt time.Time `gorm:"column:expires_at"`
+	Token     string     `gorm:"primaryKey;column:token"`
+	UserID    string     `gorm:"column:user_id;not null;index:idx_sessions_user_id"`
+	FamilyID  string     `gorm:"column:family_id;not null;default:'';index:idx_sessions_family_id"`
+	RevokedAt *time.Time `gorm:"column:revoked_at"`
+	CreatedAt time.Time  `gorm:"column:created_at"`
+	ExpiresAt time.Time  `gorm:"column:expires_at"`
 }
 
 func (SessionModel) TableName() string {
@@ -178,6 +180,8 @@ func (m *SessionModel) ToRepositoryRecord() *port.SessionRecord {
 	return &port.SessionRecord{
 		Token:     m.Token,
 		UserID:    m.UserID,
+		FamilyID:  m.FamilyID,
+		RevokedAt: m.RevokedAt,
 		CreatedAt: m.CreatedAt,
 		ExpiresAt: m.ExpiresAt,
 	}

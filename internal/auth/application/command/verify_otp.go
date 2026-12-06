@@ -112,7 +112,7 @@ func (h *VerifyOTPHandler) Handle(ctx context.Context, cmd VerifyOTPCommand) (*V
 				return fmt.Errorf("find password reset account: %w", err)
 			}
 			resetToken = uuid.NewString()
-			proof := entity.NewPasswordResetToken(resetToken, user.ID(), 15*time.Minute)
+			proof := entity.NewPasswordResetToken(hashResetToken(resetToken), user.ID(), 15*time.Minute)
 			if err := h.resetTokenRepo.Save(txCtx, proof); err != nil {
 				return fmt.Errorf("save reset token: %w", err)
 			}
@@ -134,5 +134,10 @@ func (h *VerifyOTPHandler) Handle(ctx context.Context, cmd VerifyOTPCommand) (*V
 
 func registrationProofHash(proof string) string {
 	digest := sha256.Sum256([]byte(proof))
+	return hex.EncodeToString(digest[:])
+}
+
+func hashResetToken(token string) string {
+	digest := sha256.Sum256([]byte(token))
 	return hex.EncodeToString(digest[:])
 }

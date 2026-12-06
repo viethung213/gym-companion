@@ -193,7 +193,7 @@ func Initialize(ctx context.Context, deps ModuleDeps) (*authGRPC.GRPCHandler, fu
 		})
 	}
 
-	refreshTokenHandler := command.NewRefreshTokenHandler(userRepo, keyRepo, sessRepo, tokenServ)
+	refreshTokenHandler := command.NewRefreshTokenHandler(userRepo, keyRepo, sessRepo, tokenServ, txManager)
 	argon2Hasher := crypto.NewArgon2Hasher()
 	otpRepo := persistence.NewOTPRepository(gormDB)
 	resetTokenRepo := persistence.NewPasswordResetTokenRepository(gormDB)
@@ -202,8 +202,8 @@ func Initialize(ctx context.Context, deps ModuleDeps) (*authGRPC.GRPCHandler, fu
 	credentialsLoginHandler := command.NewCredentialsLoginHandler(userRepo, argon2Hasher, keyRepo, tokenServ, sessRepo)
 	sendOTPHandler := command.NewSendOTPHandler(otpRepo, argon2Hasher, eventRecorder, txManager)
 	verifyOTPHandler := command.NewVerifyOTPHandler(otpRepo, resetTokenRepo, userRepo, argon2Hasher, txManager)
-	changePasswordHandler := command.NewChangePasswordHandler(userRepo, argon2Hasher)
-	resetPasswordHandler := command.NewResetPasswordHandler(resetTokenRepo, userRepo, argon2Hasher, txManager)
+	changePasswordHandler := command.NewChangePasswordHandler(userRepo, argon2Hasher, sessRepo, keyRepo, tokenServ, txManager)
+	resetPasswordHandler := command.NewResetPasswordHandler(resetTokenRepo, userRepo, sessRepo, argon2Hasher, txManager)
 	brandRepo := persistence.NewBrandRequestRepository(gormDB)
 	registerBrandHandler := command.NewRegisterBrandHandler(brandRepo, userRepo)
 	approveBrandHandler := command.NewApproveBrandHandler(brandRepo, userRepo, txManager, eventRecorder)

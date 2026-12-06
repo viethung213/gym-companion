@@ -140,11 +140,17 @@ CREATE INDEX IF NOT EXISTS idx_jwk_keys_status ON auth.jwk_keys (status);
 CREATE TABLE IF NOT EXISTS auth.sessions (
     token VARCHAR(255) PRIMARY KEY,
     user_id VARCHAR(255) NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
+    family_id VARCHAR(255) NOT NULL DEFAULT '',
+    revoked_at TIMESTAMP,
     created_at TIMESTAMP NOT NULL,
     expires_at TIMESTAMP NOT NULL
 );
 
+ALTER TABLE auth.sessions ADD COLUMN IF NOT EXISTS family_id VARCHAR(255) NOT NULL DEFAULT '';
+ALTER TABLE auth.sessions ADD COLUMN IF NOT EXISTS revoked_at TIMESTAMP;
+
 CREATE INDEX IF NOT EXISTS idx_sessions_user_id ON auth.sessions (user_id);
+CREATE INDEX IF NOT EXISTS idx_sessions_family_id ON auth.sessions (family_id);
 
 -- 7. PASSWORD RESET TOKENS
 CREATE TABLE IF NOT EXISTS auth.password_reset_tokens (

@@ -27,6 +27,7 @@ type ResetPasswordResult struct {
 type ResetPasswordHandler struct {
 	resetTokenRepo repository.PasswordResetTokenRepository
 	userRepo       repository.UserRepository
+	sessionRepo    port.SessionRepository
 	hasher         port.Hasher
 	txManager      port.TxManager
 }
@@ -35,12 +36,14 @@ type ResetPasswordHandler struct {
 func NewResetPasswordHandler(
 	resetTokenRepo repository.PasswordResetTokenRepository,
 	userRepo repository.UserRepository,
+	sessionRepo port.SessionRepository,
 	hasher port.Hasher,
 	txManager port.TxManager,
 ) *ResetPasswordHandler {
 	return &ResetPasswordHandler{
 		resetTokenRepo: resetTokenRepo,
 		userRepo:       userRepo,
+		sessionRepo:    sessionRepo,
 		hasher:         hasher,
 		txManager:      txManager,
 	}
@@ -66,8 +69,10 @@ func (h *ResetPasswordHandler) Handle(ctx context.Context, cmd ResetPasswordComm
 		return nil, fmt.Errorf("invalid hashed password: %w", err)
 	}
 
+	tokenHash := hashResetToken(cmd.ResetToken)
+
 	err = h.txManager.WithTransaction(ctx, func(txCtx context.Context) error {
-		tokenEntity, err := h.resetTokenRepo.FindByTokenForUpdate(txCtx, cmd.ResetToken)
+		tokenEntity, err := h.resetTokenRepo.FindByTokenForUpdate(txCtx, tokenHash)
 		if err != nil {
 			return fmt.Errorf("invalid or expired reset token: %w", err)
 		}
@@ -88,6 +93,9 @@ func (h *ResetPasswordHandler) Handle(ctx context.Context, cmd ResetPasswordComm
 		}
 		if err := h.userRepo.Update(txCtx, user); err != nil {
 			return fmt.Errorf("update user password: %w", err)
+		}
+		if err := h.sessionRepo.DeleteAllByUserID(txCtx, user.ID()); err != nil {
+			return fmt.Errorf("revoke user sessions: %w", err)
 		}
 		return nil
 	})

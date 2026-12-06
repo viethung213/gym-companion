@@ -154,6 +154,16 @@ func TestVerifyOTPHandler(t *testing.T) {
 	if !res.Valid || res.ResetToken == "" {
 		t.Fatalf("expected valid status and reset_token, got %+v", res)
 	}
+	if _, err := resetTokenRepo.FindByToken(ctx, res.ResetToken); err != derror.ErrNotFound {
+		t.Fatalf("expected plaintext reset token not to be stored, got err=%v", err)
+	}
+	stored, err := resetTokenRepo.FindByToken(ctx, hashResetToken(res.ResetToken))
+	if err != nil {
+		t.Fatalf("expected hashed reset token to be stored, got err=%v", err)
+	}
+	if stored.UserID() != user.ID() {
+		t.Fatalf("got stored userID %q, want %q", stored.UserID(), user.ID())
+	}
 
 	// Test 3: Reusing already used OTP fails
 	_, err = handler.Handle(ctx, VerifyOTPCommand{
@@ -373,7 +383,13 @@ func TestCredentialsLoginHandler(t *testing.T) {
 func TestChangePasswordHandler(t *testing.T) {
 	ctx := context.Background()
 	userRepo := &mockUserRepo{users: make(map[string]*aggregate.User)}
+	sessionRepo := &mockSessionRepo{sessions: make(map[string]*port.SessionRecord)}
+	keyRepo := &mockKeyRepo{
+		keys: []*port.JWKRecord{{ID: "key-1", Status: port.KeyStatusActive}},
+	}
+	tokenServ := mockTokenService{}
 	hasher := &mockHasher{}
+	txMgr := &mockTxManager{}
 
 	user := aggregate.RegisterUser(
 		"user-cp",
@@ -383,7 +399,12 @@ func TestChangePasswordHandler(t *testing.T) {
 	)
 	_ = userRepo.Create(ctx, user)
 
-	handler := NewChangePasswordHandler(userRepo, hasher)
+	// Seed existing sessions for user-cp and another user
+	_ = sessionRepo.Save(ctx, "old-session-1", "user-cp", time.Now().Add(time.Hour))
+	_ = sessionRepo.Save(ctx, "old-session-2", "user-cp", time.Now().Add(time.Hour))
+	_ = sessionRepo.Save(ctx, "other-user-session", "user-other", time.Now().Add(time.Hour))
+
+	handler := NewChangePasswordHandler(userRepo, hasher, sessionRepo, keyRepo, tokenServ, txMgr)
 
 	// Test 1: Password mismatch
 	_, err := handler.Handle(ctx, ChangePasswordCommand{
@@ -407,7 +428,7 @@ func TestChangePasswordHandler(t *testing.T) {
 		t.Fatalf("expected ErrUnauthorized, got %v", err)
 	}
 
-	// Test 3: Success
+	// Test 3: Success revokes all prior sessions and issues fresh tokens
 	res, err := handler.Handle(ctx, ChangePasswordCommand{
 		UserID:          "user-cp",
 		OldPassword:     "oldpass123",
@@ -420,12 +441,32 @@ func TestChangePasswordHandler(t *testing.T) {
 	if !res.Success {
 		t.Fatalf("expected success")
 	}
+	if res.AccessToken == "" || res.RefreshToken == "" {
+		t.Fatalf("expected new access and refresh tokens, got %+v", res)
+	}
+	if _, err := sessionRepo.FindByToken(ctx, "old-session-1"); err == nil {
+		t.Fatalf("expected old-session-1 to be revoked")
+	}
+	if _, err := sessionRepo.FindByToken(ctx, "old-session-2"); err == nil {
+		t.Fatalf("expected old-session-2 to be revoked")
+	}
+	newSess, err := sessionRepo.FindByToken(ctx, res.RefreshToken)
+	if err != nil {
+		t.Fatalf("expected new refresh token session to be saved, got err=%v", err)
+	}
+	if newSess.UserID != "user-cp" {
+		t.Fatalf("got new session userID %q, want %q", newSess.UserID, "user-cp")
+	}
+	if _, err := sessionRepo.FindByToken(ctx, "other-user-session"); err != nil {
+		t.Fatalf("expected other user's session to remain intact, got err=%v", err)
+	}
 }
 
 func TestResetPasswordHandler(t *testing.T) {
 	ctx := context.Background()
 	userRepo := &mockUserRepo{users: make(map[string]*aggregate.User)}
 	resetTokenRepo := newMockPasswordResetTokenRepo()
+	sessionRepo := &mockSessionRepo{sessions: make(map[string]*port.SessionRecord)}
 	hasher := &mockHasher{}
 	txMgr := &mockTxManager{}
 
@@ -437,13 +478,27 @@ func TestResetPasswordHandler(t *testing.T) {
 	)
 	_ = userRepo.Create(ctx, user)
 
-	// Seed reset token
-	token := entity.NewPasswordResetToken("valid-reset-token", "user-rp", 15*time.Minute)
+	// Seed active sessions for user-rp and another user
+	_ = sessionRepo.Save(ctx, "rp-session-1", "user-rp", time.Now().Add(time.Hour))
+	_ = sessionRepo.Save(ctx, "rp-session-2", "user-rp", time.Now().Add(time.Hour))
+	_ = sessionRepo.Save(ctx, "other-user-session", "user-other", time.Now().Add(time.Hour))
+
+	// Seed hashed reset token (plaintext token is only held by the client)
+	token := entity.NewPasswordResetToken(hashResetToken("valid-reset-token"), "user-rp", 15*time.Minute)
 	_ = resetTokenRepo.Save(ctx, token)
 
-	handler := NewResetPasswordHandler(resetTokenRepo, userRepo, hasher, txMgr)
+	handler := NewResetPasswordHandler(resetTokenRepo, userRepo, sessionRepo, hasher, txMgr)
 
-	// Test 1: Reset password success
+	// Test 0: Submitting stored hash directly must fail (handler hashes input before lookup)
+	if _, err := handler.Handle(ctx, ResetPasswordCommand{
+		ResetToken:      hashResetToken("valid-reset-token"),
+		NewPassword:     "brandnewpass123",
+		ConfirmPassword: "brandnewpass123",
+	}); err == nil {
+		t.Fatalf("expected error when submitting token hash instead of raw token, got nil")
+	}
+
+	// Test 1: Reset password success revokes all sessions for the user
 	res, err := handler.Handle(ctx, ResetPasswordCommand{
 		ResetToken:      "valid-reset-token",
 		NewPassword:     "brandnewpass123",
@@ -454,6 +509,15 @@ func TestResetPasswordHandler(t *testing.T) {
 	}
 	if !res.Success {
 		t.Fatalf("expected success")
+	}
+	if _, err := sessionRepo.FindByToken(ctx, "rp-session-1"); err == nil {
+		t.Fatalf("expected rp-session-1 to be revoked after password reset")
+	}
+	if _, err := sessionRepo.FindByToken(ctx, "rp-session-2"); err == nil {
+		t.Fatalf("expected rp-session-2 to be revoked after password reset")
+	}
+	if _, err := sessionRepo.FindByToken(ctx, "other-user-session"); err != nil {
+		t.Fatalf("expected other user's session to remain intact, got err=%v", err)
 	}
 
 	// Test 2: Token cannot be reused
@@ -467,7 +531,7 @@ func TestResetPasswordHandler(t *testing.T) {
 	}
 
 	// Test 3: Transaction failure when user update fails
-	failToken := entity.NewPasswordResetToken("fail-tx-token", "user-rp", 15*time.Minute)
+	failToken := entity.NewPasswordResetToken(hashResetToken("fail-tx-token"), "user-rp", 15*time.Minute)
 	_ = resetTokenRepo.Save(ctx, failToken)
 	userRepo.updateErr = errors.New("db write failure")
 

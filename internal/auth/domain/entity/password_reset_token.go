@@ -15,11 +15,11 @@ type PasswordResetToken struct {
 	createdAt time.Time
 }
 
-// NewPasswordResetToken creates a new PasswordResetToken instance.
-func NewPasswordResetToken(token string, userID string, ttl time.Duration) *PasswordResetToken {
+// NewPasswordResetToken creates a new PasswordResetToken instance storing the hashed token digest.
+func NewPasswordResetToken(tokenHash string, userID string, ttl time.Duration) *PasswordResetToken {
 	now := time.Now().UTC()
 	return &PasswordResetToken{
-		token:     token,
+		token:     tokenHash,
 		userID:    userID,
 		expiresAt: now.Add(ttl),
 		isUsed:    false,
@@ -29,14 +29,14 @@ func NewPasswordResetToken(token string, userID string, ttl time.Duration) *Pass
 
 // ReconstitutePasswordResetToken restores the entity from persistence.
 func ReconstitutePasswordResetToken(
-	token string,
+	tokenHash string,
 	userID string,
 	expiresAt time.Time,
 	isUsed bool,
 	createdAt time.Time,
 ) *PasswordResetToken {
 	return &PasswordResetToken{
-		token:     token,
+		token:     tokenHash,
 		userID:    userID,
 		expiresAt: expiresAt,
 		isUsed:    isUsed,
