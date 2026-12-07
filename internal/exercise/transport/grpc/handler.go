@@ -372,8 +372,6 @@ func toSearchFilters(req *exercisemsg.SearchExercisesRequest) (*port.SearchFilte
 		MeasurementType:    toDomainMeasurementTypeString(req.GetMeasurementType()),
 		Status:             toDomainStatus(req.GetStatus()),
 		IncludeAllStatuses: req.GetIncludeAllStatuses(),
-		HasMotionSpec:      req.HasMotionSpec,
-		HasVoiceSpec:       req.HasVoiceSpec,
 	}
 	if req.Force != nil {
 		if filters.Force, err = protomap.ForceFromProto(req.GetForce()); err != nil {

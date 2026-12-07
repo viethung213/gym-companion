@@ -69,27 +69,8 @@ func (r *PostgresRepository) buildSearchQuery(
 	if filters.MeasurementType != "" {
 		query = query.Where("e.measurement_type = ?", filters.MeasurementType)
 	}
-	if filters.HasMotionSpec != nil {
-		query = query.Where(specExistsClause(*filters.HasMotionSpec, "local_rules_url"))
-	}
-	if filters.HasVoiceSpec != nil {
-		query = query.Where(specExistsClause(*filters.HasVoiceSpec, "dialogue_engine_url"))
-	}
 
 	return query
-}
-
-// specExistsClause filters on a non-blank motion specification URL column.
-func specExistsClause(exists bool, column string) string {
-	operator := "EXISTS"
-	if !exists {
-		operator = "NOT EXISTS"
-	}
-
-	return operator + ` (
-		SELECT 1 FROM workout_execution.motion_specifications ms
-		WHERE ms.exercise_id = e.id AND COALESCE(BTRIM(ms.` + column + `), '') <> ''
-	)`
 }
 
 func (r *PostgresRepository) searchActiveRecords(
