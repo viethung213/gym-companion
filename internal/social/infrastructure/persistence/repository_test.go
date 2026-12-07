@@ -297,8 +297,72 @@ func TestRepositories_InteractionsAndUser(t *testing.T) {
 	if err := repos.InteractionRepo.DeleteReaction(ctx, "u-test-1", "target-1"); err != nil {
 		t.Fatalf("DeleteReaction failed: %v", err)
 	}
-	if err := repos.InteractionRepo.DeleteComment(ctx, "c-1", "u-test-1"); err != nil {
+	deleted, err := repos.InteractionRepo.DeleteComment(ctx, "c-1", "u-test-1")
+	if err != nil {
 		t.Fatalf("DeleteComment failed: %v", err)
+	}
+	if got, want := deleted, 1; got != want {
+		t.Fatalf("DeleteComment deleted = %d, want %d", got, want)
+	}
+}
+
+func TestGormInteractionRepository_DeleteComment_CascadesSubtreeAndReturnsCount(t *testing.T) {
+	_, repos := testutil.NewTestDB(t)
+	ctx := context.Background()
+	now := time.Now().UTC()
+
+	parentID := "c-parent"
+	reply1ID := "c-reply-1"
+	comments := []struct {
+		id       string
+		userID   string
+		parentID *string
+		content  string
+	}{
+		{id: parentID, userID: "u-1", parentID: nil, content: "parent"},
+		{id: reply1ID, userID: "u-2", parentID: &parentID, content: "reply 1"},
+		{id: "c-reply-2", userID: "u-3", parentID: &parentID, content: "reply 2"},
+		{id: "c-nested", userID: "u-4", parentID: &reply1ID, content: "nested reply"},
+		{id: "c-other", userID: "u-5", parentID: nil, content: "unrelated"},
+	}
+
+	for i, tc := range comments {
+		c, err := entity.NewComment(tc.id, tc.userID, "post-1", tc.parentID, tc.content, now.Add(time.Duration(i)*time.Second), now)
+		if err != nil {
+			t.Fatalf("NewComment(%s) failed: %v", tc.id, err)
+		}
+		if err := repos.InteractionRepo.AddComment(ctx, c); err != nil {
+			t.Fatalf("AddComment(%s) failed: %v", tc.id, err)
+		}
+	}
+
+	// Wrong owner should delete 0 rows.
+	deletedWrongOwner, err := repos.InteractionRepo.DeleteComment(ctx, parentID, "u-wrong")
+	if err != nil {
+		t.Fatalf("DeleteComment(wrong owner) failed: %v", err)
+	}
+	if got, want := deletedWrongOwner, 0; got != want {
+		t.Fatalf("DeleteComment(wrong owner) deleted = %d, want %d", got, want)
+	}
+
+	// Deleting parent should delete parent + 2 direct replies + 1 nested reply = 4 rows.
+	deleted, err := repos.InteractionRepo.DeleteComment(ctx, parentID, "u-1")
+	if err != nil {
+		t.Fatalf("DeleteComment(parent) failed: %v", err)
+	}
+	if got, want := deleted, 4; got != want {
+		t.Fatalf("DeleteComment(parent) deleted = %d, want %d", got, want)
+	}
+
+	remaining, _, total, err := repos.InteractionRepo.ListComments(ctx, "post-1", 10, "")
+	if err != nil {
+		t.Fatalf("ListComments failed: %v", err)
+	}
+	if got, want := total, int32(1); got != want {
+		t.Fatalf("ListComments total = %d, want %d", got, want)
+	}
+	if len(remaining) != 1 || remaining[0].ID() != "c-other" {
+		t.Fatalf("expected only c-other to remain, got %d items", len(remaining))
 	}
 }
 

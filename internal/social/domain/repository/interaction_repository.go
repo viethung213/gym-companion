@@ -17,6 +17,6 @@ type InteractionRepository interface {
 	// Comments
 	AddComment(ctx context.Context, comment *entity.Comment) error
 	GetCommentByID(ctx context.Context, id string) (*entity.Comment, error)
-	DeleteComment(ctx context.Context, id, userID string) error
+	DeleteComment(ctx context.Context, id, userID string) (int, error)
 	ListComments(ctx context.Context, feedItemID string, limit int, cursor string) ([]*entity.Comment, string, int32, error)
 }

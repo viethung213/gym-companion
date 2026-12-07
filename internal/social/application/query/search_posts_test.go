@@ -98,8 +98,8 @@ func (m *searchTestMockInteractionRepo) AddComment(ctx context.Context, comment 
 func (m *searchTestMockInteractionRepo) GetCommentByID(ctx context.Context, id string) (*entity.Comment, error) {
 	return nil, nil
 }
-func (m *searchTestMockInteractionRepo) DeleteComment(ctx context.Context, id, userID string) error {
-	return nil
+func (m *searchTestMockInteractionRepo) DeleteComment(ctx context.Context, id, userID string) (int, error) {
+	return 0, nil
 }
 func (m *searchTestMockInteractionRepo) ListComments(ctx context.Context, feedItemID string, limit int, cursor string) ([]*entity.Comment, string, int32, error) {
 	return nil, "", 0, nil

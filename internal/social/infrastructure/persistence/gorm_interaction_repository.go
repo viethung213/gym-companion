@@ -138,12 +138,22 @@ func (r *GormInteractionRepository) GetCommentByID(ctx context.Context, id strin
 	return ToDomainComment(&m)
 }
 
-func (r *GormInteractionRepository) DeleteComment(ctx context.Context, id, userID string) error {
-	err := GetDB(ctx, r.db).Where("id = ? AND user_id = ?", id, userID).Delete(&CommentModel{}).Error
-	if err != nil {
-		return fmt.Errorf("delete comment: %w", err)
+func (r *GormInteractionRepository) DeleteComment(ctx context.Context, id, userID string) (int, error) {
+	const deleteSubtreeSQL = `
+WITH RECURSIVE subtree AS (
+	SELECT id FROM social.comments WHERE id = ? AND user_id = ?
+	UNION ALL
+	SELECT c.id FROM social.comments c
+	INNER JOIN subtree s ON c.parent_id = s.id
+)
+DELETE FROM social.comments
+WHERE id IN (SELECT id FROM subtree)`
+
+	res := GetDB(ctx, r.db).Exec(deleteSubtreeSQL, id, userID)
+	if res.Error != nil {
+		return 0, fmt.Errorf("delete comment: %w", res.Error)
 	}
-	return nil
+	return int(res.RowsAffected), nil
 }
 
 func (r *GormInteractionRepository) ListComments(

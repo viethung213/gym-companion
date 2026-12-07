@@ -63,8 +63,8 @@ func (h *DeleteCommentHandler) Handle(ctx context.Context, cmd DeleteCommentComm
 		isCommentAuthor := comment.UserID() == cmd.UserID
 		var isPostOwner bool
 		if !isCommentAuthor && h.feedItemRepo != nil {
-			feedItem, err := h.feedItemRepo.GetByID(txCtx, comment.FeedItemID())
-			if err == nil && feedItem != nil && feedItem.UserID() == cmd.UserID {
+			feedItem, feedErr := h.feedItemRepo.GetByID(txCtx, comment.FeedItemID())
+			if feedErr == nil && feedItem != nil && feedItem.UserID() == cmd.UserID {
 				isPostOwner = true
 			}
 		}
@@ -73,11 +73,15 @@ func (h *DeleteCommentHandler) Handle(ctx context.Context, cmd DeleteCommentComm
 			return derror.ErrUnauthorized
 		}
 
-		if err := h.interactionRepo.DeleteComment(txCtx, cmd.CommentID, comment.UserID()); err != nil {
+		deletedCount, err := h.interactionRepo.DeleteComment(txCtx, cmd.CommentID, comment.UserID())
+		if err != nil {
 			return fmt.Errorf("delete comment: %w", err)
 		}
+		if deletedCount == 0 {
+			return derror.ErrCommentNotFound
+		}
 
-		if err := h.feedItemRepo.UpdateCommentCount(txCtx, comment.FeedItemID(), -1); err != nil {
+		if err := h.feedItemRepo.UpdateCommentCount(txCtx, comment.FeedItemID(), -deletedCount); err != nil {
 			return fmt.Errorf("decrement comment count: %w", err)
 		}
 
