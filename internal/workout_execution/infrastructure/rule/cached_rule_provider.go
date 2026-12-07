@@ -20,8 +20,6 @@ import (
 
 const (
 	defaultMinConfidence    = 0.25
-	defaultWarningCooldown  = 3 * time.Second
-	defaultDangerCooldown   = 1500 * time.Millisecond
 	defaultViolationMaxDur  = 5 * time.Second
 	defaultRepsTimeCeiling  = 10 * time.Minute
 	defaultTimedTimeCeiling = 30 * time.Minute
@@ -172,17 +170,6 @@ func ParseMotionRuleBytes(
 		criteria = append(criteria, r.toDomain())
 	}
 
-	cooldown := vo.AudioCooldownConfig{
-		Warning: defaultWarningCooldown,
-		Danger:  defaultDangerCooldown,
-	}
-	if sec, ok := rawRule.AudioCooldownSeconds["warning"]; ok && sec > 0 {
-		cooldown.Warning = time.Duration(sec * float64(time.Second))
-	}
-	if sec, ok := rawRule.AudioCooldownSeconds["danger"]; ok && sec > 0 {
-		cooldown.Danger = time.Duration(sec * float64(time.Second))
-	}
-
 	return &vo.ExerciseMotionRule{
 		SchemaVersion:          rawRule.SchemaVersion,
 		ExerciseID:             exerciseID,
@@ -196,7 +183,6 @@ func ParseMotionRuleBytes(
 		Prerequisites:          prereqs,
 		RequiredRepTravel:      repTravel,
 		Rules:                  criteria,
-		AudioCooldown:          cooldown,
 		TimeCeiling:            timeCeiling,
 		ViolationMaxDuration:   defaultViolationMaxDur,
 		RecommendedCameraAngle: recommendedCameraAngle,
@@ -431,14 +417,13 @@ func (r rawRuleCriterionV2) toDomain() vo.RuleCriterion {
 }
 
 type rawRuleFileV2 struct {
-	SchemaVersion        string               `json:"schema_version"`
-	Exercise             string               `json:"exercise"`
-	RepType              string               `json:"rep_type"`
-	PhaseDetection       *rawPhaseDetectionV2 `json:"phase_detection"`
-	Prerequisites        []rawPrerequisiteV2  `json:"prerequisites,omitempty"`
-	RequiredRepTravel    *rawRepTravelV2      `json:"required_rep_travel,omitempty"`
-	Rules                []rawRuleCriterionV2 `json:"rules"`
-	AudioCooldownSeconds map[string]float64   `json:"audio_cooldown_seconds,omitempty"`
+	SchemaVersion     string               `json:"schema_version"`
+	Exercise          string               `json:"exercise"`
+	RepType           string               `json:"rep_type"`
+	PhaseDetection    *rawPhaseDetectionV2 `json:"phase_detection"`
+	Prerequisites     []rawPrerequisiteV2  `json:"prerequisites,omitempty"`
+	RequiredRepTravel *rawRepTravelV2      `json:"required_rep_travel,omitempty"`
+	Rules             []rawRuleCriterionV2 `json:"rules"`
 }
 
 func copyIntSlice(src []int) []int {

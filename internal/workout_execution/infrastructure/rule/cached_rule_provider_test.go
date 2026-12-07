@@ -69,8 +69,7 @@ const sampleSquatRuleV2JSON = `{
         { "severity": 2, "min": 115.0, "max": null, "error_code": "ERR_SQUAT_DEPTH" }
       ]
     }
-  ],
-  "audio_cooldown_seconds": { "warning": 3.0, "danger": 1.5 }
+  ]
 }`
 
 const samplePlankRuleV2JSON = `{

@@ -116,12 +116,6 @@ type RuleCriterion struct {
 	PenaltyPerError float32
 }
 
-// AudioCooldownConfig defines alert cooldown durations for warning and danger feedback.
-type AudioCooldownConfig struct {
-	Warning time.Duration
-	Danger  time.Duration
-}
-
 // ExerciseMotionRule encapsulates the v2.0 declarative specification for evaluating exercise form.
 type ExerciseMotionRule struct {
 	SchemaVersion          string
@@ -136,7 +130,6 @@ type ExerciseMotionRule struct {
 	Prerequisites          []PrerequisiteRule
 	RequiredRepTravel      *RepTravelRule
 	Rules                  []RuleCriterion
-	AudioCooldown          AudioCooldownConfig
 	TimeCeiling            time.Duration
 	ViolationMaxDuration   time.Duration
 	RecommendedCameraAngle string
