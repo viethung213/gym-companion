@@ -28,12 +28,20 @@ func (s *SoloTrackingService) CheckMatchReady(ctx context.Context, matchID strin
 	return s.checkAndEmitRoomReady(ctx, matchID)
 }
 
-// emitRoomReadyEvent emits a SoloMatchRoomReady event to the outbox once per matchID.
+// emitRoomReadyEvent emits a SoloMatchRoomReady event to the outbox once per matchID across all instances.
 func (s *SoloTrackingService) emitRoomReadyEvent(ctx context.Context, matchID string) {
-	if _, loaded := s.readyEmitted.LoadOrStore(matchID, true); loaded {
+	if s.eventRecorder == nil || s.liveSync == nil {
 		return
 	}
-	if s.eventRecorder == nil {
+	claimed, err := s.liveSync.ClaimRoomReadyEmit(ctx, matchID)
+	if err != nil {
+		slog.WarnContext(ctx, "failed to claim SoloMatchRoomReady emission",
+			slog.String("match_id", matchID),
+			slog.Any("err", err),
+		)
+		return
+	}
+	if !claimed {
 		return
 	}
 	readyEvt := &domainEvent.SoloMatchRoomReady{
@@ -41,14 +49,19 @@ func (s *SoloTrackingService) emitRoomReadyEvent(ctx context.Context, matchID st
 		StartedAt: time.Now().UTC(),
 	}
 	if err := s.eventRecorder.RecordEvents(ctx, []any{readyEvt}); err != nil {
-		s.readyEmitted.Delete(matchID)
+		if relErr := s.liveSync.ReleaseRoomReadyEmit(ctx, matchID); relErr != nil {
+			slog.WarnContext(ctx, "failed to release SoloMatchRoomReady claim after outbox error",
+				slog.String("match_id", matchID),
+				slog.Any("err", relErr),
+			)
+		}
 		slog.WarnContext(ctx, "failed to write SoloMatchRoomReady event to outbox",
 			slog.String("match_id", matchID),
 			slog.Any("err", err),
 		)
-	} else {
-		slog.InfoContext(ctx, "SoloMatchRoomReady event emitted to outbox",
-			slog.String("match_id", matchID),
-		)
+		return
 	}
+	slog.InfoContext(ctx, "SoloMatchRoomReady event emitted to outbox",
+		slog.String("match_id", matchID),
+	)
 }

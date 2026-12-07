@@ -66,6 +66,14 @@ func (m *mockCancelledLiveSync) IsMatchReady(_ context.Context, _ string) (bool,
 	return false, nil
 }
 
+func (m *mockCancelledLiveSync) ClaimRoomReadyEmit(_ context.Context, _ string) (bool, error) {
+	return true, nil
+}
+
+func (m *mockCancelledLiveSync) ReleaseRoomReadyEmit(_ context.Context, _ string) error {
+	return nil
+}
+
 func (m *mockCancelledLiveSync) DelRoom(_ context.Context, matchID string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()

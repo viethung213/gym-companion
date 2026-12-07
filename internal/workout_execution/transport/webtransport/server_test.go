@@ -48,6 +48,12 @@ func (m *mockLiveSync) IsMatchClosed(context.Context, string) (bool, error) { re
 func (m *mockLiveSync) IsMatchReady(ctx context.Context, matchID string) (bool, error) {
 	return true, nil
 }
+func (m *mockLiveSync) ClaimRoomReadyEmit(_ context.Context, _ string) (bool, error) {
+	return true, nil
+}
+func (m *mockLiveSync) ReleaseRoomReadyEmit(_ context.Context, _ string) error {
+	return nil
+}
 func (m *mockLiveSync) ParticipantCount(ctx context.Context, matchID string) (int, error) {
 	return 2, nil
 }

@@ -410,3 +410,40 @@ func TestRedisLiveSyncHub_MatchClosedMarker(t *testing.T) {
 		t.Fatal("closing m1 must not close m2")
 	}
 }
+
+func TestRedisLiveSyncHub_ClaimAndReleaseRoomReadyEmit(t *testing.T) {
+	hub, mr := setupTestRedis(t)
+	ctx := context.Background()
+	const matchID = "match-claim-ready"
+
+	claimed, err := hub.ClaimRoomReadyEmit(ctx, matchID)
+	if err != nil || !claimed {
+		t.Fatalf("first claim: got (%v, %v), want (true, nil)", claimed, err)
+	}
+	if ttl := mr.TTL(readyEmittedKey(matchID)); ttl <= 0 {
+		t.Fatalf("ready_emitted TTL = %v, want > 0", ttl)
+	}
+
+	// Second claim (same or different pod) must be rejected
+	claimedAgain, err := hub.ClaimRoomReadyEmit(ctx, matchID)
+	if err != nil || claimedAgain {
+		t.Fatalf("second claim: got (%v, %v), want (false, nil)", claimedAgain, err)
+	}
+
+	// Release allows a retry to claim again
+	if err := hub.ReleaseRoomReadyEmit(ctx, matchID); err != nil {
+		t.Fatalf("release claim: %v", err)
+	}
+	claimedAfterRelease, err := hub.ClaimRoomReadyEmit(ctx, matchID)
+	if err != nil || !claimedAfterRelease {
+		t.Fatalf("claim after release: got (%v, %v), want (true, nil)", claimedAfterRelease, err)
+	}
+
+	// DelRoom purges the ready_emitted key as well
+	if err := hub.DelRoom(ctx, matchID); err != nil {
+		t.Fatalf("DelRoom: %v", err)
+	}
+	if mr.Exists(readyEmittedKey(matchID)) {
+		t.Errorf("expected %s to be deleted by DelRoom", readyEmittedKey(matchID))
+	}
+}

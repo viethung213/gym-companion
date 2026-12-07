@@ -42,7 +42,6 @@ type SoloTrackingService struct {
 	eventRecorder         port.EventRecorder
 	sessionRepo           repository.WorkoutSessionRepository
 	txManager             port.TxManager
-	readyEmitted          sync.Map
 	disconnectGracePeriod time.Duration
 	disconnectCancelers   sync.Map
 }

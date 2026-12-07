@@ -38,6 +38,8 @@ type mockLiveSyncPort struct {
 	isReady       bool
 	activeMatches map[string]port.ActiveMatchConfig
 	closed        map[string]bool
+	readyClaimed  map[string]bool
+	claimErr      error
 	// closedAnswers, when set, answers IsMatchClosed calls in order before falling back to closed.
 	closedAnswers []bool
 }
@@ -92,6 +94,25 @@ func (m *mockLiveSyncPort) IsMatchReady(ctx context.Context, matchID string) (bo
 		return true, nil
 	}
 	return len(m.participants) >= 2, nil
+}
+
+func (m *mockLiveSyncPort) ClaimRoomReadyEmit(_ context.Context, matchID string) (bool, error) {
+	if m.claimErr != nil {
+		return false, m.claimErr
+	}
+	if m.readyClaimed == nil {
+		m.readyClaimed = make(map[string]bool)
+	}
+	if m.readyClaimed[matchID] {
+		return false, nil
+	}
+	m.readyClaimed[matchID] = true
+	return true, nil
+}
+
+func (m *mockLiveSyncPort) ReleaseRoomReadyEmit(_ context.Context, matchID string) error {
+	delete(m.readyClaimed, matchID)
+	return nil
 }
 
 func (m *mockLiveSyncPort) DelRoom(ctx context.Context, matchID string) error {
