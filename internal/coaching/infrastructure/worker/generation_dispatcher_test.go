@@ -140,3 +140,51 @@ func TestDispatcher_CancelWatchStopsRun(t *testing.T) {
 		t.Fatal("cancelling the generation must end its run's context")
 	}
 }
+
+type panickingRunner struct {
+	panicOnID string
+	done      atomic.Int32
+}
+
+func (r *panickingRunner) Handle(_ context.Context, job generation.Generation) {
+	if job.ID == r.panicOnID {
+		panic("boom in generation runner")
+	}
+	r.done.Add(1)
+}
+
+func (r *panickingRunner) ExpireStale(context.Context) error { return nil }
+
+func TestDispatcher_RecoversFromRunnerPanic(t *testing.T) {
+	q := &listQueue{queued: jobs("bad", "good"), statuses: map[string]generation.Status{}}
+	r := &panickingRunner{panicOnID: "bad"}
+	d := NewGenerationDispatcher(q, r, 1, time.Hour, time.Hour)
+
+	if claimed := d.RunOnce(context.Background()); claimed != 1 {
+		t.Fatalf("got claimed %d, want 1", claimed)
+	}
+	d.Wait()
+
+	// Slot must be released after panic so the next job can run.
+	if claimed := d.RunOnce(context.Background()); claimed != 1 {
+		t.Fatalf("got claimed %d after panic recovery, want 1", claimed)
+	}
+	d.Wait()
+	if got := r.done.Load(); got != 1 {
+		t.Fatalf("got done %d, want 1", got)
+	}
+}
+
+func TestDispatcher_ExecutionTimeoutCancelsRun(t *testing.T) {
+	q := &listQueue{queued: jobs("slow"), statuses: map[string]generation.Status{}}
+	r := &blockingRunner{release: make(chan struct{})}
+	d := NewGenerationDispatcher(q, r, 1, time.Hour, time.Hour)
+	d.execTimeout = 30 * time.Millisecond
+
+	d.RunOnce(context.Background())
+	waitFor(t, func() bool { return r.done.Load() == 1 })
+	d.Wait()
+	if got := r.ctxEnded.Load(); got != 1 {
+		t.Fatalf("got ctxEnded %d, want 1 (timed out)", got)
+	}
+}

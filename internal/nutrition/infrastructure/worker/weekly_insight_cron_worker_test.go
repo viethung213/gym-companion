@@ -287,8 +287,89 @@ func TestWeeklyInsightCronWorker_StartStop(t *testing.T) {
 		t.Fatalf("failed to start worker: %v", err)
 	}
 
-	// Dừng worker qua Stop
+	// Dừng worker qua Stop (gọi 2 lần không panic)
 	workerInstance.Stop()
+	workerInstance.Stop()
+}
+
+type panicOrBlockAIService struct {
+	panicOnCall bool
+	blockOnCall bool
+}
+
+func (m *panicOrBlockAIService) SelectCreativeMealOptions(_ context.Context, _ repository.AIMenuPromptContext) ([]repository.GeneratedRecipeResult, error) {
+	return nil, nil
+}
+
+func (m *panicOrBlockAIService) EstimateNutrient(_ context.Context, _, _ string) (*repository.EstimatedNutrientResult, error) {
+	return nil, nil
+}
+
+func (m *panicOrBlockAIService) GenerateNutritionInsight(ctx context.Context, _ repository.InsightPromptContext) (*repository.NutritionInsightResult, error) {
+	if m.panicOnCall {
+		panic("boom in weekly insight ai")
+	}
+	if m.blockOnCall {
+		<-ctx.Done()
+		return nil, ctx.Err()
+	}
+	return &repository.NutritionInsightResult{OverallScore: 80, Summary: "OK"}, nil
+}
+
+func TestWeeklyInsightCronWorker_RecoversFromPanicAndReleasesLock(t *testing.T) {
+	t.Parallel()
+
+	now := time.Now()
+	planRepo := &mockPlanRepoForWeeklyWorker{activeUsers: []string{"u-panic"}}
+	historyRepo := &mockHistoryRepoForWorker{histories: make(map[string]*aggregate.MealHistory)}
+	h := aggregate.NewMealHistory("h-1", "u-panic")
+	h.AddMealLog(aggregate.NewMealLog("l-1", "h-1", "u-panic", "Lunch", "Phở", "1 tô", 500, 25, 60, 15, now))
+	historyRepo.histories["u-panic"] = h
+
+	weeklyRepo := &mockWeeklyInsightRepoForWorker{saved: make(map[string]*entity.WeeklyInsight)}
+	coord := newMockCronCoordinatorForWeeklyWorker()
+	genHandler := command.NewGenerateWeeklyInsightHandler(planRepo, historyRepo, weeklyRepo, &panicOrBlockAIService{panicOnCall: true})
+	w := worker.NewWeeklyInsightCronWorker(genHandler, planRepo, coord, 23, 0)
+
+	success, fail, err := w.RunOnce(context.Background())
+	if err != nil {
+		t.Fatalf("RunOnce: %v", err)
+	}
+	if success != 0 || fail != 1 {
+		t.Fatalf("got success=%d fail=%d, want 0 and 1", success, fail)
+	}
+	day := time.Now().Format("2006-01-02")
+	if coord.claimed["weekly_insight:"+day+":u-panic"] {
+		t.Error("lock for panicked user must be released")
+	}
+}
+
+func TestWeeklyInsightCronWorker_EnforcesUserTaskTimeout(t *testing.T) {
+	t.Parallel()
+
+	now := time.Now()
+	planRepo := &mockPlanRepoForWeeklyWorker{activeUsers: []string{"u-slow"}}
+	historyRepo := &mockHistoryRepoForWorker{histories: make(map[string]*aggregate.MealHistory)}
+	h := aggregate.NewMealHistory("h-1", "u-slow")
+	h.AddMealLog(aggregate.NewMealLog("l-1", "h-1", "u-slow", "Lunch", "Phở", "1 tô", 500, 25, 60, 15, now))
+	historyRepo.histories["u-slow"] = h
+
+	weeklyRepo := &mockWeeklyInsightRepoForWorker{saved: make(map[string]*entity.WeeklyInsight)}
+	coord := newMockCronCoordinatorForWeeklyWorker()
+	genHandler := command.NewGenerateWeeklyInsightHandler(planRepo, historyRepo, weeklyRepo, &panicOrBlockAIService{blockOnCall: true})
+	w := worker.NewWeeklyInsightCronWorker(genHandler, planRepo, coord, 23, 0).WithUserTaskTimeout(30 * time.Millisecond)
+
+	success, fail, err := w.RunOnce(context.Background())
+	if err != nil {
+		t.Fatalf("RunOnce: %v", err)
+	}
+	if success != 0 || fail != 1 {
+		t.Fatalf("got success=%d fail=%d, want 0 and 1", success, fail)
+	}
+	day := time.Now().Format("2006-01-02")
+	if coord.claimed["weekly_insight:"+day+":u-slow"] {
+		t.Error("lock for timed-out user must be released")
+	}
 }
 
 type mockHistoryRepoForWorker struct {
