@@ -16,6 +16,7 @@ import (
 	"github.com/viethung213/gym-companion/internal/shared/database"
 	sharedKafka "github.com/viethung213/gym-companion/internal/shared/kafka"
 	"github.com/viethung213/gym-companion/internal/solo_match/application/command"
+	"github.com/viethung213/gym-companion/internal/solo_match/application/port"
 	"github.com/viethung213/gym-companion/internal/solo_match/application/query"
 	appService "github.com/viethung213/gym-companion/internal/solo_match/application/service"
 	"github.com/viethung213/gym-companion/internal/solo_match/domain/service"
@@ -144,21 +145,24 @@ func Initialize(ctx context.Context, deps ModuleDeps) (*grpc.Handler, func(), er
 	var wg sync.WaitGroup
 
 	// 1. Outbox Publisher Worker
-	var kafkaPub *soloMatchKafka.Publisher
+	var kafkaPub port.BrokerPublisher
 	if kafkaWriter != nil {
 		kafkaPub = soloMatchKafka.NewPublisher(kafkaWriter, notificationWriter)
 	}
-	outboxPub := worker.NewOutboxPublisherWorker(outboxRepo, kafkaPub, 2*time.Second)
-	wg.Add(1)
-	go func() {
-		defer wg.Done()
-		defer func() {
-			if r := recover(); r != nil {
-				slog.Error("PANIC RECOVERED in SoloMatch Outbox Publisher", slog.Any("panic", r))
-			}
+	var outboxPub *worker.OutboxPublisherWorker
+	if kafkaPub != nil {
+		outboxPub = worker.NewOutboxPublisherWorker(outboxRepo, kafkaPub, 2*time.Second)
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			defer func() {
+				if r := recover(); r != nil {
+					slog.Error("PANIC RECOVERED in SoloMatch Outbox Publisher", slog.Any("panic", r))
+				}
+			}()
+			outboxPub.Start(workerCtx)
 		}()
-		outboxPub.Start(workerCtx)
-	}()
+	}
 
 	// 2. Fallback Match Timeout Worker (Safety net every 15 seconds)
 	matchTimeoutWorker := worker.NewMatchTimeoutWorker(timeoutHandler, 15*time.Second)
@@ -204,7 +208,9 @@ func Initialize(ctx context.Context, deps ModuleDeps) (*grpc.Handler, func(), er
 				slog.Warn("Error closing matchmaker queue", slog.Any("error", qErr))
 			}
 		}
-		outboxPub.Stop()
+		if outboxPub != nil {
+			outboxPub.Stop()
+		}
 		cancelWorkers()
 		if consumerMgr != nil {
 			consumerMgr.Wait()

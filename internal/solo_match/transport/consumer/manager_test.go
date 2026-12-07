@@ -11,10 +11,11 @@ import (
 )
 
 type mockKafkaReader struct {
-	mu       sync.Mutex
-	messages []kafka.Message
-	closed   bool
-	readErr  error
+	mu        sync.Mutex
+	messages  []kafka.Message
+	committed []kafka.Message
+	closed    bool
+	readErr   error
 }
 
 func (m *mockKafkaReader) FetchMessage(ctx context.Context) (kafka.Message, error) {
@@ -39,6 +40,21 @@ func (m *mockKafkaReader) FetchMessage(ctx context.Context) (kafka.Message, erro
 }
 
 func (m *mockKafkaReader) CommitMessages(ctx context.Context, msgs ...kafka.Message) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.committed = append(m.committed, msgs...)
+	return nil
+}
+
+type mockDLQWriter struct {
+	mu   sync.Mutex
+	msgs []kafka.Message
+}
+
+func (w *mockDLQWriter) WriteMessages(_ context.Context, msgs ...kafka.Message) error {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	w.msgs = append(w.msgs, msgs...)
 	return nil
 }
 
@@ -52,16 +68,21 @@ func (m *mockKafkaReader) Close() error {
 type mockMessageHandler struct {
 	mu       sync.Mutex
 	payloads [][]byte
+	calls    int
 	panicOn  bool
 }
 
 func (h *mockMessageHandler) HandleMessage(_ context.Context, rawPayload []byte) error {
 	h.mu.Lock()
-	defer h.mu.Unlock()
-	if h.panicOn {
+	h.calls++
+	shouldPanic := h.panicOn
+	if !shouldPanic {
+		h.payloads = append(h.payloads, rawPayload)
+	}
+	h.mu.Unlock()
+	if shouldPanic {
 		panic("test panic inside handler")
 	}
-	h.payloads = append(h.payloads, rawPayload)
 	return nil
 }
 
@@ -116,18 +137,19 @@ func TestTopicConsumer(t *testing.T) {
 		}
 	})
 
-	t.Run("Recovers from handler panic without crashing", func(t *testing.T) {
+	t.Run("Handler panic retries, routes to DLQ, and commits", func(t *testing.T) {
 		reader := &mockKafkaReader{
 			messages: []kafka.Message{
-				{Value: []byte(`{"id":"panic","type":"test.event"}`)},
+				{Topic: "test.events", Offset: 1, Value: []byte(`{"id":"panic","type":"test.event"}`)},
 			},
 		}
+		dlq := &mockDLQWriter{}
 		panicHandler := &mockMessageHandler{panicOn: true}
-		w := consumer.NewTopicConsumer("PanicTestWorker", reader, panicHandler)
+		w := consumer.NewTopicConsumer("PanicDLQTestWorker", reader, panicHandler).WithDLQWriter(dlq)
 
 		ctx, cancel := context.WithCancel(context.Background())
 		go func() {
-			time.Sleep(100 * time.Millisecond)
+			time.Sleep(800 * time.Millisecond)
 			cancel()
 		}()
 
@@ -138,6 +160,59 @@ func TestTopicConsumer(t *testing.T) {
 		}()
 
 		w.Start(ctx)
+
+		panicHandler.mu.Lock()
+		gotCalls := panicHandler.calls
+		panicHandler.mu.Unlock()
+		if gotCalls != 3 {
+			t.Errorf("got %d handler calls, want 3 retries", gotCalls)
+		}
+
+		dlq.mu.Lock()
+		gotDLQ := len(dlq.msgs)
+		dlq.mu.Unlock()
+		if gotDLQ != 1 {
+			t.Errorf("got %d DLQ messages, want 1", gotDLQ)
+		}
+
+		reader.mu.Lock()
+		gotCommitted := len(reader.committed)
+		reader.mu.Unlock()
+		if gotCommitted != 1 {
+			t.Errorf("got %d committed messages after DLQ routing, want 1", gotCommitted)
+		}
+	})
+
+	t.Run("Handler panic without DLQ does not commit offset", func(t *testing.T) {
+		reader := &mockKafkaReader{
+			messages: []kafka.Message{
+				{Topic: "test.events", Offset: 2, Value: []byte(`{"id":"panic-no-dlq","type":"test.event"}`)},
+			},
+		}
+		panicHandler := &mockMessageHandler{panicOn: true}
+		w := consumer.NewTopicConsumer("PanicNoDLQTestWorker", reader, panicHandler)
+
+		ctx, cancel := context.WithCancel(context.Background())
+		go func() {
+			time.Sleep(800 * time.Millisecond)
+			cancel()
+		}()
+
+		w.Start(ctx)
+
+		panicHandler.mu.Lock()
+		gotCalls := panicHandler.calls
+		panicHandler.mu.Unlock()
+		if gotCalls != 3 {
+			t.Errorf("got %d handler calls, want 3 retries", gotCalls)
+		}
+
+		reader.mu.Lock()
+		gotCommitted := len(reader.committed)
+		reader.mu.Unlock()
+		if gotCommitted != 0 {
+			t.Errorf("got %d committed messages without DLQ, want 0", gotCommitted)
+		}
 	})
 
 	t.Run("Graceful exit on context canceled", func(t *testing.T) {

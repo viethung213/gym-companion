@@ -73,12 +73,6 @@ func (w *TopicConsumer) Start(ctx context.Context) {
 }
 
 func (w *TopicConsumer) dispatchMessage(ctx context.Context, rawPayload []byte) error {
-	defer func() {
-		if r := recover(); r != nil {
-			slog.ErrorContext(ctx, "PANIC in processing event in SoloMatch consumer", slog.String("worker", w.name), slog.Any("panic", r))
-		}
-	}()
-
 	var lastErr error
 	for _, h := range w.handlers {
 		if h == nil {

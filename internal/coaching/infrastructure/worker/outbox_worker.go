@@ -56,11 +56,13 @@ func (w *OutboxWorker) Start(ctx context.Context) {
 }
 
 func (w *OutboxWorker) tick(ctx context.Context) error {
+	if w.outbox == nil || w.publisher == nil {
+		return nil
+	}
+
 	return w.outbox.ProcessBatch(ctx, w.batchSize, func(publishCtx context.Context, records []*port.OutboxRecord) error {
-		if w.publisher != nil {
-			if err := w.publisher.PublishBatch(publishCtx, records); err != nil {
-				return fmt.Errorf("publish batch: %w", err)
-			}
+		if err := w.publisher.PublishBatch(publishCtx, records); err != nil {
+			return fmt.Errorf("publish batch: %w", err)
 		}
 		return nil
 	})
