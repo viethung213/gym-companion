@@ -80,16 +80,62 @@ func (h *SelfEventHandler) Handle(
 	env *cloudEventEnvelope,
 	msgValue []byte,
 ) error {
+	logRec, err := h.Claim(ctx, env, msgValue)
+	if err != nil {
+		return err
+	}
+	if logRec == nil {
+		return nil
+	}
+	return h.DispatchClaimed(ctx, env, msgValue, logRec)
+}
+
+// Claim validates the event and atomically locks it in outbox_log as PROCESSING.
+// Returns (nil, nil) if the event is ignored or already processed/in-flight.
+func (h *SelfEventHandler) Claim(
+	ctx context.Context,
+	env *cloudEventEnvelope,
+	msgValue []byte,
+) (*port.OutboxLogRecord, error) {
+	if _, ok := h.rules[env.Type]; !ok {
+		return nil, nil
+	}
+	if env.ID == "" {
+		return nil, fmt.Errorf("cloudevent missing required event id for type: %s", env.Type)
+	}
+	if h.outboxLogRepo == nil {
+		return nil, errors.New("outbox log repository is required for self event handler")
+	}
+
+	var payload genericNotificationPayload
+	if err := json.Unmarshal(env.Data, &payload); err != nil {
+		slog.ErrorContext(ctx, "Unmarshal generic notification data failed", slog.String("event_type", env.Type), slog.Any("error", err))
+		return nil, err
+	}
+
+	_, partitionKey := resolveTarget(&payload)
+
+	logRec, logErr := h.outboxLogRepo.LogProcessed(ctx, env.ID, env.Type, partitionKey, msgValue)
+	if logErr != nil {
+		return nil, fmt.Errorf("claim notification outbox log: %w", logErr)
+	}
+	if logRec == nil {
+		slog.DebugContext(ctx, "Duplicate event already processed, skipping", slog.String("event_type", env.Type), slog.String("event_id", env.ID))
+		return nil, nil
+	}
+	return logRec, nil
+}
+
+// DispatchClaimed dispatches an already-claimed notification event and persists its outcome to outbox_log.
+func (h *SelfEventHandler) DispatchClaimed(
+	ctx context.Context,
+	env *cloudEventEnvelope,
+	msgValue []byte,
+	logRec *port.OutboxLogRecord,
+) error {
 	rule, ok := h.rules[env.Type]
 	if !ok {
 		return nil
-	}
-
-	if env.ID == "" {
-		return fmt.Errorf("cloudevent missing required event id for type: %s", env.Type)
-	}
-	if h.outboxLogRepo == nil {
-		return errors.New("outbox log repository is required for self event handler")
 	}
 
 	var payload genericNotificationPayload
@@ -113,20 +159,9 @@ func (h *SelfEventHandler) Handle(
 	}
 
 	isHighPriority := rule.IsHighPriority
-
-	// 1. Resolve Target & Determine Partition Key
 	target, partitionKey := resolveTarget(&payload)
 
-	// 2. Idempotency Check & Atomic Claim Lock
-	logRec, logErr := h.outboxLogRepo.LogProcessed(ctx, env.ID, env.Type, partitionKey, msgValue)
-	if logErr != nil {
-		slog.ErrorContext(ctx, "LogProcessed error for event", slog.String("event_id", env.ID), slog.Any("error", logErr))
-	} else if logRec == nil {
-		slog.DebugContext(ctx, "Duplicate event already processed, skipping", slog.String("event_type", env.Type), slog.String("event_id", env.ID))
-		return nil
-	}
-
-	// 3. Check previously dispatched channels for Multi-Channel retry
+	// 1. Check previously dispatched channels for Multi-Channel retry
 	var dispatchedChannels []string
 	if logRec != nil && len(logRec.Metadata) > 0 {
 		var meta port.OutboxLogMetadata
@@ -156,10 +191,11 @@ func (h *SelfEventHandler) Handle(
 		}
 	}
 
-	// 4. Dispatch via SendNotificationHandler (Strategy Pattern across channels)
+	// 2. Dispatch via SendNotificationHandler with bounded timeout
 	var lastErr error
 	if len(channelsToDispatch) > 0 && h.sendNotificationHandler != nil {
-		resp, nErr := h.sendNotificationHandler.Handle(ctx, &command.SendNotificationCommand{
+		dispatchCtx, cancel := context.WithTimeout(ctx, defaultDispatchTimeout)
+		resp, nErr := h.sendNotificationHandler.Handle(dispatchCtx, &command.SendNotificationCommand{
 			Target:         target,
 			EventID:        env.ID,
 			Title:          title,
@@ -168,13 +204,14 @@ func (h *SelfEventHandler) Handle(
 			Channels:       channelsToDispatch,
 			IsHighPriority: isHighPriority,
 		})
+		cancel()
 		lastErr = nErr
 		if resp != nil {
 			finalDispatched = append(finalDispatched, resp.Dispatched...)
 		}
 	}
 
-	// 5. Persist final dispatch progress to outbox log
+	// 3. Persist final dispatch progress to outbox log
 	status := "SUCCESS"
 	errMsg := ""
 	retryCount := 0
@@ -212,7 +249,7 @@ func (h *SelfEventHandler) Handle(
 		})
 	}
 
-	_ = h.outboxLogRepo.SaveLog(ctx, &port.OutboxLogRecord{
+	if saveErr := saveLogWithRetry(ctx, h.outboxLogRepo, &port.OutboxLogRecord{
 		EventID:      env.ID,
 		EventType:    env.Type,
 		Payload:      msgValue,
@@ -222,7 +259,16 @@ func (h *SelfEventHandler) Handle(
 		RetryCount:   retryCount,
 		NextRetryAt:  nextRetryAt,
 		Metadata:     metadataBytes,
-	})
+	}); saveErr != nil {
+		if lastErr == nil {
+			return fmt.Errorf("save notification outbox log: %w", saveErr)
+		}
+		slog.ErrorContext(ctx, "SaveLog error after notification dispatch failure",
+			slog.String("event_id", env.ID),
+			slog.String("event_type", env.Type),
+			slog.Any("error", saveErr),
+		)
+	}
 
 	return lastErr
 }

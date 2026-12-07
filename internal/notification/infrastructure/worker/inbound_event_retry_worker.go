@@ -8,9 +8,9 @@ import (
 	"github.com/viethung213/gym-companion/internal/notification/application/port"
 )
 
-// MessageDispatcher processes raw CloudEvent JSON payloads across all supported notification channels.
+// MessageDispatcher dispatches already-claimed inbound CloudEvent records across all notification channels.
 type MessageDispatcher interface {
-	ProcessMessage(ctx context.Context, msgValue []byte) error
+	ProcessClaimedMessage(ctx context.Context, logRec *port.OutboxLogRecord) error
 }
 
 type InboundEventRetryWorker struct {
@@ -64,48 +64,30 @@ func (w *InboundEventRetryWorker) processFailedLogs(ctx context.Context) error {
 		return nil
 	}
 
-	failedLogs, err := w.outboxLogRepo.FetchFailedLogs(ctx, 50)
+	claimedLogs, err := w.outboxLogRepo.ClaimFailedLogs(ctx, 50)
 	if err != nil {
 		return err
 	}
 
-	if len(failedLogs) == 0 {
+	if len(claimedLogs) == 0 {
 		return nil
 	}
 
-	slog.InfoContext(ctx, "Found failed inbound events to retry", slog.Int("count", len(failedLogs)))
+	slog.InfoContext(ctx, "Claimed failed inbound events for retry", slog.Int("count", len(claimedLogs)))
 
-	for _, logRec := range failedLogs {
-		sendErr := w.dispatcher.ProcessMessage(ctx, logRec.Payload)
-		if sendErr != nil {
-			nextCount := logRec.RetryCount + 1
-			switch {
-			case nextCount >= 3:
-				slog.ErrorContext(ctx, "Inbound event retry exhausted max attempts (3), moving to DEAD_LETTER",
-					slog.String("log_id", logRec.ID),
-					slog.String("event_id", logRec.EventID),
-					slog.Int("attempts", nextCount),
-					slog.String("error", sendErr.Error()),
-				)
-				_ = w.outboxLogRepo.UpdateRetryLog(ctx, logRec.ID, nextCount, time.Now().UTC(), "DEAD_LETTER", sendErr.Error())
-			case nextCount == 1:
-				nextRetry := time.Now().UTC().Add(10 * time.Second)
-				slog.WarnContext(ctx, "Inbound event retry failed (attempt 1), scheduling next retry in 10s",
-					slog.String("log_id", logRec.ID),
-					slog.String("error", sendErr.Error()),
-				)
-				_ = w.outboxLogRepo.UpdateRetryLog(ctx, logRec.ID, nextCount, nextRetry, "FAILED", sendErr.Error())
-			default:
-				nextRetry := time.Now().UTC().Add(30 * time.Second)
-				slog.WarnContext(ctx, "Inbound event retry failed (attempt 2), scheduling next retry in 30s",
-					slog.String("log_id", logRec.ID),
-					slog.String("error", sendErr.Error()),
-				)
-				_ = w.outboxLogRepo.UpdateRetryLog(ctx, logRec.ID, nextCount, nextRetry, "FAILED", sendErr.Error())
-			}
+	for _, logRec := range claimedLogs {
+		if err := w.dispatcher.ProcessClaimedMessage(ctx, logRec); err != nil {
+			slog.WarnContext(ctx, "Inbound event retry dispatch failed; outcome saved by dispatcher",
+				slog.String("log_id", logRec.ID),
+				slog.String("event_id", logRec.EventID),
+				slog.Int("prior_retry_count", logRec.RetryCount),
+				slog.String("error", err.Error()),
+			)
 		} else {
-			slog.InfoContext(ctx, "Retry SUCCESS for inbound log", slog.String("log_id", logRec.ID), slog.String("event_id", logRec.EventID))
-			_ = w.outboxLogRepo.UpdateLogStatus(ctx, logRec.ID, "SUCCESS", "")
+			slog.InfoContext(ctx, "Retry SUCCESS for inbound log",
+				slog.String("log_id", logRec.ID),
+				slog.String("event_id", logRec.EventID),
+			)
 		}
 	}
 

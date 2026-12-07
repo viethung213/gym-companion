@@ -143,6 +143,7 @@ type mockOutboxLogRepo struct {
 	processedMap    map[string]bool
 	statusMap       map[string]string
 	logProcessedErr error
+	saveLogErr      error
 }
 
 type mockSettingRepoForConsumer struct {
@@ -177,6 +178,9 @@ func newMockOutboxLogRepo() *mockOutboxLogRepo {
 }
 
 func (m *mockOutboxLogRepo) SaveLog(ctx context.Context, logRec *port.OutboxLogRecord) error {
+	if m.saveLogErr != nil {
+		return m.saveLogErr
+	}
 	m.savedLogs = append(m.savedLogs, logRec)
 	if m.statusMap == nil {
 		m.statusMap = make(map[string]string)
@@ -217,16 +221,8 @@ func (m *mockOutboxLogRepo) LogProcessed(ctx context.Context, eventID, eventType
 	return &port.OutboxLogRecord{EventID: eventID, Status: "PROCESSING"}, nil
 }
 
-func (m *mockOutboxLogRepo) FetchFailedLogs(ctx context.Context, limit int) ([]*port.OutboxLogRecord, error) {
+func (m *mockOutboxLogRepo) ClaimFailedLogs(ctx context.Context, limit int) ([]*port.OutboxLogRecord, error) {
 	return nil, nil
-}
-
-func (m *mockOutboxLogRepo) UpdateLogStatus(ctx context.Context, id string, status string, errMsg string) error {
-	return nil
-}
-
-func (m *mockOutboxLogRepo) UpdateRetryLog(ctx context.Context, id string, retryCount int, nextRetryAt time.Time, status, errMsg string) error {
-	return nil
 }
 
 type mockPushProvider struct {
@@ -1212,6 +1208,173 @@ func TestNotificationEventConsumer(t *testing.T) {
 
 		if mockR.committed {
 			t.Errorf("expected message NOT to be committed when failure occurs without DLQ")
+		}
+	})
+
+	t.Run("SelfEvent LogProcessed Error Fails Closed Without Dispatching", func(t *testing.T) {
+		devRepo := &mockDeviceRepo{}
+		notifRepo := &mockNotificationRepo{}
+		provider := &mockPushProvider{shouldFail: false}
+		outboxLogRepo := newMockOutboxLogRepo()
+		outboxLogRepo.logProcessedErr = errors.New("db connection lost")
+
+		c := newTestConsumer(nil, devRepo, provider, notifRepo, nil, nil, nil, outboxLogRepo)
+		evStr := []byte(`{"id":"e-self-db-err","type":"contracts.generic.notification.v1.event.NormalPriorityNotificationRequested","data":{"userId":"usr-1"}}`)
+
+		err := c.ProcessMessage(ctx, evStr)
+		if !errors.Is(err, outboxLogRepo.logProcessedErr) {
+			t.Fatalf("got err %v, want %v", err, outboxLogRepo.logProcessedErr)
+		}
+		if len(notifRepo.items) != 0 {
+			t.Errorf("got %d saved notifications, want 0 when LogProcessed fails", len(notifRepo.items))
+		}
+		if provider.sendCount != 0 {
+			t.Errorf("got %d push calls, want 0 when LogProcessed fails", provider.sendCount)
+		}
+	})
+
+	t.Run("SelfEvent SaveLog Error After Dispatch Returns Error", func(t *testing.T) {
+		devRepo := &mockDeviceRepo{}
+		notifRepo := &mockNotificationRepo{}
+		provider := &mockPushProvider{shouldFail: false}
+		outboxLogRepo := newMockOutboxLogRepo()
+		outboxLogRepo.saveLogErr = errors.New("db write timeout")
+
+		c := newTestConsumer(nil, devRepo, provider, notifRepo, nil, nil, nil, outboxLogRepo)
+		evStr := []byte(`{"id":"e-self-save-err","type":"contracts.generic.notification.v1.event.NormalPriorityNotificationRequested","data":{"userId":"usr-1"}}`)
+
+		err := c.ProcessMessage(ctx, evStr)
+		if !errors.Is(err, outboxLogRepo.saveLogErr) {
+			t.Fatalf("got err %v, want %v", err, outboxLogRepo.saveLogErr)
+		}
+	})
+
+	t.Run("ExternalEvent LogProcessed Error Fails Closed Without Dispatching", func(t *testing.T) {
+		devRepo := &mockDeviceRepo{}
+		notifRepo := &mockNotificationRepo{}
+		provider := &mockPushProvider{shouldFail: false}
+		outboxLogRepo := newMockOutboxLogRepo()
+		outboxLogRepo.logProcessedErr = errors.New("db connection lost")
+
+		c := newTestConsumer(nil, devRepo, provider, notifRepo, nil, nil, nil, outboxLogRepo)
+		evStr := []byte(`{"id":"e-ext-db-err","type":"contracts.core.nutrition.v1.event.UpcomingMealReminder","data":{"userId":"usr-1"}}`)
+
+		err := c.ProcessMessage(ctx, evStr)
+		if !errors.Is(err, outboxLogRepo.logProcessedErr) {
+			t.Fatalf("got err %v, want %v", err, outboxLogRepo.logProcessedErr)
+		}
+		if len(notifRepo.items) != 0 {
+			t.Errorf("got %d saved notifications, want 0 when LogProcessed fails", len(notifRepo.items))
+		}
+	})
+
+	t.Run("ExternalEvent SaveLog Error After Dispatch Returns Error", func(t *testing.T) {
+		devRepo := &mockDeviceRepo{}
+		notifRepo := &mockNotificationRepo{}
+		provider := &mockPushProvider{shouldFail: false}
+		outboxLogRepo := newMockOutboxLogRepo()
+		outboxLogRepo.saveLogErr = errors.New("db write timeout")
+
+		c := newTestConsumer(nil, devRepo, provider, notifRepo, nil, nil, nil, outboxLogRepo)
+		evStr := []byte(`{"id":"e-ext-save-err","type":"contracts.core.nutrition.v1.event.UpcomingMealReminder","data":{"userId":"usr-1"}}`)
+
+		err := c.ProcessMessage(ctx, evStr)
+		if !errors.Is(err, outboxLogRepo.saveLogErr) {
+			t.Fatalf("got err %v, want %v", err, outboxLogRepo.saveLogErr)
+		}
+	})
+
+	t.Run("ExternalEvent ProfileUpdated LogProcessed And SaveLog Errors Fail Closed", func(t *testing.T) {
+		settingRepo := &mockSettingRepoForConsumer{}
+		outboxLogRepo := newMockOutboxLogRepo()
+		outboxLogRepo.logProcessedErr = errors.New("db connection lost")
+
+		c := newTestConsumer(nil, &mockDeviceRepo{}, &mockPushProvider{}, &mockNotificationRepo{}, settingRepo, nil, nil, outboxLogRepo)
+		c.ExternalHandler().WithSettingRepo(settingRepo)
+		evStr := []byte(`{"id":"e-prof-db-err","type":"contracts.supporting.profile.v1.event.ProfileUpdated","data":{"userId":"usr-1","preferredLocale":"vi"}}`)
+
+		err := c.ProcessMessage(ctx, evStr)
+		if !errors.Is(err, outboxLogRepo.logProcessedErr) {
+			t.Fatalf("got err %v, want %v", err, outboxLogRepo.logProcessedErr)
+		}
+		if settingRepo.setting != nil {
+			t.Errorf("expected setting not to be updated when LogProcessed fails")
+		}
+
+		outboxLogRepo.logProcessedErr = nil
+		outboxLogRepo.saveLogErr = errors.New("db write timeout")
+		err = c.ProcessMessage(ctx, evStr)
+		if !errors.Is(err, outboxLogRepo.saveLogErr) {
+			t.Fatalf("got err %v, want %v", err, outboxLogRepo.saveLogErr)
+		}
+	})
+
+	t.Run("Start Commits Kafka Immediately After Claim And Does Not Double-Retry On Dispatch Failure", func(t *testing.T) {
+		runCtx, cancel := context.WithCancel(context.Background())
+		defer cancel()
+
+		devRepo := &mockDeviceRepo{}
+		notifRepo := &mockFailingNotificationRepo{}
+		provider := &mockPushProvider{shouldFail: false}
+		outboxLogRepo := newMockOutboxLogRepo()
+
+		evStr := []byte(`{"id":"e-commit-before-dispatch","type":"contracts.generic.notification.v1.event.NormalPriorityNotificationRequested","data":{"userId":"usr-1"}}`)
+		mockR := &mockConsumerReader{
+			msg: kafka.Message{
+				Topic: "notification.events.normal-priority",
+				Value: evStr,
+			},
+			cancel: cancel,
+		}
+		mockDLQ := &mockDLQWriter{}
+
+		c := newTestConsumer(mockR, devRepo, provider, notifRepo, nil, nil, nil, outboxLogRepo).WithDLQWriter(mockDLQ)
+		c.Start(runCtx)
+
+		if !mockR.committed {
+			t.Fatalf("expected Kafka offset to be committed immediately after outbox_log claim")
+		}
+		if len(mockDLQ.written) != 0 {
+			t.Errorf("got %d DLQ messages, want 0 (dispatch failure must be retried by InboundEventRetryWorker, not Kafka DLQ)", len(mockDLQ.written))
+		}
+		if len(outboxLogRepo.savedLogs) != 1 {
+			t.Fatalf("got %d SaveLog calls, want 1 (single initial dispatch attempt)", len(outboxLogRepo.savedLogs))
+		}
+		if got, want := outboxLogRepo.savedLogs[0].Status, "FAILED"; got != want {
+			t.Errorf("got status %s, want %s", got, want)
+		}
+		if got, want := outboxLogRepo.savedLogs[0].RetryCount, 1; got != want {
+			t.Errorf("got retry_count %d, want %d", got, want)
+		}
+	})
+
+	t.Run("ProcessClaimedMessage Dispatches Without Re-Running LogProcessed", func(t *testing.T) {
+		devRepo := &mockDeviceRepo{}
+		notifRepo := &mockNotificationRepo{}
+		provider := &mockPushProvider{shouldFail: false}
+		outboxLogRepo := newMockOutboxLogRepo()
+		// Even if LogProcessed would fail, ProcessClaimedMessage must bypass it because ClaimFailedLogs already claimed the row.
+		outboxLogRepo.logProcessedErr = errors.New("must not be called")
+
+		c := newTestConsumer(nil, devRepo, provider, notifRepo, nil, nil, nil, outboxLogRepo)
+		evStr := []byte(`{"id":"e-claimed-1","type":"contracts.generic.notification.v1.event.NormalPriorityNotificationRequested","data":{"userId":"usr-1"}}`)
+		claimedRec := &port.OutboxLogRecord{
+			ID:         "log-claimed-1",
+			EventID:    "e-claimed-1",
+			EventType:  "contracts.generic.notification.v1.event.NormalPriorityNotificationRequested",
+			Payload:    evStr,
+			Status:     "PROCESSING",
+			RetryCount: 1,
+		}
+
+		if err := c.ProcessClaimedMessage(ctx, claimedRec); err != nil {
+			t.Fatalf("ProcessClaimedMessage error: %v", err)
+		}
+		if len(notifRepo.items) != 1 {
+			t.Errorf("got %d saved notifications, want 1", len(notifRepo.items))
+		}
+		if len(outboxLogRepo.savedLogs) != 1 || outboxLogRepo.savedLogs[0].Status != "SUCCESS" {
+			t.Errorf("expected SaveLog to persist SUCCESS")
 		}
 	})
 }

@@ -14,8 +14,10 @@ import (
 )
 
 type mockOutboxLogRepo struct {
-	processedMap map[string]bool
-	savedLogs    []*port.OutboxLogRecord
+	processedMap   map[string]bool
+	savedLogs      []*port.OutboxLogRecord
+	isProcessedErr error
+	saveLogErr     error
 }
 
 func newMockOutboxLogRepo() *mockOutboxLogRepo {
@@ -26,6 +28,9 @@ func newMockOutboxLogRepo() *mockOutboxLogRepo {
 }
 
 func (m *mockOutboxLogRepo) SaveLog(ctx context.Context, record *port.OutboxLogRecord) error {
+	if m.saveLogErr != nil {
+		return m.saveLogErr
+	}
 	m.savedLogs = append(m.savedLogs, record)
 	if record.Status == "PROCESSED" {
 		m.processedMap[record.EventID] = true
@@ -34,6 +39,9 @@ func (m *mockOutboxLogRepo) SaveLog(ctx context.Context, record *port.OutboxLogR
 }
 
 func (m *mockOutboxLogRepo) IsProcessed(ctx context.Context, eventID string) (bool, error) {
+	if m.isProcessedErr != nil {
+		return false, m.isProcessedErr
+	}
 	return m.processedMap[eventID], nil
 }
 
@@ -345,4 +353,54 @@ func TestWorkoutShareConsumer_IgnoresOtherWorkoutEvents(t *testing.T) {
 	})
 	assert.NoError(t, c.ProcessMessage(context.Background(), &kafka.Message{Value: bytes}))
 	assert.Nil(t, handler.cmd)
+}
+
+func TestNutritionEventConsumer_ProcessMessage_IsProcessedErrorFailsClosed(t *testing.T) {
+	logRepo := newMockOutboxLogRepo()
+	logRepo.isProcessedErr = assert.AnError
+	handler := &mockNutritionHandler{}
+
+	c := consumer.NewNutritionEventConsumer(nil, handler, logRepo)
+
+	pBytes, _ := json.Marshal(map[string]interface{}{
+		"userId":       "usr-nut-err",
+		"activityDate": "2026-10-22",
+	})
+	bytes, _ := json.Marshal(consumer.CloudEvent{
+		ID:   "evt-nut-isproc-err",
+		Type: "contracts.core.nutrition.v1.mealLogged",
+		Data: pBytes,
+	})
+
+	err := c.ProcessMessage(context.Background(), &kafka.Message{
+		Key:   []byte("usr-nut-err"),
+		Value: bytes,
+	})
+	assert.ErrorIs(t, err, assert.AnError)
+	assert.False(t, handler.called, "handler must not execute when IsProcessed fails")
+}
+
+func TestNutritionEventConsumer_ProcessMessage_SaveLogErrorFailsClosed(t *testing.T) {
+	logRepo := newMockOutboxLogRepo()
+	logRepo.saveLogErr = assert.AnError
+	handler := &mockNutritionHandler{}
+
+	c := consumer.NewNutritionEventConsumer(nil, handler, logRepo)
+
+	pBytes, _ := json.Marshal(map[string]interface{}{
+		"userId":       "usr-nut-save-err",
+		"activityDate": "2026-10-22",
+	})
+	bytes, _ := json.Marshal(consumer.CloudEvent{
+		ID:   "evt-nut-savelog-err",
+		Type: "contracts.core.nutrition.v1.mealLogged",
+		Data: pBytes,
+	})
+
+	err := c.ProcessMessage(context.Background(), &kafka.Message{
+		Key:   []byte("usr-nut-save-err"),
+		Value: bytes,
+	})
+	assert.ErrorIs(t, err, assert.AnError)
+	assert.True(t, handler.called)
 }
