@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"iter"
 
+	"github.com/viethung213/gym-companion/internal/coaching/infrastructure/config"
 	"google.golang.org/adk/v2/agent"
 	"google.golang.org/adk/v2/session"
 	"google.golang.org/adk/v2/workflow"
@@ -65,7 +66,8 @@ func (c *CoachingContextAgent) buildRewriteAgent(flow string, names rewriteNames
 			}
 			coachInput.AdaptationReason = c.takeReason(nodeCtx.SessionID())
 
-			res, genErr := c.generateValidatedPlan(nodeCtx, &coachInput, true)
+			enableReview := config.LoadConfig().EnableReview
+			res, genErr := c.generateValidatedPlan(nodeCtx, &coachInput, enableReview)
 			if genErr != nil {
 				return nil, genErr
 			}
