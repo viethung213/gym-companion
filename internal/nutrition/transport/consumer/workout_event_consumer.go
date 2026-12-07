@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"log/slog"
-	"strings"
 	"time"
 
 	segmentio "github.com/segmentio/kafka-go"
@@ -77,7 +76,7 @@ func (c *WorkoutEventConsumer) HandleMessage(ctx context.Context, msg segmentio.
 		return err
 	}
 
-	if !strings.HasSuffix(env.Type, "workoutSessionCompleted") && !strings.HasSuffix(env.Type, "WorkoutSessionCompleted") {
+	if env.Type != "contracts.core.workout_execution.v1.workoutSessionCompleted" {
 		return nil
 	}
 

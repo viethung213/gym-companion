@@ -55,7 +55,7 @@ func TestPackNotifications_SponsoredPublishedIsAnInAppBroadcast(t *testing.T) {
 		t.Fatalf("records = %d, err = %v; want one", len(recs), err)
 	}
 	rec := recs[0]
-	if rec.EventType != "contracts.generic.notification.v1.event.NormalPriorityNotificationRequested" || rec.PartitionKey != "broadcast" {
+	if rec.EventType != "contracts.generic.notification.v1.normalPriorityNotificationRequested" || rec.PartitionKey != "broadcast" {
 		t.Errorf("type %s key %s", rec.EventType, rec.PartitionKey)
 	}
 	var env struct {

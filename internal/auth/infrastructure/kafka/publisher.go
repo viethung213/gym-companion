@@ -16,8 +16,8 @@ type Publisher struct {
 }
 
 const (
-	highPriorityNotification   = "contracts.generic.notification.v1.event.HighPriorityNotificationRequested"
-	normalPriorityNotification = "contracts.generic.notification.v1.event.NormalPriorityNotificationRequested"
+	highPriorityNotification   = "contracts.generic.notification.v1.highPriorityNotificationRequested"
+	normalPriorityNotification = "contracts.generic.notification.v1.normalPriorityNotificationRequested"
 )
 
 // NewPublisher creates a Publisher; notification writers may be nil, and events routed to a nil writer fail.

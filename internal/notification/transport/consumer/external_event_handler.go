@@ -18,7 +18,7 @@ import (
 )
 
 const (
-	profileUpdatedEventType   = "contracts.supporting.profile.v1.event.ProfileUpdated"
+	profileUpdatedEventType   = "contracts.supporting.profile.v1.profileUpdated"
 	badgeUnlockedEventType    = "contracts.supporting.gamification.v1.badgeUnlocked"
 	badgeNotificationTemplate = "notif.badge_unlocked"
 )
@@ -162,7 +162,7 @@ func (h *ExternalEventHandler) registerDefaultRules() {
 			return title, body, m
 		},
 	}
-	h.RegisterRule("contracts.core.workout_execution.v1.event.NewPersonalRecordAchieved", prRule)
+	h.RegisterRule("contracts.core.workout_execution.v1.newPersonalRecordAchieved", prRule)
 
 	// ==========================================
 	// 2. SERVICE: NUTRITION
@@ -201,7 +201,7 @@ func (h *ExternalEventHandler) registerDefaultRules() {
 			return title, body, m
 		},
 	}
-	h.RegisterRule("contracts.core.nutrition.v1.event.UpcomingMealReminder", mealRule)
+	h.RegisterRule("contracts.core.nutrition.v1.upcomingMealReminder", mealRule)
 
 	// ==========================================
 	// 3. SERVICE: COACHING
@@ -233,7 +233,7 @@ func (h *ExternalEventHandler) registerDefaultRules() {
 			return title, body, m
 		},
 	}
-	h.RegisterRule("contracts.core.coaching.v1.event.UpcomingWorkoutReminder", coachingRule)
+	h.RegisterRule("contracts.core.coaching.v1.upcomingWorkoutReminder", coachingRule)
 
 	// A roadmap generation finished: the app refreshes and shows the outcome.
 	roadmapRule := func(title, body, url string) ExternalEventRule {
@@ -245,14 +245,14 @@ func (h *ExternalEventHandler) registerDefaultRules() {
 			},
 		}
 	}
-	h.RegisterRule("contracts.core.coaching.v1.event.RoadmapInitiated",
+	h.RegisterRule("contracts.core.coaching.v1.roadmapInitiated",
 		roadmapRule("Your training plan is ready", "Open it to see this week's sessions.", "/roadmap"))
-	h.RegisterRule("contracts.core.coaching.v1.event.RoadmapGenerationFailed",
+	h.RegisterRule("contracts.core.coaching.v1.roadmapGenerationFailed",
 		roadmapRule("We couldn't create your plan", "Tap to try again.", "/home"))
 
 	const checkInTitle = "Your coach has a message for you 💬"
 	const checkInBody = "Tap to see how we can get you back on track."
-	h.RegisterRule("contracts.core.coaching.v1.event.CheckInProposed", ExternalEventRule{
+	h.RegisterRule("contracts.core.coaching.v1.checkInProposed", ExternalEventRule{
 		DefaultTitle: checkInTitle,
 		DefaultBody:  checkInBody,
 		Formatter: func(data *externalEventData) (string, string, map[string]string) {

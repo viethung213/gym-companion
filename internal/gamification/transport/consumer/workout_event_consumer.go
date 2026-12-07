@@ -3,7 +3,6 @@ package consumer
 import (
 	"context"
 	"fmt"
-	"strings"
 	"time"
 
 	"github.com/segmentio/kafka-go"
@@ -49,8 +48,7 @@ func (c *WorkoutEventConsumer) ProcessMessage(ctx context.Context, msg *kafka.Me
 		msg,
 		c.outboxLogRepo,
 		func(eventType string) bool {
-			return strings.Contains(eventType, "workoutSessionCompleted") ||
-				strings.Contains(eventType, "WorkoutSessionCompleted")
+			return eventType == "contracts.core.workout_execution.v1.workoutSessionCompleted"
 		},
 		func(ctx context.Context, ce *CloudEvent, _ *kafka.Message) error {
 			var protoEv workoutexecutionv1event.WorkoutSessionCompleted

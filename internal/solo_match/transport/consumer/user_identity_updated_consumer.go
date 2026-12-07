@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"log/slog"
-	"strings"
 	"time"
 
 	"github.com/viethung213/gym-companion/internal/solo_match/application/command"
@@ -40,8 +39,7 @@ func (c *UserIdentityUpdatedConsumer) HandleMessage(ctx context.Context, rawPayl
 		return fmt.Errorf("user identity updated consumer: unmarshal cloudevent: %w", err)
 	}
 
-	if !strings.HasSuffix(env.Type, "UserIdentityUpdated") &&
-		!strings.HasSuffix(env.Type, "userIdentityUpdated") {
+	if env.Type != "contracts.supporting.profile.v1.userIdentityUpdated" {
 		return nil
 	}
 

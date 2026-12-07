@@ -46,7 +46,7 @@ func (c *UserIdentityUpdatedConsumer) ProcessMessage(ctx context.Context, msg *k
 		msg,
 		c.outboxLogRepo,
 		func(eventType string) bool {
-			return eventType == "contracts.supporting.profile.v1.event.UserIdentityUpdated"
+			return eventType == "contracts.supporting.profile.v1.userIdentityUpdated"
 		},
 		func(ctx context.Context, ce *CloudEvent, _ *kafka.Message) error {
 			var protoEv profilev1event.UserIdentityUpdated

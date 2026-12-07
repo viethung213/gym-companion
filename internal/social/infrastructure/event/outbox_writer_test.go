@@ -98,7 +98,7 @@ func TestOutboxWriter_PublishUserFollowedEvent(t *testing.T) {
 	}
 
 	notifRec := repo.records[0]
-	if notifRec.EventType != "contracts.generic.notification.v1.event.NormalPriorityNotificationRequested" {
+	if notifRec.EventType != "contracts.generic.notification.v1.normalPriorityNotificationRequested" {
 		t.Errorf("unexpected notification event type: %s", notifRec.EventType)
 	}
 	if notifRec.PartitionKey != "following-456" {
@@ -143,7 +143,7 @@ func TestOutboxWriter_PublishPostCreatedEvent(t *testing.T) {
 	}
 
 	notifRec := repo.records[0]
-	if notifRec.EventType != "contracts.generic.notification.v1.event.NormalPriorityNotificationRequested" {
+	if notifRec.EventType != "contracts.generic.notification.v1.normalPriorityNotificationRequested" {
 		t.Errorf("unexpected notification event type: %s", notifRec.EventType)
 	}
 	if notifRec.PartitionKey != "follower-1" {
@@ -188,7 +188,7 @@ func TestOutboxWriter_PublishPostReactedEvent(t *testing.T) {
 	}
 
 	notifRec := repo.records[0]
-	if notifRec.EventType != "contracts.generic.notification.v1.event.NormalPriorityNotificationRequested" {
+	if notifRec.EventType != "contracts.generic.notification.v1.normalPriorityNotificationRequested" {
 		t.Errorf("unexpected notification event type: %s", notifRec.EventType)
 	}
 	if notifRec.PartitionKey != "author-1" {
@@ -234,7 +234,7 @@ func TestOutboxWriter_PublishPostCommentedEvent_RootComment(t *testing.T) {
 	}
 
 	notifRec := repo.records[0]
-	if notifRec.EventType != "contracts.generic.notification.v1.event.NormalPriorityNotificationRequested" {
+	if notifRec.EventType != "contracts.generic.notification.v1.normalPriorityNotificationRequested" {
 		t.Errorf("unexpected notification event type: %s", notifRec.EventType)
 	}
 	if notifRec.PartitionKey != "author-1" {

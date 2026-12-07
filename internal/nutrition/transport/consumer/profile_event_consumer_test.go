@@ -109,7 +109,7 @@ func profileUpdatedMessage(t *testing.T, userID string) kafka.Message {
 		t.Fatalf("marshal protojson: %v", err)
 	}
 	env, err := json.Marshal(CloudEventEnvelope{
-		SpecVersion: "1.0", ID: "evt-" + userID, Type: "contracts.supporting.profile.v1.event.ProfileUpdated", Data: data,
+		SpecVersion: "1.0", ID: "evt-" + userID, Type: "contracts.supporting.profile.v1.profileUpdated", Data: data,
 	})
 	if err != nil {
 		t.Fatalf("marshal envelope: %v", err)

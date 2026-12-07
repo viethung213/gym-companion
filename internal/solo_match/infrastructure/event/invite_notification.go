@@ -14,7 +14,7 @@ import (
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
 
-const InviteNotificationEventType = "contracts.generic.notification.v1.event.NormalPriorityNotificationRequested"
+const InviteNotificationEventType = "contracts.generic.notification.v1.normalPriorityNotificationRequested"
 
 type InviteOutbox interface {
 	Save(ctx context.Context, record *port.OutboxRecord) error

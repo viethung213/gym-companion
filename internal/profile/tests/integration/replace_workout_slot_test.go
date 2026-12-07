@@ -60,7 +60,7 @@ func TestReplaceWorkoutSlot_PersistsSlotsAndOneProfileUpdated(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(records) != 1 || records[0].EventType != "contracts.supporting.profile.v1.event.ProfileUpdated" {
+	if len(records) != 1 || records[0].EventType != "contracts.supporting.profile.v1.profileUpdated" {
 		t.Fatalf("outbox %d rows, want one ProfileUpdated", len(records))
 	}
 	if records[0].PartitionKey != userID {

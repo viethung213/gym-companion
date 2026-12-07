@@ -62,7 +62,7 @@ func TestOutboxWriter(t *testing.T) {
 		err = writer.RecordEvents(ctx, []any{ev})
 		require.NoError(t, err)
 		assert.Len(t, repo.records, 1)
-		assert.Equal(t, "contracts.supporting.profile.v1.event.ProfileCompleted", repo.records[0].EventType)
+		assert.Equal(t, "contracts.supporting.profile.v1.profileCompleted", repo.records[0].EventType)
 
 		// Fail save
 		repo.failSave = true
@@ -79,7 +79,7 @@ func TestOutboxWriter(t *testing.T) {
 		err = writer.RecordEvents(ctx, []any{ev})
 		require.NoError(t, err)
 		assert.Len(t, repo.records, 2)
-		assert.Equal(t, "contracts.supporting.profile.v1.event.InjuryReported", repo.records[1].EventType)
+		assert.Equal(t, "contracts.supporting.profile.v1.injuryReported", repo.records[1].EventType)
 
 		// Fail save
 		repo.failSave = true
@@ -96,7 +96,7 @@ func TestOutboxWriter(t *testing.T) {
 		err = writer.RecordEvents(ctx, []any{ev})
 		require.NoError(t, err)
 		assert.Len(t, repo.records, 3)
-		assert.Equal(t, "contracts.supporting.profile.v1.event.InjuryRecovered", repo.records[2].EventType)
+		assert.Equal(t, "contracts.supporting.profile.v1.injuryRecovered", repo.records[2].EventType)
 
 		// Fail save
 		repo.failSave = true
@@ -117,7 +117,7 @@ func TestOutboxWriter(t *testing.T) {
 		assert.Len(t, repo.records, 4)
 
 		lastRecord := repo.records[3]
-		assert.Equal(t, "contracts.supporting.profile.v1.event.UserIdentityUpdated", lastRecord.EventType)
+		assert.Equal(t, "contracts.supporting.profile.v1.userIdentityUpdated", lastRecord.EventType)
 		assert.Equal(t, "user-identity-event-1", lastRecord.PartitionKey)
 
 		// Verify CloudEvent envelope structure
@@ -132,7 +132,7 @@ func TestOutboxWriter(t *testing.T) {
 		require.NoError(t, json.Unmarshal(lastRecord.Payload, &cloudEvent))
 		assert.Equal(t, "1.0", cloudEvent.SpecVersion)
 		assert.Equal(t, "services/profile-service", cloudEvent.Source)
-		assert.Equal(t, "contracts.supporting.profile.v1.event.UserIdentityUpdated", cloudEvent.Type)
+		assert.Equal(t, "contracts.supporting.profile.v1.userIdentityUpdated", cloudEvent.Type)
 
 		// Verify protobuf payload
 		var protoData profilev1event.UserIdentityUpdated

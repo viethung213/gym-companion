@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"log/slog"
-	"strings"
 	"time"
 
 	"github.com/viethung213/gym-companion/internal/solo_match/application/command"
@@ -45,9 +44,7 @@ func NewWorkoutCompletedConsumer(
 }
 
 func isSoloTrackingCompletedEvent(eventType string) bool {
-	return strings.HasSuffix(eventType, "soloTrackingCompleted") ||
-		strings.HasSuffix(eventType, "SoloTrackingCompleted") ||
-		eventType == "contracts.core.workout_execution.v1.soloTrackingCompleted"
+	return eventType == "contracts.core.workout_execution.v1.soloTrackingCompleted"
 }
 
 func (c *WorkoutCompletedConsumer) HandleMessage(ctx context.Context, rawPayload []byte) error {

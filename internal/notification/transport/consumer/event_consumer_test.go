@@ -308,7 +308,7 @@ func TestNotificationEventConsumer(t *testing.T) {
 		c := consumer.NewNotificationEventConsumer(nil, nil, nil)
 		payload := []byte(`{
 			"id": "e-1",
-			"type": "contracts.unrelated.domain.v1.event.SomethingHappened",
+			"type": "contracts.unrelated.domain.v1.somethingHappened",
 			"data": {"userId": "usr-1"}
 		}`)
 		err := c.ProcessMessage(ctx, payload)
@@ -322,7 +322,7 @@ func TestNotificationEventConsumer(t *testing.T) {
 		c := consumer.NewNotificationEventConsumer(nil, selfH, nil)
 		payload := []byte(`{
 			"id": "e-2",
-			"type": "contracts.generic.notification.v1.event.NormalPriorityNotificationRequested",
+			"type": "contracts.generic.notification.v1.normalPriorityNotificationRequested",
 			"data": "invalid-data-string"
 		}`)
 		err := c.ProcessMessage(ctx, payload)
@@ -336,7 +336,7 @@ func TestNotificationEventConsumer(t *testing.T) {
 		c := consumer.NewNotificationEventConsumer(nil, selfH, nil)
 		payload := []byte(`{
 			"id": "e-3",
-			"type": "contracts.generic.notification.v1.event.NormalPriorityNotificationRequested",
+			"type": "contracts.generic.notification.v1.normalPriorityNotificationRequested",
 			"data": {"title": "No User"}
 		}`)
 		err := c.ProcessMessage(ctx, payload)
@@ -350,7 +350,7 @@ func TestNotificationEventConsumer(t *testing.T) {
 		c := consumer.NewNotificationEventConsumer(nil, selfH, nil)
 		payload := []byte(`{
 			"id": "",
-			"type": "contracts.generic.notification.v1.event.NormalPriorityNotificationRequested",
+			"type": "contracts.generic.notification.v1.normalPriorityNotificationRequested",
 			"data": {"title": "No ID"}
 		}`)
 		err := c.ProcessMessage(ctx, payload)
@@ -364,7 +364,7 @@ func TestNotificationEventConsumer(t *testing.T) {
 		c := consumer.NewNotificationEventConsumer(nil, selfH, nil)
 		payload := []byte(`{
 			"id": "e-repo-nil",
-			"type": "contracts.generic.notification.v1.event.NormalPriorityNotificationRequested",
+			"type": "contracts.generic.notification.v1.normalPriorityNotificationRequested",
 			"data": {"title": "Nil Repo"}
 		}`)
 		err := c.ProcessMessage(ctx, payload)
@@ -381,10 +381,10 @@ func TestNotificationEventConsumer(t *testing.T) {
 
 		c := newTestConsumer(nil, devRepo, provider, notifRepo, nil, nil, nil, outboxLogRepo)
 		events := []string{
-			`{"id":"e-pr","type":"contracts.core.workout_execution.v1.event.NewPersonalRecordAchieved","data":{"userId":"usr-1","title":"PR","message":"New PR!"}}`,
-			`{"id":"e-meal","type":"contracts.core.nutrition.v1.event.UpcomingMealReminder","data":{"userId":"usr-1"}}`,
-			`{"id":"e-workout","type":"contracts.core.coaching.v1.event.UpcomingWorkoutReminder","data":{"userId":"usr-1"}}`,
-			`{"id":"e-req","type":"contracts.generic.notification.v1.event.NormalPriorityNotificationRequested","data":{"userId":"usr-1","body":"Custom Body"}}`,
+			`{"id":"e-pr","type":"contracts.core.workout_execution.v1.newPersonalRecordAchieved","data":{"userId":"usr-1","title":"PR","message":"New PR!"}}`,
+			`{"id":"e-meal","type":"contracts.core.nutrition.v1.upcomingMealReminder","data":{"userId":"usr-1"}}`,
+			`{"id":"e-workout","type":"contracts.core.coaching.v1.upcomingWorkoutReminder","data":{"userId":"usr-1"}}`,
+			`{"id":"e-req","type":"contracts.generic.notification.v1.normalPriorityNotificationRequested","data":{"userId":"usr-1","body":"Custom Body"}}`,
 		}
 
 		for _, evStr := range events {
@@ -413,7 +413,7 @@ func TestNotificationEventConsumer(t *testing.T) {
 		c := newTestConsumer(nil, devRepo, pushProvider, notifRepo, nil, nil, nil, outboxLogRepo)
 		evStr := []byte(`{
 			"id":"e-pr-formatted",
-			"type":"contracts.core.workout_execution.v1.event.NewPersonalRecordAchieved",
+			"type":"contracts.core.workout_execution.v1.newPersonalRecordAchieved",
 			"data":{
 				"userId":"usr-pr-1",
 				"exerciseId":"ex-bench-press",
@@ -499,7 +499,7 @@ func TestNotificationEventConsumer(t *testing.T) {
 		c := newTestConsumer(nil, &mockDeviceRepo{}, &mockPushProvider{}, notifRepo, nil, nil, nil, outboxLogRepo)
 		evStr := []byte(`{
 			"id":"e-checkin",
-			"type":"contracts.core.coaching.v1.event.CheckInProposed",
+			"type":"contracts.core.coaching.v1.checkInProposed",
 			"data":{"checkInId":"ci-1","userId":"usr-ci","kind":"B2_STUCK_SLOT","proposedAt":"2026-11-28T08:00:00Z"}
 		}`)
 
@@ -531,12 +531,12 @@ func TestNotificationEventConsumer(t *testing.T) {
 			eventType, data, title, body, url string
 		}{
 			{
-				"contracts.core.coaching.v1.event.RoadmapInitiated",
+				"contracts.core.coaching.v1.roadmapInitiated",
 				`{"roadmapId":"rm-1","userId":"usr-gen","generationId":"gen-1"}`,
 				"Your training plan is ready", "Open it to see this week's sessions.", "/roadmap",
 			},
 			{
-				"contracts.core.coaching.v1.event.RoadmapGenerationFailed",
+				"contracts.core.coaching.v1.roadmapGenerationFailed",
 				`{"userId":"usr-gen","generationId":"gen-1","reason":"generation_failed"}`,
 				"We couldn't create your plan", "Tap to try again.", "/home",
 			},
@@ -571,7 +571,7 @@ func TestNotificationEventConsumer(t *testing.T) {
 		c := newTestConsumer(nil, devRepo, pushProvider, notifRepo, nil, nil, nil, outboxLogRepo)
 		evStr := []byte(`{
 			"id":"e-pr-push-failed",
-			"type":"contracts.core.workout_execution.v1.event.NewPersonalRecordAchieved",
+			"type":"contracts.core.workout_execution.v1.newPersonalRecordAchieved",
 			"data":{
 				"userId":"usr-pr-push-fail",
 				"weight":120.0,
@@ -604,7 +604,7 @@ func TestNotificationEventConsumer(t *testing.T) {
 		c := newTestConsumer(nil, devRepo, pushProvider, notifRepo, nil, nil, nil, outboxLogRepo)
 		evStr := []byte(`{
 			"id":"e-pr-inapp-failed",
-			"type":"contracts.core.workout_execution.v1.event.NewPersonalRecordAchieved",
+			"type":"contracts.core.workout_execution.v1.newPersonalRecordAchieved",
 			"data":{
 				"userId":"usr-pr-inapp-fail",
 				"weight":120.0,
@@ -632,7 +632,7 @@ func TestNotificationEventConsumer(t *testing.T) {
 		outboxLogRepo := newMockOutboxLogRepo()
 
 		c := newTestConsumer(nil, devRepo, provider, notifRepo, nil, nil, nil, outboxLogRepo)
-		evStr := []byte(`{"id":"e-dup","type":"contracts.generic.notification.v1.event.NormalPriorityNotificationRequested","data":{"userId":"usr-1"}}`)
+		evStr := []byte(`{"id":"e-dup","type":"contracts.generic.notification.v1.normalPriorityNotificationRequested","data":{"userId":"usr-1"}}`)
 
 		err1 := c.ProcessMessage(ctx, evStr)
 		if err1 != nil {
@@ -656,7 +656,7 @@ func TestNotificationEventConsumer(t *testing.T) {
 		outboxLogRepo := newMockOutboxLogRepo()
 
 		c := newTestConsumer(nil, devRepo, provider, notifRepo, nil, nil, nil, outboxLogRepo)
-		evStr := []byte(`{"id":"e-fail","type":"contracts.generic.notification.v1.event.NormalPriorityNotificationRequested","data":{"userId":"usr-1"}}`)
+		evStr := []byte(`{"id":"e-fail","type":"contracts.generic.notification.v1.normalPriorityNotificationRequested","data":{"userId":"usr-1"}}`)
 
 		err := c.ProcessMessage(ctx, evStr)
 		if err != nil {
@@ -678,7 +678,7 @@ func TestNotificationEventConsumer(t *testing.T) {
 		outboxLogRepo := newMockOutboxLogRepo()
 
 		c := newTestConsumer(nil, devRepo, provider, notifRepo, nil, nil, nil, outboxLogRepo)
-		evStr := []byte(`{"id":"e-retry","type":"contracts.generic.notification.v1.event.NormalPriorityNotificationRequested","data":{"userId":"usr-1"}}`)
+		evStr := []byte(`{"id":"e-retry","type":"contracts.generic.notification.v1.normalPriorityNotificationRequested","data":{"userId":"usr-1"}}`)
 
 		// Attempt 1: Provider fails, status becomes FAILED
 		err1 := c.ProcessMessage(ctx, evStr)
@@ -710,7 +710,7 @@ func TestNotificationEventConsumer(t *testing.T) {
 		outboxLogRepo := newMockOutboxLogRepo()
 
 		c := newTestConsumer(nil, devRepo, provider, notifRepo, nil, nil, nil, outboxLogRepo)
-		evStr := []byte(`{"id":"e-dl-test","type":"contracts.generic.notification.v1.event.NormalPriorityNotificationRequested","data":{"userId":"usr-1"}}`)
+		evStr := []byte(`{"id":"e-dl-test","type":"contracts.generic.notification.v1.normalPriorityNotificationRequested","data":{"userId":"usr-1"}}`)
 
 		// Attempt 1: Fails -> status = FAILED, retry_count = 1, next_retry_at is ~10s
 		err1 := c.ProcessMessage(ctx, evStr)
@@ -775,7 +775,7 @@ func TestNotificationEventConsumer(t *testing.T) {
 
 		broadcastJSON := map[string]interface{}{
 			"id":   "evt-broadcast-strategy-a",
-			"type": "contracts.generic.notification.v1.event.HighPriorityNotificationRequested",
+			"type": "contracts.generic.notification.v1.highPriorityNotificationRequested",
 			"data": map[string]interface{}{
 				"target": map[string]interface{}{
 					"allUsers": true,
@@ -843,7 +843,7 @@ func TestNotificationEventConsumer(t *testing.T) {
 
 		groupJSON := map[string]interface{}{
 			"id":   "evt-group-strategy-b",
-			"type": "contracts.generic.notification.v1.event.HighPriorityNotificationRequested",
+			"type": "contracts.generic.notification.v1.highPriorityNotificationRequested",
 			"data": map[string]interface{}{
 				"target": map[string]interface{}{
 					"userList": map[string]interface{}{
@@ -902,7 +902,7 @@ func TestNotificationEventConsumer(t *testing.T) {
 		eventJSON := map[string]interface{}{
 			"id":     "evt-multi-123",
 			"source": "services/custom-service",
-			"type":   "contracts.generic.notification.v1.event.HighPriorityNotificationRequested",
+			"type":   "contracts.generic.notification.v1.highPriorityNotificationRequested",
 			"data": map[string]interface{}{
 				"target": map[string]interface{}{
 					"userId": "user-456",
@@ -963,7 +963,7 @@ func TestNotificationEventConsumer(t *testing.T) {
 		eventJSON := map[string]interface{}{
 			"id":     "evt-bug-04",
 			"source": "services/custom-service",
-			"type":   "contracts.generic.notification.v1.event.HighPriorityNotificationRequested",
+			"type":   "contracts.generic.notification.v1.highPriorityNotificationRequested",
 			"data": map[string]interface{}{
 				"target": map[string]interface{}{
 					"userId": "user-bug-04",
@@ -1052,7 +1052,7 @@ func TestNotificationEventConsumer(t *testing.T) {
 		extHandler := consumer.NewExternalEventHandler(sendNotificationH, outboxLogRepo)
 
 		// Register a new service event (e.g., Billing Service)
-		newEventType := "contracts.core.billing.v1.event.SubscriptionRenewed"
+		newEventType := "contracts.core.billing.v1.subscriptionRenewed"
 		extHandler.RegisterRule(newEventType, consumer.ExternalEventRule{
 			DefaultTitle: "Gia hạn gói tập thành công! 🎉",
 			DefaultBody:  "Gói hội viên của bạn đã được gia hạn tự động.",
@@ -1111,7 +1111,7 @@ func TestNotificationEventConsumer(t *testing.T) {
 		normalEventJSON := map[string]interface{}{
 			"id":     "evt-normal-suppressed",
 			"source": "services/custom-service",
-			"type":   "contracts.generic.notification.v1.event.NormalPriorityNotificationRequested",
+			"type":   "contracts.generic.notification.v1.normalPriorityNotificationRequested",
 			"data": map[string]interface{}{
 				"target": map[string]interface{}{
 					"userId": userID,
@@ -1140,7 +1140,7 @@ func TestNotificationEventConsumer(t *testing.T) {
 		highEventJSON := map[string]interface{}{
 			"id":     "evt-high-bypass",
 			"source": "services/auth-service",
-			"type":   "contracts.generic.notification.v1.event.HighPriorityNotificationRequested",
+			"type":   "contracts.generic.notification.v1.highPriorityNotificationRequested",
 			"data": map[string]interface{}{
 				"target": map[string]interface{}{
 					"userId": userID,
@@ -1219,7 +1219,7 @@ func TestNotificationEventConsumer(t *testing.T) {
 		outboxLogRepo.logProcessedErr = errors.New("db connection lost")
 
 		c := newTestConsumer(nil, devRepo, provider, notifRepo, nil, nil, nil, outboxLogRepo)
-		evStr := []byte(`{"id":"e-self-db-err","type":"contracts.generic.notification.v1.event.NormalPriorityNotificationRequested","data":{"userId":"usr-1"}}`)
+		evStr := []byte(`{"id":"e-self-db-err","type":"contracts.generic.notification.v1.normalPriorityNotificationRequested","data":{"userId":"usr-1"}}`)
 
 		err := c.ProcessMessage(ctx, evStr)
 		if !errors.Is(err, outboxLogRepo.logProcessedErr) {
@@ -1241,7 +1241,7 @@ func TestNotificationEventConsumer(t *testing.T) {
 		outboxLogRepo.saveLogErr = errors.New("db write timeout")
 
 		c := newTestConsumer(nil, devRepo, provider, notifRepo, nil, nil, nil, outboxLogRepo)
-		evStr := []byte(`{"id":"e-self-save-err","type":"contracts.generic.notification.v1.event.NormalPriorityNotificationRequested","data":{"userId":"usr-1"}}`)
+		evStr := []byte(`{"id":"e-self-save-err","type":"contracts.generic.notification.v1.normalPriorityNotificationRequested","data":{"userId":"usr-1"}}`)
 
 		err := c.ProcessMessage(ctx, evStr)
 		if !errors.Is(err, outboxLogRepo.saveLogErr) {
@@ -1257,7 +1257,7 @@ func TestNotificationEventConsumer(t *testing.T) {
 		outboxLogRepo.logProcessedErr = errors.New("db connection lost")
 
 		c := newTestConsumer(nil, devRepo, provider, notifRepo, nil, nil, nil, outboxLogRepo)
-		evStr := []byte(`{"id":"e-ext-db-err","type":"contracts.core.nutrition.v1.event.UpcomingMealReminder","data":{"userId":"usr-1"}}`)
+		evStr := []byte(`{"id":"e-ext-db-err","type":"contracts.core.nutrition.v1.upcomingMealReminder","data":{"userId":"usr-1"}}`)
 
 		err := c.ProcessMessage(ctx, evStr)
 		if !errors.Is(err, outboxLogRepo.logProcessedErr) {
@@ -1276,7 +1276,7 @@ func TestNotificationEventConsumer(t *testing.T) {
 		outboxLogRepo.saveLogErr = errors.New("db write timeout")
 
 		c := newTestConsumer(nil, devRepo, provider, notifRepo, nil, nil, nil, outboxLogRepo)
-		evStr := []byte(`{"id":"e-ext-save-err","type":"contracts.core.nutrition.v1.event.UpcomingMealReminder","data":{"userId":"usr-1"}}`)
+		evStr := []byte(`{"id":"e-ext-save-err","type":"contracts.core.nutrition.v1.upcomingMealReminder","data":{"userId":"usr-1"}}`)
 
 		err := c.ProcessMessage(ctx, evStr)
 		if !errors.Is(err, outboxLogRepo.saveLogErr) {
@@ -1291,7 +1291,7 @@ func TestNotificationEventConsumer(t *testing.T) {
 
 		c := newTestConsumer(nil, &mockDeviceRepo{}, &mockPushProvider{}, &mockNotificationRepo{}, settingRepo, nil, nil, outboxLogRepo)
 		c.ExternalHandler().WithSettingRepo(settingRepo)
-		evStr := []byte(`{"id":"e-prof-db-err","type":"contracts.supporting.profile.v1.event.ProfileUpdated","data":{"userId":"usr-1","preferredLocale":"vi"}}`)
+		evStr := []byte(`{"id":"e-prof-db-err","type":"contracts.supporting.profile.v1.profileUpdated","data":{"userId":"usr-1","preferredLocale":"vi"}}`)
 
 		err := c.ProcessMessage(ctx, evStr)
 		if !errors.Is(err, outboxLogRepo.logProcessedErr) {
@@ -1318,7 +1318,7 @@ func TestNotificationEventConsumer(t *testing.T) {
 		provider := &mockPushProvider{shouldFail: false}
 		outboxLogRepo := newMockOutboxLogRepo()
 
-		evStr := []byte(`{"id":"e-commit-before-dispatch","type":"contracts.generic.notification.v1.event.NormalPriorityNotificationRequested","data":{"userId":"usr-1"}}`)
+		evStr := []byte(`{"id":"e-commit-before-dispatch","type":"contracts.generic.notification.v1.normalPriorityNotificationRequested","data":{"userId":"usr-1"}}`)
 		mockR := &mockConsumerReader{
 			msg: kafka.Message{
 				Topic: "notification.events.normal-priority",
@@ -1357,11 +1357,11 @@ func TestNotificationEventConsumer(t *testing.T) {
 		outboxLogRepo.logProcessedErr = errors.New("must not be called")
 
 		c := newTestConsumer(nil, devRepo, provider, notifRepo, nil, nil, nil, outboxLogRepo)
-		evStr := []byte(`{"id":"e-claimed-1","type":"contracts.generic.notification.v1.event.NormalPriorityNotificationRequested","data":{"userId":"usr-1"}}`)
+		evStr := []byte(`{"id":"e-claimed-1","type":"contracts.generic.notification.v1.normalPriorityNotificationRequested","data":{"userId":"usr-1"}}`)
 		claimedRec := &port.OutboxLogRecord{
 			ID:         "log-claimed-1",
 			EventID:    "e-claimed-1",
-			EventType:  "contracts.generic.notification.v1.event.NormalPriorityNotificationRequested",
+			EventType:  "contracts.generic.notification.v1.normalPriorityNotificationRequested",
 			Payload:    evStr,
 			Status:     "PROCESSING",
 			RetryCount: 1,

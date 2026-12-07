@@ -25,7 +25,7 @@ func TestPublisher_RecordsWithNilWriters(t *testing.T) {
 			Payload:      []byte(`{}`),
 		},
 		{
-			EventType:    "contracts.generic.notification.v1.event.NormalPriorityNotificationRequested",
+			EventType:    "contracts.generic.notification.v1.normalPriorityNotificationRequested",
 			PartitionKey: "u-2",
 			Payload:      []byte(`{}`),
 		},

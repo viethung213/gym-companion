@@ -51,7 +51,7 @@ func (e OTPSentEvent) OccurredAt() time.Time {
 
 // EventName returns the name identifier of the event.
 func (e OTPSentEvent) EventName() string {
-	return "contracts.generic.notification.v1.event.HighPriorityNotificationRequested"
+	return "contracts.generic.notification.v1.highPriorityNotificationRequested"
 }
 
 // UserRoleUpdatedEvent is triggered when a user's role is updated (e.g. approved as Brand).
@@ -88,5 +88,5 @@ func (e BrandRequestReviewedEvent) OccurredAt() time.Time {
 
 // EventName returns the name identifier of the event.
 func (e BrandRequestReviewedEvent) EventName() string {
-	return "contracts.generic.notification.v1.event.NormalPriorityNotificationRequested"
+	return "contracts.generic.notification.v1.normalPriorityNotificationRequested"
 }

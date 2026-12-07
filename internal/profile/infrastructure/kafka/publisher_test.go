@@ -43,7 +43,7 @@ func TestPublisher_PublishBatch_WithPopulatedWriterTopic(t *testing.T) {
 	records := []*port.OutboxRecord{
 		{
 			ID:           "rec-1",
-			EventType:    "contracts.core.profile.v1.event.UserProfileUpdated",
+			EventType:    "contracts.supporting.profile.v1.profileUpdated",
 			PartitionKey: "prof-100",
 			Payload:      []byte(`{"userId":"usr-1"}`),
 		},

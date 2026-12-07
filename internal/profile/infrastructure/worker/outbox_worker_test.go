@@ -86,7 +86,7 @@ func TestOutboxWorker_ProcessUnpublished(t *testing.T) {
 			{
 				ID:           "out-1",
 				EventID:      "evt-1",
-				EventType:    "contracts.supporting.profile.v1.event.ProfileCompleted",
+				EventType:    "contracts.supporting.profile.v1.profileCompleted",
 				Payload:      []byte(`{"user_id":"u-1"}`),
 				PartitionKey: "u-1",
 			},

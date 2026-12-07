@@ -119,7 +119,7 @@ func TestWorkoutAbortedConsumer(t *testing.T) {
 			"specversion": "1.0",
 			"id": "evt_abort_2",
 			"source": "services/workout-execution-service",
-			"type": "contracts.core.workout_execution.v1.event.SoloTrackingAborted",
+			"type": "contracts.core.workout_execution.v1.soloTrackingAborted",
 			"time": "2026-10-25T10:00:00Z",
 			"datacontenttype": "application/json",
 			"data": {

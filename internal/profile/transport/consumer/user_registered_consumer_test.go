@@ -177,7 +177,7 @@ func TestUserRegisteredConsumer_ProcessMessage(t *testing.T) {
 	require.NoError(t, err)
 
 	// 5. Empty userId event
-	emptyUserJSON := `{"id":"evt-empty","type":"UserRegistered","data":{"userId":""}}`
+	emptyUserJSON := `{"id":"evt-empty","type":"contracts.generic.auth.v1.userRegistered","data":{"userId":""}}`
 	err = consumer.ProcessMessage(ctx, kafka.Message{Value: []byte(emptyUserJSON)})
 	require.NoError(t, err)
 
@@ -185,7 +185,7 @@ func TestUserRegisteredConsumer_ProcessMessage(t *testing.T) {
 	cloudEventExisting := `{
 		"specversion": "1.0",
 		"id": "evt-existing-456",
-		"type": "UserRegistered",
+		"type": "contracts.generic.auth.v1.userRegistered",
 		"data": {"userId": "user-registered-999"}
 	}`
 	err = consumer.ProcessMessage(ctx, kafka.Message{Value: []byte(cloudEventExisting)})
@@ -197,7 +197,7 @@ func TestUserRegisteredConsumer_ProcessMessage(t *testing.T) {
 	failUserJSON := `{
 		"specversion": "1.0",
 		"id": "evt-fail-789",
-		"type": "UserRegistered",
+		"type": "contracts.generic.auth.v1.userRegistered",
 		"data": {"userId": "user-fail-101"}
 	}`
 	err = consumer.ProcessMessage(ctx, kafka.Message{Value: []byte(failUserJSON)})

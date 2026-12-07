@@ -3,7 +3,6 @@ package kafka
 import (
 	"context"
 	"fmt"
-	"strings"
 
 	"github.com/segmentio/kafka-go"
 	"github.com/viethung213/gym-companion/internal/social/application/port"
@@ -50,6 +49,6 @@ func (p *Publisher) PublishBatch(ctx context.Context, records []*port.OutboxReco
 }
 
 func isNotificationEvent(eventType string) bool {
-	return strings.Contains(eventType, "NormalPriorityNotificationRequested") ||
-		strings.Contains(eventType, "HighPriorityNotificationRequested")
+	return eventType == "contracts.generic.notification.v1.normalPriorityNotificationRequested" ||
+		eventType == "contracts.generic.notification.v1.highPriorityNotificationRequested"
 }

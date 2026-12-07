@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"log/slog"
-	"strings"
 
 	"github.com/viethung213/gym-companion/internal/workout_execution/application/command"
 	"github.com/viethung213/gym-companion/internal/workout_execution/application/port"
@@ -33,9 +32,7 @@ func NewSoloMatchCancelledConsumer(
 }
 
 func isSoloMatchCancelledEvent(eventType string) bool {
-	return strings.HasSuffix(eventType, "soloMatchCancelled") ||
-		strings.HasSuffix(eventType, "SoloMatchCancelled") ||
-		eventType == "contracts.core.solo_match.v1.soloMatchCancelled"
+	return eventType == "contracts.core.solo_match.v1.soloMatchCancelled"
 }
 
 // HandleMessage parses SoloMatchCancelled CloudEvent and performs immediate room and bot cleanup.

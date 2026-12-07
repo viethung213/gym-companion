@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"log/slog"
-	"strings"
 
 	"github.com/viethung213/gym-companion/internal/workout_execution/application/command"
 )
@@ -36,7 +35,7 @@ func (c *PREventConsumer) HandleMessage(ctx context.Context, rawPayload []byte) 
 	}
 
 	// Filter out non-WorkoutSessionCompleted events
-	if !strings.HasSuffix(env.Type, "workoutSessionCompleted") && env.Type != "contracts.core.workout_execution.v1.workoutSessionCompleted" {
+	if env.Type != "contracts.core.workout_execution.v1.workoutSessionCompleted" {
 		return nil
 	}
 

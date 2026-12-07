@@ -20,17 +20,10 @@ import (
 
 // CloudEvent types emitted by the Profile module.
 const (
-	profileCompletedEventType      = "contracts.supporting.profile.v1.event.ProfileCompleted"
-	profileCompletedEventTypeShort = "contracts.supporting.profile.v1.profileCompleted"
-
-	profileUpdatedEventType      = "contracts.supporting.profile.v1.event.ProfileUpdated"
-	profileUpdatedEventTypeShort = "contracts.supporting.profile.v1.profileUpdated"
-
-	injuryReportedEventType      = "contracts.supporting.profile.v1.event.InjuryReported"
-	injuryReportedEventTypeShort = "contracts.supporting.profile.v1.injuryReported"
-
-	injuryRecoveredEventType      = "contracts.supporting.profile.v1.event.InjuryRecovered"
-	injuryRecoveredEventTypeShort = "contracts.supporting.profile.v1.injuryRecovered"
+	profileCompletedEventType = "contracts.supporting.profile.v1.profileCompleted"
+	profileUpdatedEventType   = "contracts.supporting.profile.v1.profileUpdated"
+	injuryReportedEventType   = "contracts.supporting.profile.v1.injuryReported"
+	injuryRecoveredEventType  = "contracts.supporting.profile.v1.injuryRecovered"
 )
 
 // ProfileEventPayload mirrors the data field of Profile CloudEvents.
@@ -147,16 +140,16 @@ func (c *ProfileCompletedConsumer) HandleMessage(ctx context.Context, rawValue [
 // dispatch routes one decoded profile event to its handler.
 func (c *ProfileCompletedConsumer) dispatch(ctx context.Context, env *cloudEventEnvelope) error {
 	switch env.Type {
-	case profileCompletedEventType, profileCompletedEventTypeShort:
+	case profileCompletedEventType:
 		return c.handleProfileCompleted(ctx, env)
 
-	case profileUpdatedEventType, profileUpdatedEventTypeShort:
+	case profileUpdatedEventType:
 		return c.regenerateOn(ctx, env, "profile_updated")
 
-	case injuryReportedEventType, injuryReportedEventTypeShort:
+	case injuryReportedEventType:
 		return c.regenerateOn(ctx, env, "injury_reported")
 
-	case injuryRecoveredEventType, injuryRecoveredEventTypeShort:
+	case injuryRecoveredEventType:
 		return c.regenerateOn(ctx, env, "injury_recovered")
 
 	default:

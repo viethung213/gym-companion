@@ -21,7 +21,7 @@ func TestPackCloudEvent_UserIdentityUpdated(t *testing.T) {
 	if rec.EventID == "" {
 		t.Errorf("expected non-empty eventID")
 	}
-	if rec.EventType != "contracts.supporting.profile.v1.event.UserIdentityUpdated" {
+	if rec.EventType != "contracts.supporting.profile.v1.userIdentityUpdated" {
 		t.Errorf("got eventType %s, want UserIdentityUpdated", rec.EventType)
 	}
 	if rec.AggregateType != "UserProfile" || rec.AggregateID != "user-1" || rec.PartitionKey != "user-1" {

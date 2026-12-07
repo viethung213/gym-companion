@@ -42,7 +42,7 @@ func TestPublisher_PublishBatch_ErrorHandling(t *testing.T) {
 	records := []*port.OutboxRecord{
 		{
 			ID:           "rec-1",
-			EventType:    "contracts.core.solo_match.v1.event.SoloMatchStarted",
+			EventType:    "contracts.core.solo_match.v1.soloMatchStarted",
 			PartitionKey: "p1-user",
 			Payload:      []byte(`{"matchId":"m-1"}`),
 		},

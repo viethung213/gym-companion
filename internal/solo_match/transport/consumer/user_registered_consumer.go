@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"log/slog"
-	"strings"
 	"time"
 
 	"github.com/viethung213/gym-companion/internal/solo_match/application/command"
@@ -40,8 +39,7 @@ func (c *UserRegisteredConsumer) HandleMessage(ctx context.Context, rawPayload [
 		return fmt.Errorf("user registered consumer: unmarshal cloudevent: %w", err)
 	}
 
-	if !strings.HasSuffix(env.Type, "UserRegistered") &&
-		!strings.HasSuffix(env.Type, "userRegistered") {
+	if env.Type != "contracts.generic.auth.v1.userRegistered" {
 		return nil
 	}
 

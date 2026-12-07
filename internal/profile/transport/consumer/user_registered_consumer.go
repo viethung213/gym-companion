@@ -77,7 +77,7 @@ func (c *UserRegisteredConsumer) ProcessMessage(ctx context.Context, msg kafka.M
 		return fmt.Errorf("unmarshal cloudevent envelope: %w", err)
 	}
 
-	if event.Type != "contracts.generic.auth.v1.userRegistered" && event.Type != "UserRegistered" {
+	if event.Type != "contracts.generic.auth.v1.userRegistered" {
 		// Ignore unrelated events on topic
 		return nil
 	}

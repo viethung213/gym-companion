@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"strings"
 
 	"github.com/viethung213/gym-companion/internal/exercise/application/command"
 )
@@ -61,7 +60,7 @@ func parseMotionSpecPayload(payload []byte) (exerciseID string, isReady bool, ev
 	var env cloudEventEnvelope
 	if json.Unmarshal(payload, &env) == nil && env.Type != "" {
 		// Ignore unrelated events published to the shared topic 'workout_execution.events'
-		if !strings.HasSuffix(env.Type, "motionSpecificationUpdated") && env.Type != "contracts.core.workout_execution.v1.motionSpecificationUpdated" {
+		if env.Type != "contracts.core.workout_execution.v1.motionSpecificationUpdated" {
 			return "", false, "", "", nil
 		}
 		if env.ID != "" {

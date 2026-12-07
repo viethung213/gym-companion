@@ -68,7 +68,7 @@ func TestPublisher_HighPriorityEvent_StrictRouting(t *testing.T) {
 	pubNoHighWriter := authKafka.NewPublisher(defaultWriter, nil, nil)
 	highPriorityRecord := &port.OutboxRecord{
 		ID:           "rec-high-1",
-		EventType:    "contracts.generic.notification.v1.event.HighPriorityNotificationRequested",
+		EventType:    "contracts.generic.notification.v1.highPriorityNotificationRequested",
 		PartitionKey: "user-otp",
 		Payload:      []byte(`{"target":{"userId":"user-otp"}}`),
 	}
@@ -104,7 +104,7 @@ func TestPublisher_NormalPriorityNotification_UsesNotificationTopic(t *testing.T
 	defaultWriter := &kafka.Writer{Addr: kafka.TCP("127.0.0.1:9092"), Topic: "auth.events"}
 	record := &port.OutboxRecord{
 		ID:           "rec-normal-1",
-		EventType:    "contracts.generic.notification.v1.event.NormalPriorityNotificationRequested",
+		EventType:    "contracts.generic.notification.v1.normalPriorityNotificationRequested",
 		PartitionKey: "user-brand",
 		Payload:      []byte(`{"target":{"userId":"user-brand"}}`),
 	}
