@@ -239,7 +239,7 @@ func (h *RedisLiveSyncHub) UnregisterParticipant(ctx context.Context, matchID, u
 		for _, mUID := range members {
 			_ = h.client.Del(ctx, "solo:user:"+mUID+":active_match").Err()
 		}
-		if err := h.client.Del(ctx, partKey, progKey, metaKey, "solo_match:"+matchID+":ready").Err(); err != nil {
+		if err := h.client.Del(ctx, partKey, progKey, metaKey, "solo_match:"+matchID+":ready", readyEmittedKey(matchID)).Err(); err != nil {
 			return fmt.Errorf("redis del match room on completion: %w", err)
 		}
 	}
@@ -257,6 +257,25 @@ func (h *RedisLiveSyncHub) IsMatchReady(ctx context.Context, matchID string) (bo
 	}
 	return ready == 1, nil
 }
+
+// ClaimRoomReadyEmit atomically claims the one-time right to emit SoloMatchRoomReady across instances.
+func (h *RedisLiveSyncHub) ClaimRoomReadyEmit(ctx context.Context, matchID string) (bool, error) {
+	claimed, err := h.client.SetNX(ctx, readyEmittedKey(matchID), "1", h.ttl).Result()
+	if err != nil {
+		return false, fmt.Errorf("redis claim room ready emit: %w", err)
+	}
+	return claimed, nil
+}
+
+// ReleaseRoomReadyEmit releases the room-ready emit claim so a subsequent check can retry after an error.
+func (h *RedisLiveSyncHub) ReleaseRoomReadyEmit(ctx context.Context, matchID string) error {
+	if err := h.client.Del(ctx, readyEmittedKey(matchID)).Err(); err != nil {
+		return fmt.Errorf("redis release room ready emit: %w", err)
+	}
+	return nil
+}
+
+func readyEmittedKey(matchID string) string { return "solo_match:" + matchID + ":ready_emitted" }
 
 // ParticipantCount returns the number of participants currently registered in the room.
 func (h *RedisLiveSyncHub) ParticipantCount(ctx context.Context, matchID string) (int, error) {
@@ -400,7 +419,7 @@ func (h *RedisLiveSyncHub) DelRoom(ctx context.Context, matchID string) error {
 		}
 	}
 
-	return h.client.Del(ctx, partKey, progKey, metaKey, "solo_match:"+matchID+":ready").Err()
+	return h.client.Del(ctx, partKey, progKey, metaKey, "solo_match:"+matchID+":ready", readyEmittedKey(matchID)).Err()
 }
 
 // MarkMatchClosed sets the closed marker; DelRoom leaves it in place.

@@ -42,6 +42,13 @@ type SoloMatchLiveSyncPort interface {
 	// IsMatchReady checks whether both participants have joined the match room.
 	IsMatchReady(ctx context.Context, matchID string) (bool, error)
 
+	// ClaimRoomReadyEmit atomically claims the one-time right to emit SoloMatchRoomReady
+	// for matchID across all service instances. Returns true if claimed by this caller.
+	ClaimRoomReadyEmit(ctx context.Context, matchID string) (bool, error)
+
+	// ReleaseRoomReadyEmit releases a previously claimed room-ready emission (e.g. on outbox write failure).
+	ReleaseRoomReadyEmit(ctx context.Context, matchID string) error
+
 	// ParticipantCount returns the number of participants currently registered in the room.
 	ParticipantCount(ctx context.Context, matchID string) (int, error)
 

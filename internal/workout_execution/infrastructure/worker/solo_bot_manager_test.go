@@ -122,6 +122,14 @@ func (m *mockBotLiveSyncHub) IsMatchReady(_ context.Context, _ string) (bool, er
 	return len(m.registeredParticipants) >= 2, nil
 }
 
+func (m *mockBotLiveSyncHub) ClaimRoomReadyEmit(_ context.Context, _ string) (bool, error) {
+	return true, nil
+}
+
+func (m *mockBotLiveSyncHub) ReleaseRoomReadyEmit(_ context.Context, _ string) error {
+	return nil
+}
+
 func (m *mockBotLiveSyncHub) DelRoom(_ context.Context, _ string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()

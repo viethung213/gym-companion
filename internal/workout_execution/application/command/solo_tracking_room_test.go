@@ -2,6 +2,7 @@ package command
 
 import (
 	"context"
+	"errors"
 	"testing"
 	"time"
 
@@ -158,24 +159,47 @@ func TestSoloTrackingRoom_WaitingOpponent_DoesNotCountReps(t *testing.T) {
 func TestSoloTrackingRoom_EmitRoomReadyEvent_Idempotency(t *testing.T) {
 	ctx := context.Background()
 	outbox := &mockOutboxWriter{}
-	svc := NewSoloTrackingService(nil, nil, nil, outbox, nil, nil)
+	liveSync := &mockLiveSyncPort{}
+	svcPodA := NewSoloTrackingService(nil, nil, liveSync, outbox, nil, nil)
+	svcPodB := NewSoloTrackingService(nil, nil, liveSync, outbox, nil, nil)
 
-	// First emit
-	svc.emitRoomReadyEvent(ctx, "match-idempotent-1")
+	// First emit on Pod A
+	svcPodA.emitRoomReadyEvent(ctx, "match-idempotent-1")
 	if len(outbox.events) != 1 {
-		t.Fatalf("expected 1 event in outbox, got %d", len(outbox.events))
+		t.Fatalf("got %d events in outbox, want 1", len(outbox.events))
 	}
 	ev, ok := outbox.events[0].(*domainEvent.SoloMatchRoomReady)
 	if !ok {
-		t.Fatalf("expected *domainEvent.SoloMatchRoomReady, got %T", outbox.events[0])
+		t.Fatalf("got %T, want *domainEvent.SoloMatchRoomReady", outbox.events[0])
 	}
 	if ev.MatchID != "match-idempotent-1" {
-		t.Errorf("expected MatchID match-idempotent-1, got %s", ev.MatchID)
+		t.Errorf("got MatchID %s, want match-idempotent-1", ev.MatchID)
 	}
 
-	// Second emit for same matchID should be ignored due to sync.Map deduplication
-	svc.emitRoomReadyEvent(ctx, "match-idempotent-1")
+	// Second emit on Pod A and Pod B for same matchID should be ignored via shared liveSync claim
+	svcPodA.emitRoomReadyEvent(ctx, "match-idempotent-1")
+	svcPodB.emitRoomReadyEvent(ctx, "match-idempotent-1")
 	if len(outbox.events) != 1 {
-		t.Errorf("expected outbox events count to remain 1, got %d", len(outbox.events))
+		t.Errorf("got %d outbox events, want 1", len(outbox.events))
+	}
+}
+
+func TestSoloTrackingRoom_EmitRoomReadyEvent_ReleasesClaimOnOutboxError(t *testing.T) {
+	ctx := context.Background()
+	outbox := &mockOutboxWriter{err: errors.New("db unavailable")}
+	liveSync := &mockLiveSyncPort{}
+	svc := NewSoloTrackingService(nil, nil, liveSync, outbox, nil, nil)
+
+	// First attempt fails -> claim must be released
+	svc.emitRoomReadyEvent(ctx, "match-retry-1")
+	if len(outbox.events) != 0 {
+		t.Fatalf("got %d outbox events on failure, want 0", len(outbox.events))
+	}
+
+	// Second attempt succeeds after transient DB error clears
+	outbox.err = nil
+	svc.emitRoomReadyEvent(ctx, "match-retry-1")
+	if len(outbox.events) != 1 {
+		t.Fatalf("got %d outbox events after retry, want 1", len(outbox.events))
 	}
 }

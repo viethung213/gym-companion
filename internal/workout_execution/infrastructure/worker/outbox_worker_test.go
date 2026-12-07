@@ -75,6 +75,10 @@ func (m *mockPublisher) PublishBatch(ctx context.Context, events []*port.OutboxR
 	return nil
 }
 
+func (m *mockPublisher) Close() error {
+	return nil
+}
+
 func TestOutboxWorker(t *testing.T) {
 	t.Run("NewOutboxWorker constructor defaults and custom interval", func(t *testing.T) {
 		wDefault := worker.NewOutboxWorker(&mockOutboxRepo{}, nil, 0)

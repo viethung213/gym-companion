@@ -161,7 +161,10 @@ func Initialize(ctx context.Context, deps ModuleDeps) (*workoutGRPC.GRPCHandler,
 	var kafkaPub port.BrokerPublisher
 	if deps.KafkaRegistry != nil {
 		writer, err := deps.KafkaRegistry.GetWriter("workout_execution.events")
-		if err == nil && writer != nil {
+		if err != nil {
+			return nil, nil, fmt.Errorf("get workout_execution kafka writer: %w", err)
+		}
+		if writer != nil {
 			kafkaPub = workoutKafka.NewPublisher(writer)
 		}
 	}
@@ -230,15 +233,23 @@ func Initialize(ctx context.Context, deps ModuleDeps) (*workoutGRPC.GRPCHandler,
 		consumerMgr.Start(workerCtx)
 	}
 
+	var shutdownOnce sync.Once
 	shutdown := func() {
-		slog.Info("Shutting down Workout Execution Bounded Context background workers")
-		cancelWorkers()
-		soloBotManager.StopAll()
-		if consumerMgr != nil {
-			consumerMgr.Wait()
-		}
-		wg.Wait()
-		slog.Info("Workout Execution Bounded Context background workers stopped successfully")
+		shutdownOnce.Do(func() {
+			slog.Info("Shutting down Workout Execution Bounded Context background workers")
+			cancelWorkers()
+			soloBotManager.StopAll()
+			if consumerMgr != nil {
+				consumerMgr.Wait()
+			}
+			wg.Wait()
+			if kafkaPub != nil {
+				if err := kafkaPub.Close(); err != nil {
+					slog.Warn("Failed to close workout_execution Kafka publisher", slog.Any("error", err))
+				}
+			}
+			slog.Info("Workout Execution Bounded Context background workers stopped successfully")
+		})
 	}
 
 	slog.Info("Workout Execution Bounded Context initialized successfully")
