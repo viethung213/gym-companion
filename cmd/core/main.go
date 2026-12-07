@@ -261,18 +261,18 @@ func run() error {
 		wtPort = "8443"
 	}
 	wtValidator := func(ctx context.Context, token string) (string, string, error) {
-		claims, valErr := internaltoken.Validate(token, internalSecret)
-		if valErr == nil {
-			return claims.UserID, claims.Role, nil
-		}
 		if authGRPCHandler != nil {
 			if uid, role, aErr := authGRPCHandler.ValidateAccessToken(ctx, token); aErr == nil {
 				return uid, role, nil
 			}
 		}
+		claims, valErr := internaltoken.Validate(token, internalSecret)
+		if valErr == nil {
+			return claims.UserID, claims.Role, nil
+		}
 		return "", "", valErr
 	}
-	shutdownWT, wtEndpoints, err := workoutexecution.RegisterWebTransport(mux, workoutServer, wtValidator, ":"+wtPort, internalSecret)
+	shutdownWT, wtEndpoints, err := workoutexecution.RegisterWebTransport(mux, workoutServer, wtValidator, ":"+wtPort)
 	if err != nil {
 		slog.Warn("Failed to start WebTransport server", "error", err)
 	} else {

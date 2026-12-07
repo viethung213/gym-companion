@@ -49,6 +49,8 @@ func TestJWTValidator(t *testing.T) {
 
 	t.Run("valid token extracts sub and role", func(t *testing.T) {
 		token := jwt.NewWithClaims(jwt.SigningMethodRS256, jwt.MapClaims{
+			"iss":  DefaultJWTIssuer,
+			"aud":  DefaultJWTAudience,
 			"sub":  "usr-test-123",
 			"role": "Trainer",
 			"exp":  time.Now().Add(time.Hour).Unix(),
@@ -61,6 +63,92 @@ func TestJWTValidator(t *testing.T) {
 		require.NoError(t, err)
 		assert.Equal(t, "usr-test-123", sub)
 		assert.Equal(t, "Trainer", role)
+	})
+
+	t.Run("missing or empty sub returns error", func(t *testing.T) {
+		token := jwt.NewWithClaims(jwt.SigningMethodRS256, jwt.MapClaims{
+			"iss":  DefaultJWTIssuer,
+			"aud":  DefaultJWTAudience,
+			"sub":  "   ",
+			"role": "Trainer",
+			"exp":  time.Now().Add(time.Hour).Unix(),
+		})
+		token.Header["kid"] = "kid-static-1"
+		tokenStr, err := token.SignedString(privKey)
+		require.NoError(t, err)
+
+		_, _, err = val.Verify(ctx, "Bearer "+tokenStr)
+		assert.Error(t, err)
+		assert.Contains(t, err.Error(), "missing subject claim")
+	})
+
+	t.Run("wrong issuer returns error", func(t *testing.T) {
+		token := jwt.NewWithClaims(jwt.SigningMethodRS256, jwt.MapClaims{
+			"iss": "evil-issuer",
+			"aud": DefaultJWTAudience,
+			"sub": "usr-test-123",
+			"exp": time.Now().Add(time.Hour).Unix(),
+		})
+		token.Header["kid"] = "kid-static-1"
+		tokenStr, err := token.SignedString(privKey)
+		require.NoError(t, err)
+
+		_, _, err = val.Verify(ctx, "Bearer "+tokenStr)
+		assert.Error(t, err)
+	})
+
+	t.Run("wrong audience returns error", func(t *testing.T) {
+		token := jwt.NewWithClaims(jwt.SigningMethodRS256, jwt.MapClaims{
+			"iss": DefaultJWTIssuer,
+			"aud": "other-service",
+			"sub": "usr-test-123",
+			"exp": time.Now().Add(time.Hour).Unix(),
+		})
+		token.Header["kid"] = "kid-static-1"
+		tokenStr, err := token.SignedString(privKey)
+		require.NoError(t, err)
+
+		_, _, err = val.Verify(ctx, "Bearer "+tokenStr)
+		assert.Error(t, err)
+	})
+
+	t.Run("missing exp returns error", func(t *testing.T) {
+		token := jwt.NewWithClaims(jwt.SigningMethodRS256, jwt.MapClaims{
+			"iss": DefaultJWTIssuer,
+			"aud": DefaultJWTAudience,
+			"sub": "usr-test-123",
+		})
+		token.Header["kid"] = "kid-static-1"
+		tokenStr, err := token.SignedString(privKey)
+		require.NoError(t, err)
+
+		_, _, err = val.Verify(ctx, "Bearer "+tokenStr)
+		assert.Error(t, err)
+	})
+
+	t.Run("reflects key rotation and revocation without permanent caching", func(t *testing.T) {
+		rotKP := &staticKeyProvider{pubKey: &privKey.PublicKey}
+		rotVal := NewJWTValidator(rotKP)
+
+		token := jwt.NewWithClaims(jwt.SigningMethodRS256, jwt.MapClaims{
+			"iss": DefaultJWTIssuer,
+			"aud": DefaultJWTAudience,
+			"sub": "usr-rotate-1",
+			"exp": time.Now().Add(time.Hour).Unix(),
+		})
+		token.Header["kid"] = "kid-rotating"
+		tokenStr, err := token.SignedString(privKey)
+		require.NoError(t, err)
+
+		// Initially valid
+		sub, _, err := rotVal.Verify(ctx, "Bearer "+tokenStr)
+		require.NoError(t, err)
+		assert.Equal(t, "usr-rotate-1", sub)
+
+		// Revoke key in provider -> validator must reject immediately
+		rotKP.pubKey = nil
+		_, _, err = rotVal.Verify(ctx, "Bearer "+tokenStr)
+		assert.Error(t, err)
 	})
 }
 

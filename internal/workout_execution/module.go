@@ -259,7 +259,6 @@ func RegisterWebTransport(
 	grpcHandler *workoutGRPC.GRPCHandler,
 	validator middleware.TokenValidator,
 	wtAddr string,
-	internalSecret string,
 ) (func(), []string, error) {
 	if grpcHandler == nil || grpcHandler.SoloTrackingService() == nil {
 		return func() {}, nil, fmt.Errorf("solo tracking service is not configured")
@@ -269,12 +268,11 @@ func RegisterWebTransport(
 		return func() {}, nil, errors.New("webtransport: token validator is required")
 	}
 	wtServer, err := webtransport.New(webtransport.Config{
-		Addr:           wtAddr,
-		PublicHost:     strings.TrimSpace(os.Getenv("WT_PUBLIC_HOST")),
-		InternalSecret: internalSecret,
-		Validator:      validator,
-		Service:        grpcHandler.SoloTrackingService(),
-		IdleTimeout:    30 * time.Second,
+		Addr:        wtAddr,
+		PublicHost:  strings.TrimSpace(os.Getenv("WT_PUBLIC_HOST")),
+		Validator:   validator,
+		Service:     grpcHandler.SoloTrackingService(),
+		IdleTimeout: 30 * time.Second,
 	})
 	if err != nil {
 		return func() {}, nil, fmt.Errorf("create webtransport server: %w", err)

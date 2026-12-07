@@ -28,6 +28,8 @@ type StartupConfig struct {
 	AdminEnabled       bool
 	TraceBufferSize    int
 	CORSAllowedOrigins []string
+	JWTIssuer          string
+	JWTAudience        string
 }
 
 // ServiceConfig defines a logical microservice, its handled path prefixes, and upstream addresses.
@@ -144,6 +146,16 @@ func LoadStartupConfig() (*StartupConfig, error) {
 		corsOrigins = []string{"http://localhost:3000", "http://localhost:5173"}
 	}
 
+	jwtIssuer := strings.TrimSpace(os.Getenv("JWT_ISSUER"))
+	if jwtIssuer == "" {
+		jwtIssuer = "fitai-app"
+	}
+
+	jwtAudience := strings.TrimSpace(os.Getenv("JWT_AUDIENCE"))
+	if jwtAudience == "" {
+		jwtAudience = "gym-companion-api"
+	}
+
 	cfg := &StartupConfig{
 		AppEnv:             appEnv,
 		Port:               port,
@@ -159,6 +171,8 @@ func LoadStartupConfig() (*StartupConfig, error) {
 		AdminEnabled:       adminEnabled,
 		TraceBufferSize:    traceBufferSize,
 		CORSAllowedOrigins: corsOrigins,
+		JWTIssuer:          jwtIssuer,
+		JWTAudience:        jwtAudience,
 	}
 
 	if err := cfg.Validate(); err != nil {
