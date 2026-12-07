@@ -1,0 +1,18 @@
+syntax = "proto3";
+
+package contracts.core.workout_execution.v1.event;
+
+import "google/protobuf/timestamp.proto";
+
+option go_package = "github.com/viethung213/gym-companion/internal/gen/go/contracts/core/workout_execution/v1/event;workoutexecutionv1event";
+
+message MotionSpecificationUpdated {
+  string exercise_id = 1;
+  string onnx_pose_url = 2;
+  string onnx_reid_url = 3;
+  string local_rules_url = 4;
+  string dialogue_engine_url = 5;
+  string recommended_camera_angle = 6;
+  bool is_ready = 7;
+  google.protobuf.Timestamp updated_at = 8;
+}

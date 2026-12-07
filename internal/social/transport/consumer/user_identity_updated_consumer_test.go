@@ -37,6 +37,29 @@ func (m *mockSnapshotRepoForUserIdentityUpdated) Upsert(ctx context.Context, use
 	return nil
 }
 
+func (m *mockSnapshotRepoForUserIdentityUpdated) UpsertIdentity(
+	_ context.Context,
+	userID, fullName, avatarURL string,
+) error {
+	if existing, ok := m.users[userID]; ok {
+		name := existing.FullName()
+		if fullName != "" {
+			name = fullName
+		}
+		avatar := existing.AvatarURL()
+		if avatarURL != "" {
+			avatar = avatarURL
+		}
+		m.users[userID] = entity.NewUserSnapshotWithCounts(
+			userID, name, avatar, existing.Role(),
+			existing.FollowerCount(), existing.FollowingCount(), existing.UpdatedAt(),
+		)
+		return nil
+	}
+	m.users[userID] = entity.NewUserSnapshot(userID, fullName, avatarURL, "user", time.Now().UTC())
+	return nil
+}
+
 func (m *mockSnapshotRepoForUserIdentityUpdated) UpdateRole(ctx context.Context, userID, newRole string) error {
 	if u, ok := m.users[userID]; ok {
 		u.UpdateRole(newRole)
@@ -97,6 +120,67 @@ func TestUserIdentityUpdatedConsumer_ProcessMessage(t *testing.T) {
 	}
 	if u.FullName() != "Bob Builder" || u.AvatarURL() != "https://avatar.com/bob.png" {
 		t.Errorf("unexpected user data: %+v", u)
+	}
+}
+
+func TestUserIdentityUpdatedConsumer_PreservesBrandAndAdminRole(t *testing.T) {
+	tests := []struct {
+		name     string
+		userID   string
+		initRole string
+	}{
+		{name: "brand role preserved", userID: "brand-u-1", initRole: "brand"},
+		{name: "admin role preserved", userID: "admin-u-1", initRole: "admin"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			repo := &mockSnapshotRepoForUserIdentityUpdated{
+				users: map[string]*entity.UserSnapshot{
+					tt.userID: entity.NewUserSnapshot(
+						tt.userID,
+						"Old Name",
+						"https://avatar.com/old.png",
+						tt.initRole,
+						time.Now().UTC(),
+					),
+				},
+			}
+			tx := &mockTxForUserIdentityUpdated{}
+			handler := command.NewSyncUserSnapshotHandler(repo, tx)
+			consumer := socialConsumer.NewUserIdentityUpdatedConsumer(nil, handler, nil)
+
+			payload := &profilev1event.UserIdentityUpdated{
+				UserId:    tt.userID,
+				FullName:  "New Name",
+				AvatarUrl: "https://avatar.com/new.png",
+			}
+			dataBytes, _ := protojson.Marshal(payload)
+			envelopeBytes, _ := json.Marshal(map[string]any{
+				"specversion":     "1.0",
+				"id":              "evt-role-keep-" + tt.userID,
+				"source":          "profile.service",
+				"type":            "contracts.supporting.profile.v1.userIdentityUpdated",
+				"datacontenttype": "application/json",
+				"data":            json.RawMessage(dataBytes),
+			})
+
+			err := consumer.ProcessMessage(context.Background(), kafka.Message{
+				Key:   []byte(tt.userID),
+				Value: envelopeBytes,
+			})
+			if err != nil {
+				t.Fatalf("ProcessMessage failed: %v", err)
+			}
+
+			got, _ := repo.GetByID(context.Background(), tt.userID)
+			if got.Role() != tt.initRole {
+				t.Errorf("got role %q, want %q", got.Role(), tt.initRole)
+			}
+			if got.FullName() != "New Name" {
+				t.Errorf("got fullName %q, want %q", got.FullName(), "New Name")
+			}
+		})
 	}
 }
 

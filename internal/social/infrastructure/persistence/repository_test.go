@@ -197,6 +197,33 @@ func TestRepositories_InteractionsAndUser(t *testing.T) {
 		t.Fatalf("expected role brand, got %s", updatedUser.Role())
 	}
 
+	// UpsertIdentity must preserve brand role and existing avatar when avatarURL is empty
+	if err := repos.UserSnapshotRepo.UpsertIdentity(ctx, "u-test-1", "Test Brand Renamed", ""); err != nil {
+		t.Fatalf("UpsertIdentity existing brand failed: %v", err)
+	}
+	afterIdentity, _ := repos.UserSnapshotRepo.GetByID(ctx, "u-test-1")
+	if afterIdentity.Role() != "brand" {
+		t.Fatalf("got role %q after UpsertIdentity, want %q", afterIdentity.Role(), "brand")
+	}
+	if afterIdentity.FullName() != "Test Brand Renamed" {
+		t.Fatalf("got fullName %q, want %q", afterIdentity.FullName(), "Test Brand Renamed")
+	}
+	if afterIdentity.AvatarURL() != "https://avatar.png" {
+		t.Fatalf("got avatarURL %q, want %q", afterIdentity.AvatarURL(), "https://avatar.png")
+	}
+
+	// UpsertIdentity on brand-new user defaults role to "user" and avatar to DefaultAvatarURL
+	if err := repos.UserSnapshotRepo.UpsertIdentity(ctx, "u-identity-new", "New Identity", ""); err != nil {
+		t.Fatalf("UpsertIdentity new user failed: %v", err)
+	}
+	newIdentity, _ := repos.UserSnapshotRepo.GetByID(ctx, "u-identity-new")
+	if newIdentity.Role() != "user" {
+		t.Fatalf("got role %q for new user, want %q", newIdentity.Role(), "user")
+	}
+	if newIdentity.AvatarURL() != entity.DefaultAvatarURL {
+		t.Fatalf("got avatarURL %q for new user, want %q", newIdentity.AvatarURL(), entity.DefaultAvatarURL)
+	}
+
 	// Search Users
 	searched, _, total, err := repos.UserSnapshotRepo.SearchUsers(ctx, "Test", "brand", 10, "")
 	if err != nil || len(searched) != 1 || total != 1 {

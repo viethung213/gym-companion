@@ -95,8 +95,12 @@ func (c *UserIdentityUpdatedConsumer) ProcessMessage(ctx context.Context, msg ka
 	return nil
 }
 
-func (c *UserIdentityUpdatedConsumer) handleEvent(ctx context.Context, _ string, event *profilev1event.UserIdentityUpdated) error {
-	return c.syncHandler.Handle(ctx, command.SyncUserSnapshotCommand{
+func (c *UserIdentityUpdatedConsumer) handleEvent(
+	ctx context.Context,
+	_ string,
+	event *profilev1event.UserIdentityUpdated,
+) error {
+	return c.syncHandler.HandleIdentity(ctx, command.SyncUserIdentityCommand{
 		UserID:    event.GetUserId(),
 		FullName:  event.GetFullName(),
 		AvatarURL: event.GetAvatarUrl(),

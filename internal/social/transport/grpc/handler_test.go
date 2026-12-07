@@ -217,6 +217,9 @@ func (p *testUserSnapshotRepo) GetByIDs(ctx context.Context, ids []string) (map[
 func (p *testUserSnapshotRepo) Upsert(ctx context.Context, user *entity.UserSnapshot) error {
 	return nil
 }
+func (p *testUserSnapshotRepo) UpsertIdentity(ctx context.Context, userID, fullName, avatarURL string) error {
+	return nil
+}
 func (p *testUserSnapshotRepo) UpdateRole(ctx context.Context, userID, newRole string) error {
 	return nil
 }

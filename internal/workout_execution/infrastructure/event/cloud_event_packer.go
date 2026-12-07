@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"reflect"
 	"time"
 
 	"github.com/google/uuid"
@@ -175,29 +174,23 @@ func PackCloudEvent(ev any) (*OutboxRecordData, error) {
 	case *domainEvent.BodyMetricUpdated:
 		aggregateType, aggregateID, partitionKey, eventType = "BodyMetric", e.UserID, e.UserID, e.EventName()
 		occurredAt = e.RecordedAt
-		payloadBytes, err = json.Marshal(any(ev))
+		payloadBytes, err = protojson.Marshal(mapBodyMetricUpdatedToProto(e))
 	case domainEvent.BodyMetricUpdated:
 		aggregateType, aggregateID, partitionKey, eventType = "BodyMetric", e.UserID, e.UserID, e.EventName()
 		occurredAt = e.RecordedAt
-		payloadBytes, err = json.Marshal(any(ev))
+		payloadBytes, err = protojson.Marshal(mapBodyMetricUpdatedToProto(&e))
 
 	case *domainEvent.MotionSpecificationUpdated:
 		aggregateType, aggregateID, partitionKey, eventType = "MotionSpecification", e.ExerciseID, e.ExerciseID, e.EventName()
 		occurredAt = e.UpdatedAt
-		payloadBytes, err = json.Marshal(any(ev))
+		payloadBytes, err = protojson.Marshal(mapMotionSpecificationUpdatedToProto(e))
 	case domainEvent.MotionSpecificationUpdated:
 		aggregateType, aggregateID, partitionKey, eventType = "MotionSpecification", e.ExerciseID, e.ExerciseID, e.EventName()
 		occurredAt = e.UpdatedAt
-		payloadBytes, err = json.Marshal(any(ev))
+		payloadBytes, err = protojson.Marshal(mapMotionSpecificationUpdatedToProto(&e))
 
 	default:
-		eventType = "contracts.core.workout_execution.v1.unknownEvent"
-		if np, ok := ev.(NameProvider); ok {
-			eventType = np.EventName()
-		}
-		aggregateType = "Generic"
-		partitionKey = extractUserID(ev)
-		payloadBytes, err = json.Marshal(any(ev))
+		return nil, fmt.Errorf("unsupported workout execution domain event: %T", ev)
 	}
 
 	if err != nil {
@@ -236,26 +229,6 @@ func PackCloudEvent(ev any) (*OutboxRecordData, error) {
 		OccurredAt:    occurredAt,
 		Payload:       envelopeBytes,
 	}, nil
-}
-
-func extractUserID(ev interface{}) string {
-	if ev == nil {
-		return ""
-	}
-	v := reflect.ValueOf(ev)
-	if v.Kind() == reflect.Ptr {
-		if v.IsNil() {
-			return ""
-		}
-		v = v.Elem()
-	}
-	if v.Kind() == reflect.Struct {
-		field := v.FieldByName("UserID")
-		if field.IsValid() && field.Kind() == reflect.String {
-			return field.String()
-		}
-	}
-	return ""
 }
 
 func mapSoloTrackingCompletedToProto(e *domainEvent.SoloTrackingCompleted) *workoutexecutionv1event.SoloTrackingCompleted {
@@ -317,5 +290,30 @@ func mapWorkoutSessionSharedToProto(e *domainEvent.WorkoutSessionShared) *workou
 		SharedAt:        timestamppb.New(e.SharedAt),
 		WorkoutTitle:    e.WorkoutTitle,
 		ExerciseCount:   e.ExerciseCount,
+	}
+}
+
+func mapBodyMetricUpdatedToProto(
+	e *domainEvent.BodyMetricUpdated,
+) *workoutexecutionv1event.BodyMetricUpdated {
+	return &workoutexecutionv1event.BodyMetricUpdated{
+		UserId:     e.UserID,
+		WeightKg:   e.WeightKg,
+		RecordedAt: timestamppb.New(e.RecordedAt),
+	}
+}
+
+func mapMotionSpecificationUpdatedToProto(
+	e *domainEvent.MotionSpecificationUpdated,
+) *workoutexecutionv1event.MotionSpecificationUpdated {
+	return &workoutexecutionv1event.MotionSpecificationUpdated{
+		ExerciseId:             e.ExerciseID,
+		OnnxPoseUrl:            e.OnnxPoseURL,
+		OnnxReidUrl:            e.OnnxReidURL,
+		LocalRulesUrl:          e.LocalRulesURL,
+		DialogueEngineUrl:      e.DialogueEngineURL,
+		RecommendedCameraAngle: e.RecommendedCameraAngle,
+		IsReady:                e.IsReady,
+		UpdatedAt:              timestamppb.New(e.UpdatedAt),
 	}
 }
