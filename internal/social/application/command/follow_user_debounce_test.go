@@ -50,7 +50,7 @@ func (m *mockFollowDebounceBuffer) PopMaturedFollows(
 	return nil, nil
 }
 
-func (m *mockFollowDebounceBuffer) AckFollow(ctx context.Context, followerID, followingID string) error {
+func (m *mockFollowDebounceBuffer) AckFollow(ctx context.Context, followerID, followingID, token string) error {
 	delete(m.buffered, followerID+":"+followingID)
 	return nil
 }

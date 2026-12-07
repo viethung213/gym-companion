@@ -88,9 +88,9 @@ func (w *ReactionDebounceWorker) ProcessBatch(ctx context.Context) error {
 				currentReaction = string(existing.ReactionType())
 			}
 
-			// If current DB state already matches desired state, no-op and ack.
+			// If current DB state already matches desired state, no-op.
 			if currentReaction == task.ReactionType {
-				return w.buffer.AckReaction(txCtx, task.UserID, task.FeedItemID)
+				return nil
 			}
 
 			feedItem, feedErr := w.feedItemRepo.GetByID(txCtx, task.FeedItemID)
@@ -98,8 +98,8 @@ func (w *ReactionDebounceWorker) ProcessBatch(ctx context.Context) error {
 				return fmt.Errorf("get target feed item: %w", feedErr)
 			}
 			if feedItem == nil {
-				// Target feed item no longer exists, discard task
-				return w.buffer.AckReaction(txCtx, task.UserID, task.FeedItemID)
+				// Target feed item no longer exists, discard task after tx completes.
+				return nil
 			}
 
 			if task.ReactionType == "" {
@@ -115,7 +115,7 @@ func (w *ReactionDebounceWorker) ProcessBatch(ctx context.Context) error {
 			} else {
 				rt, rtErr := vo.NewReactionType(task.ReactionType)
 				if rtErr != nil {
-					return w.buffer.AckReaction(txCtx, task.UserID, task.FeedItemID)
+					return nil
 				}
 
 				if existing != nil {
@@ -166,10 +166,15 @@ func (w *ReactionDebounceWorker) ProcessBatch(ctx context.Context) error {
 				}
 			}
 
-			return w.buffer.AckReaction(txCtx, task.UserID, task.FeedItemID)
+			return nil
 		})
 		if tErr != nil {
 			log.Printf("ReactionDebounceWorker task error (user: %s, item: %s): %v", task.UserID, task.FeedItemID, tErr)
+			continue
+		}
+
+		if ackErr := w.buffer.AckReaction(ctx, task.UserID, task.FeedItemID, task.Token); ackErr != nil {
+			log.Printf("ReactionDebounceWorker ack error (user: %s, item: %s): %v", task.UserID, task.FeedItemID, ackErr)
 		}
 	}
 

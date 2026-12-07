@@ -50,7 +50,7 @@ func (m *mockReactionDebounceBuffer) PopMaturedReactions(
 	return nil, nil
 }
 
-func (m *mockReactionDebounceBuffer) AckReaction(ctx context.Context, userID, feedItemID string) error {
+func (m *mockReactionDebounceBuffer) AckReaction(ctx context.Context, userID, feedItemID, token string) error {
 	delete(m.buffered, userID+":"+feedItemID)
 	return nil
 }
