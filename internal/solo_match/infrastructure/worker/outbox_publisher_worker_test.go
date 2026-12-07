@@ -50,7 +50,10 @@ func TestOutboxPublisherWorker_ProcessPendingEvents(t *testing.T) {
 			published NUMERIC DEFAULT 0,
 			published_at DATETIME,
 			status TEXT,
-			locked_until DATETIME
+			locked_until DATETIME,
+			retry_count INTEGER DEFAULT 0,
+			max_retries INTEGER DEFAULT 3,
+			last_error TEXT
 		);
 	`
 	if err := db.Exec(schemaSQL).Error; err != nil {

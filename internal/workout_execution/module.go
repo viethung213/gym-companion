@@ -158,7 +158,7 @@ func Initialize(ctx context.Context, deps ModuleDeps) (*workoutGRPC.GRPCHandler,
 	)
 
 	// Kafka Setup
-	var kafkaPub *workoutKafka.Publisher
+	var kafkaPub port.BrokerPublisher
 	if deps.KafkaRegistry != nil {
 		writer, err := deps.KafkaRegistry.GetWriter("workout_execution.events")
 		if err == nil && writer != nil {
@@ -167,7 +167,10 @@ func Initialize(ctx context.Context, deps ModuleDeps) (*workoutGRPC.GRPCHandler,
 	}
 
 	// Initialize Workers
-	outboxWorker := worker.NewOutboxWorker(outboxRepo, kafkaPub, 2*time.Second)
+	var outboxWorker *worker.OutboxWorker
+	if kafkaPub != nil {
+		outboxWorker = worker.NewOutboxWorker(outboxRepo, kafkaPub, 2*time.Second)
+	}
 	timeoutWorker := worker.NewSessionTimeoutWorker(sessionRepo, eventRecorder, txManager, 5*time.Minute)
 	criticalWorker := worker.NewCriticalInactivityWorker(sessionRepo, eventRecorder, txManager, 1*time.Minute, 5*time.Minute)
 	soloBotManager := worker.NewSoloBotManager(prRepo, liveSync, eventRecorder)
@@ -180,16 +183,20 @@ func Initialize(ctx context.Context, deps ModuleDeps) (*workoutGRPC.GRPCHandler,
 	workerCtx, cancelWorkers := context.WithCancel(ctx)
 	var wg sync.WaitGroup
 
-	wg.Add(3)
-	go func() {
-		defer wg.Done()
-		defer func() {
-			if r := recover(); r != nil {
-				slog.Error("PANIC RECOVERED in WorkoutExecution Outbox worker", slog.Any("panic", r))
-			}
+	if outboxWorker != nil {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			defer func() {
+				if r := recover(); r != nil {
+					slog.Error("PANIC RECOVERED in WorkoutExecution Outbox worker", slog.Any("panic", r))
+				}
+			}()
+			outboxWorker.Start(workerCtx)
 		}()
-		outboxWorker.Start(workerCtx)
-	}()
+	}
+
+	wg.Add(2)
 
 	go func() {
 		defer wg.Done()

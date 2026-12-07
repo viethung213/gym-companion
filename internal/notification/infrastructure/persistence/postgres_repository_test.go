@@ -55,7 +55,8 @@ func setupTestDB(t *testing.T) (*sql.DB, *gorm.DB) {
 			id TEXT PRIMARY KEY, event_id TEXT UNIQUE, aggregate_type TEXT, aggregate_id TEXT, event_type TEXT,
 			payload TEXT, partition_key TEXT, created_at TIMESTAMP,
 			published INTEGER DEFAULT 0, published_at TIMESTAMP,
-			locked_until TIMESTAMP, status TEXT
+			locked_until TIMESTAMP, status TEXT,
+			retry_count INTEGER DEFAULT 0, max_retries INTEGER DEFAULT 3, last_error TEXT
 		)`,
 		`CREATE TABLE IF NOT EXISTS notification.outbox_log (
 			id TEXT PRIMARY KEY, event_id TEXT UNIQUE, event_type TEXT,

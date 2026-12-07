@@ -116,6 +116,9 @@ func ensureTablesExist(db *gorm.DB) {
 	);`)
 	db.Exec("ALTER TABLE workout_execution.outbox ADD COLUMN IF NOT EXISTS status VARCHAR(50) DEFAULT 'PENDING' NOT NULL;")
 	db.Exec("ALTER TABLE workout_execution.outbox ADD COLUMN IF NOT EXISTS locked_until TIMESTAMP WITH TIME ZONE;")
+	db.Exec("ALTER TABLE workout_execution.outbox ADD COLUMN IF NOT EXISTS retry_count INT NOT NULL DEFAULT 0;")
+	db.Exec("ALTER TABLE workout_execution.outbox ADD COLUMN IF NOT EXISTS max_retries INT NOT NULL DEFAULT 3;")
+	db.Exec("ALTER TABLE workout_execution.outbox ADD COLUMN IF NOT EXISTS last_error TEXT;")
 	db.Exec(`CREATE INDEX IF NOT EXISTS idx_workout_execution_outbox_pub_created ON workout_execution.outbox (published, created_at);`)
 
 	db.Exec(`CREATE TABLE IF NOT EXISTS workout_execution.outbox_log (

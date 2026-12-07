@@ -54,25 +54,27 @@ func (w *OutboxWorker) Start(ctx context.Context) error {
 }
 
 func (w *OutboxWorker) processOutbox(ctx context.Context) error {
+	if w.outboxRepo == nil || w.publisher == nil {
+		return nil
+	}
+
 	return w.outboxRepo.ProcessBatch(ctx, 100, func(publishCtx context.Context, records []port.OutboxRecord) error {
-		if w.publisher != nil {
-			if err := w.publisher.PublishBatch(publishCtx, records); err != nil {
-				for i := range records {
-					rec := &records[i]
-					if w.outboxLogRepo != nil {
-						_ = w.outboxLogRepo.SaveLog(publishCtx, &port.OutboxLogRecord{
-							ID:           uuid.New().String(),
-							EventID:      rec.EventID,
-							EventType:    rec.EventType,
-							Payload:      rec.Payload,
-							PartitionKey: rec.PartitionKey,
-							Status:       "FAILED",
-							ErrorMessage: err.Error(),
-						})
-					}
+		if err := w.publisher.PublishBatch(publishCtx, records); err != nil {
+			for i := range records {
+				rec := &records[i]
+				if w.outboxLogRepo != nil {
+					_ = w.outboxLogRepo.SaveLog(publishCtx, &port.OutboxLogRecord{
+						ID:           uuid.New().String(),
+						EventID:      rec.EventID,
+						EventType:    rec.EventType,
+						Payload:      rec.Payload,
+						PartitionKey: rec.PartitionKey,
+						Status:       "FAILED",
+						ErrorMessage: err.Error(),
+					})
 				}
-				return fmt.Errorf("publish outbox batch to kafka: %w", err)
 			}
+			return fmt.Errorf("publish outbox batch to kafka: %w", err)
 		}
 
 		for i := range records {

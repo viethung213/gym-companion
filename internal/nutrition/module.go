@@ -138,7 +138,10 @@ func NewModule(
 		)
 	}
 
-	outboxWorker := worker.NewOutboxWorker(outboxRepo, outboxLogRepo, kafkaPub, 2*time.Second)
+	var outboxWorker *worker.OutboxWorker
+	if kafkaPub != nil {
+		outboxWorker = worker.NewOutboxWorker(outboxRepo, outboxLogRepo, kafkaPub, 2*time.Second)
+	}
 	cronWorker := worker.NewDailyMenuCronWorker(ensureTodayPlanHdlr, planRepo, cronCoordinator, 5, 0)
 	weeklyInsightWorker := worker.NewWeeklyInsightCronWorker(generateWeeklyInsightHdlr, planRepo, cronCoordinator, 23, 0)
 	mealReminderWorker := worker.NewUpcomingMealReminderWorker(planRepo, outboxWriter, 5*time.Minute)
@@ -219,9 +222,11 @@ func RegisterConnectHandler(
 }
 
 func (m *Module) StartWorkers(ctx context.Context) {
-	go func() {
-		_ = m.OutboxWorker.Start(ctx)
-	}()
+	if m.OutboxWorker != nil {
+		go func() {
+			_ = m.OutboxWorker.Start(ctx)
+		}()
+	}
 	go func() {
 		_ = m.CronWorker.Start(ctx)
 	}()

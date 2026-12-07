@@ -86,7 +86,10 @@ func setupTestDB(t *testing.T) *gorm.DB {
 			published INTEGER DEFAULT 0,
 			published_at DATETIME,
 			status TEXT DEFAULT 'PENDING',
-			locked_until DATETIME
+			locked_until DATETIME,
+			retry_count INTEGER DEFAULT 0,
+			max_retries INTEGER DEFAULT 3,
+			last_error TEXT
 		);
 	`).Error
 	require.NoError(t, err)

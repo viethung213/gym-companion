@@ -50,15 +50,13 @@ func (w *OutboxWorker) Start(ctx context.Context) error {
 }
 
 func (w *OutboxWorker) processOutbox(ctx context.Context) error {
-	if w.outboxRepo == nil {
+	if w.outboxRepo == nil || w.publisher == nil {
 		return nil
 	}
 
 	return w.outboxRepo.ProcessBatch(ctx, 100, func(publishCtx context.Context, records []*port.OutboxRecord) error {
-		if w.publisher != nil {
-			if err := w.publisher.PublishBatch(publishCtx, records); err != nil {
-				return fmt.Errorf("publish notification outbox batch to kafka: %w", err)
-			}
+		if err := w.publisher.PublishBatch(publishCtx, records); err != nil {
+			return fmt.Errorf("publish notification outbox batch to kafka: %w", err)
 		}
 
 		slog.DebugContext(publishCtx, "Notification OutboxWorker successfully published batch", slog.Int("count", len(records)))

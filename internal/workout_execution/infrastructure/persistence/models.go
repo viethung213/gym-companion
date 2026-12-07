@@ -162,6 +162,9 @@ type OutboxModel struct {
 	CreatedAt     time.Time    `gorm:"column:created_at"`
 	Status        string       `gorm:"column:status;default:PENDING"`
 	LockedUntil   sql.NullTime `gorm:"column:locked_until"`
+	RetryCount    int          `gorm:"column:retry_count;default:0;not null"`
+	MaxRetries    int          `gorm:"column:max_retries;default:3;not null"`
+	LastError     string       `gorm:"column:last_error"`
 }
 
 // TableName returns table name for GORM.
