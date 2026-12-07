@@ -56,7 +56,7 @@ func PackCloudEvent(ev any) (*OutboxRecordData, error) {
 		occurredAt = time.Now().UTC()
 	}
 
-	eventType := "contracts.generic.notification.v1.event.NotificationSent"
+	eventType := "contracts.generic.notification.v1.notificationSent"
 	payloadProto := &notificationv1event.NotificationSent{
 		NotificationId: notifEv.NotificationID,
 		UserId:         notifEv.UserID,

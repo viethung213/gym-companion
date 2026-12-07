@@ -21,7 +21,7 @@ func TestPackCloudEvent_MealLogged(t *testing.T) {
 	if rec.EventID == "" {
 		t.Errorf("expected non-empty eventID")
 	}
-	if rec.EventType != "contracts.core.nutrition.v1.event.MealLogged" {
+	if rec.EventType != "contracts.core.nutrition.v1.mealLogged" {
 		t.Errorf("got eventType %s, want MealLogged", rec.EventType)
 	}
 	if rec.AggregateType != "MealLog" || rec.AggregateID != "meal-1" || rec.PartitionKey != "user-1" {

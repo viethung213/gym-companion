@@ -80,7 +80,7 @@ func PackCloudEvent(ev any) (*OutboxRecordData, error) {
 		}
 		aggregateType = "UserProfile"
 		aggregateID = e.UserID()
-		eventType = "contracts.supporting.profile.v1.event.ProfileUpdated"
+		eventType = "contracts.supporting.profile.v1.profileUpdated"
 		partitionKey = e.UserID()
 		occurredAt = e.UpdatedAt()
 
@@ -111,7 +111,7 @@ func PackCloudEvent(ev any) (*OutboxRecordData, error) {
 		}
 		aggregateType = "UserProfile"
 		aggregateID = e.UserID()
-		eventType = "contracts.supporting.profile.v1.event.ProfileCompleted"
+		eventType = "contracts.supporting.profile.v1.profileCompleted"
 		partitionKey = e.UserID()
 		occurredAt = e.CompletedAt()
 
@@ -127,7 +127,7 @@ func PackCloudEvent(ev any) (*OutboxRecordData, error) {
 		}
 		aggregateType = "UserProfile"
 		aggregateID = e.UserID()
-		eventType = "contracts.supporting.profile.v1.event.InjuryReported"
+		eventType = "contracts.supporting.profile.v1.injuryReported"
 		partitionKey = e.UserID()
 		occurredAt = e.OccurredAt()
 
@@ -147,7 +147,7 @@ func PackCloudEvent(ev any) (*OutboxRecordData, error) {
 		}
 		aggregateType = "UserProfile"
 		aggregateID = e.UserID()
-		eventType = "contracts.supporting.profile.v1.event.InjuryRecovered"
+		eventType = "contracts.supporting.profile.v1.injuryRecovered"
 		partitionKey = e.UserID()
 		occurredAt = e.RecoveredAt()
 
@@ -165,7 +165,7 @@ func PackCloudEvent(ev any) (*OutboxRecordData, error) {
 		}
 		aggregateType = "UserProfile"
 		aggregateID = e.UserID()
-		eventType = "contracts.supporting.profile.v1.event.UserIdentityUpdated"
+		eventType = "contracts.supporting.profile.v1.userIdentityUpdated"
 		partitionKey = e.UserID()
 		occurredAt = e.UpdatedAt()
 

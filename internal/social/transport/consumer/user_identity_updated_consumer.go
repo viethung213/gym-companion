@@ -63,7 +63,7 @@ func (c *UserIdentityUpdatedConsumer) ProcessMessage(ctx context.Context, msg ka
 		return fmt.Errorf("unmarshal cloud event envelope: %w", err)
 	}
 
-	if cloudEvent.Type != "contracts.supporting.profile.v1.event.UserIdentityUpdated" {
+	if cloudEvent.Type != "contracts.supporting.profile.v1.userIdentityUpdated" {
 		return nil
 	}
 

@@ -55,8 +55,8 @@ func TestInboundEventRetryWorker(t *testing.T) {
 			{
 				ID:           "log-1",
 				EventID:      "e1",
-				EventType:    "contracts.core.nutrition.v1.event.UpcomingMealReminder",
-				Payload:      []byte(`{"id":"e1","type":"contracts.core.nutrition.v1.event.UpcomingMealReminder","data":{"userId":"u1","title":"Meal"}}`),
+				EventType:    "contracts.core.nutrition.v1.upcomingMealReminder",
+				Payload:      []byte(`{"id":"e1","type":"contracts.core.nutrition.v1.upcomingMealReminder","data":{"userId":"u1","title":"Meal"}}`),
 				PartitionKey: "u1",
 				Status:       "FAILED",
 				ErrorMessage: "transient network error",
@@ -79,8 +79,8 @@ func TestInboundEventRetryWorker_RetryProgressionToDeadLetter(t *testing.T) {
 	rec := &port.OutboxLogRecord{
 		ID:           "log-deadletter",
 		EventID:      "e-dl",
-		EventType:    "contracts.core.nutrition.v1.event.UpcomingMealReminder",
-		Payload:      []byte(`{"id":"e-dl","type":"contracts.core.nutrition.v1.event.UpcomingMealReminder","data":{"userId":"u1","title":"Meal"}}`),
+		EventType:    "contracts.core.nutrition.v1.upcomingMealReminder",
+		Payload:      []byte(`{"id":"e-dl","type":"contracts.core.nutrition.v1.upcomingMealReminder","data":{"userId":"u1","title":"Meal"}}`),
 		PartitionKey: "u1",
 		Status:       "FAILED",
 		ErrorMessage: "push failed",
@@ -110,8 +110,8 @@ func TestInboundEventRetryWorker_RetrySuccessUpdatesStatus(t *testing.T) {
 	rec := &port.OutboxLogRecord{
 		ID:           "log-success",
 		EventID:      "e-succ",
-		EventType:    "contracts.core.nutrition.v1.event.UpcomingMealReminder",
-		Payload:      []byte(`{"id":"e-succ","type":"contracts.core.nutrition.v1.event.UpcomingMealReminder","data":{"userId":"u1","title":"Meal"}}`),
+		EventType:    "contracts.core.nutrition.v1.upcomingMealReminder",
+		Payload:      []byte(`{"id":"e-succ","type":"contracts.core.nutrition.v1.upcomingMealReminder","data":{"userId":"u1","title":"Meal"}}`),
 		PartitionKey: "u1",
 		Status:       "FAILED",
 		ErrorMessage: "push failed",

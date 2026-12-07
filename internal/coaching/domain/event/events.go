@@ -21,7 +21,7 @@ type RoadmapInitiated struct {
 
 // EventName returns the CloudEvent type identifier.
 func (e *RoadmapInitiated) EventName() string {
-	return "contracts.core.coaching.v1.event.RoadmapInitiated"
+	return "contracts.core.coaching.v1.roadmapInitiated"
 }
 
 // RoadmapGenerationFailed is published when a roadmap generation ends without
@@ -35,7 +35,7 @@ type RoadmapGenerationFailed struct {
 
 // EventName returns the CloudEvent type identifier.
 func (e *RoadmapGenerationFailed) EventName() string {
-	return "contracts.core.coaching.v1.event.RoadmapGenerationFailed"
+	return "contracts.core.coaching.v1.roadmapGenerationFailed"
 }
 
 // RoadmapAdjusted is published after a roadmap mutation (Regenerate, adaptive
@@ -49,7 +49,7 @@ type RoadmapAdjusted struct {
 
 // EventName returns the CloudEvent type identifier.
 func (e *RoadmapAdjusted) EventName() string {
-	return "contracts.core.coaching.v1.event.RoadmapAdjusted"
+	return "contracts.core.coaching.v1.roadmapAdjusted"
 }
 
 // SessionPlanExecuted is published after a SessionPlan transitions to COMPLETED
@@ -68,7 +68,7 @@ type SessionPlanExecuted struct {
 
 // EventName returns the CloudEvent type identifier.
 func (e *SessionPlanExecuted) EventName() string {
-	return "contracts.core.coaching.v1.event.SessionPlanExecuted"
+	return "contracts.core.coaching.v1.sessionPlanExecuted"
 }
 
 // UpcomingWorkoutReminder is published 60 minutes before a scheduled workout session.
@@ -84,7 +84,7 @@ type UpcomingWorkoutReminder struct {
 
 // EventName returns the CloudEvent type identifier.
 func (e *UpcomingWorkoutReminder) EventName() string {
-	return "contracts.core.coaching.v1.event.UpcomingWorkoutReminder"
+	return "contracts.core.coaching.v1.upcomingWorkoutReminder"
 }
 
 // CheckInProposed is published when the coach proposes a check-in to the athlete.
@@ -97,5 +97,5 @@ type CheckInProposed struct {
 
 // EventName returns the CloudEvent type identifier.
 func (e *CheckInProposed) EventName() string {
-	return "contracts.core.coaching.v1.event.CheckInProposed"
+	return "contracts.core.coaching.v1.checkInProposed"
 }

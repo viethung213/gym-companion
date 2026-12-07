@@ -116,7 +116,7 @@ func (c *ProfileEventConsumer) ProcessMessage(ctx context.Context, msg kafka.Mes
 	var processErr error
 
 	switch env.Type {
-	case "contracts.generic.auth.v1.userRegistered", "UserRegistered":
+	case "contracts.generic.auth.v1.userRegistered":
 		var data authv1event.UserRegistered
 		if err := protojson.Unmarshal(env.Data, &data); err != nil {
 			if errLegacy := json.Unmarshal(env.Data, &data); errLegacy != nil {
@@ -139,7 +139,7 @@ func (c *ProfileEventConsumer) ProcessMessage(ctx context.Context, msg kafka.Mes
 		slog.InfoContext(ctx, "Seeded default meal schedule SQL records for new user", slog.String("user_id", userID))
 		c.saveLog(ctx, msg.Value, env, userID, "PROCESSED", nil)
 
-	case "contracts.supporting.profile.v1.event.ProfileUpdated", "ProfileUpdated":
+	case "contracts.supporting.profile.v1.profileUpdated":
 		var data profilev1event.ProfileUpdated
 		if err := unmarshalPayload(env.Data, &data); err != nil {
 			processErr = fmt.Errorf("unmarshal ProfileUpdated payload: %w", err)
@@ -151,7 +151,7 @@ func (c *ProfileEventConsumer) ProcessMessage(ctx context.Context, msg kafka.Mes
 		}
 		return c.ensureTodayPlan(ctx, msg.Value, env, data.GetUserId())
 
-	case "contracts.supporting.profile.v1.event.ProfileCompleted", "ProfileCompleted":
+	case "contracts.supporting.profile.v1.profileCompleted":
 		var data profilev1event.ProfileCompleted
 		if err := unmarshalPayload(env.Data, &data); err != nil {
 			processErr = fmt.Errorf("unmarshal ProfileCompleted payload: %w", err)

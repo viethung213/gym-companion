@@ -8,9 +8,9 @@ func TestEventNames(t *testing.T) {
 		evt  Event
 		want string
 	}{
-		{"RoadmapInitiated", &RoadmapInitiated{}, "contracts.core.coaching.v1.event.RoadmapInitiated"},
-		{"RoadmapAdjusted", &RoadmapAdjusted{}, "contracts.core.coaching.v1.event.RoadmapAdjusted"},
-		{"SessionPlanExecuted", &SessionPlanExecuted{}, "contracts.core.coaching.v1.event.SessionPlanExecuted"},
+		{"RoadmapInitiated", &RoadmapInitiated{}, "contracts.core.coaching.v1.roadmapInitiated"},
+		{"RoadmapAdjusted", &RoadmapAdjusted{}, "contracts.core.coaching.v1.roadmapAdjusted"},
+		{"SessionPlanExecuted", &SessionPlanExecuted{}, "contracts.core.coaching.v1.sessionPlanExecuted"},
 	}
 	for _, tt := range tests {
 		tt := tt

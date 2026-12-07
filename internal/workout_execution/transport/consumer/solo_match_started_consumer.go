@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"log/slog"
-	"strings"
 
 	"github.com/viethung213/gym-companion/internal/workout_execution/application/port"
 )
@@ -44,7 +43,7 @@ func (c *SoloMatchStartedConsumer) HandleMessage(ctx context.Context, rawPayload
 		return fmt.Errorf("solo match started consumer: unmarshal cloudevent: %w", err)
 	}
 
-	if !strings.HasSuffix(env.Type, "soloMatchStarted") && env.Type != "contracts.core.solo_match.v1.soloMatchStarted" {
+	if env.Type != "contracts.core.solo_match.v1.soloMatchStarted" {
 		return nil
 	}
 

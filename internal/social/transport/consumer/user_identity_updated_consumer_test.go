@@ -75,7 +75,7 @@ func TestUserIdentityUpdatedConsumer_ProcessMessage(t *testing.T) {
 		"specversion":     "1.0",
 		"id":              "evt-2",
 		"source":          "profile.service",
-		"type":            "contracts.supporting.profile.v1.event.UserIdentityUpdated",
+		"type":            "contracts.supporting.profile.v1.userIdentityUpdated",
 		"datacontenttype": "application/json",
 		"data":            json.RawMessage(dataBytes),
 	}

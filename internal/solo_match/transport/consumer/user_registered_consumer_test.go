@@ -31,7 +31,7 @@ func TestUserRegisteredConsumer(t *testing.T) {
 
 		payload := []byte(`{
 			"id": "evt_1",
-			"type": "contracts.core.workout.v1.event.WorkoutCompleted",
+			"type": "contracts.core.workout_execution.v1.workoutSessionCompleted",
 			"data": {}
 		}`)
 		err := c.HandleMessage(ctx, payload)
@@ -54,7 +54,7 @@ func TestUserRegisteredConsumer(t *testing.T) {
 
 		payload := []byte(`{
 			"id": "evt_already_done",
-			"type": "contracts.supporting.auth.v1.event.UserRegistered",
+			"type": "contracts.generic.auth.v1.userRegistered",
 			"data": {
 				"userId": "u_done",
 				"fullName": "Alice"
@@ -76,7 +76,7 @@ func TestUserRegisteredConsumer(t *testing.T) {
 
 		payload := []byte(`{
 			"id": "evt_no_user",
-			"type": "contracts.supporting.auth.v1.event.UserRegistered",
+			"type": "contracts.generic.auth.v1.userRegistered",
 			"data": {
 				"fullName": "Alice"
 			}
@@ -98,7 +98,7 @@ func TestUserRegisteredConsumer(t *testing.T) {
 
 		payload := []byte(`{
 			"id": "evt_reg_1",
-			"type": "contracts.supporting.auth.v1.event.UserRegistered",
+			"type": "contracts.generic.auth.v1.userRegistered",
 			"data": {
 				"userId": "u_new",
 				"fullName": "New User",
@@ -139,7 +139,7 @@ func TestUserRegisteredConsumer(t *testing.T) {
 
 		payload := []byte(`{
 			"id": "evt_fail_reg",
-			"type": "contracts.supporting.auth.v1.event.UserRegistered",
+			"type": "contracts.generic.auth.v1.userRegistered",
 			"data": {
 				"userId": "u_err",
 				"fullName": "Error User"

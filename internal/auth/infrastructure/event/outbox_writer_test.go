@@ -80,7 +80,7 @@ func TestOutboxWriter_Write_OTPSent_Email(t *testing.T) {
 	}
 
 	saved := repo.savedEvents[0]
-	expectedEventType := "contracts.generic.notification.v1.event.HighPriorityNotificationRequested"
+	expectedEventType := "contracts.generic.notification.v1.highPriorityNotificationRequested"
 	if saved.EventType != expectedEventType {
 		t.Errorf("got event type %s, want %s", saved.EventType, expectedEventType)
 	}

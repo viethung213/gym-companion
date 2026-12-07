@@ -34,7 +34,7 @@ func TestPackCloudEvent_BrandApproved_NotifiesTheApplicant(t *testing.T) {
 		UserID: "usr-9", BrandName: "FitGear", Approved: true, ReviewedAt: time.Now().UTC(),
 	})
 
-	if rec.EventType != "contracts.generic.notification.v1.event.NormalPriorityNotificationRequested" {
+	if rec.EventType != "contracts.generic.notification.v1.normalPriorityNotificationRequested" {
 		t.Fatalf("got event type %s", rec.EventType)
 	}
 	if rec.PartitionKey != "usr-9" || n.GetTarget().GetUserId() != "usr-9" {

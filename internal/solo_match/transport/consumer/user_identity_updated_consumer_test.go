@@ -83,7 +83,7 @@ func TestUserIdentityUpdatedConsumer(t *testing.T) {
 
 		payload := []byte(`{
 			"id": "evt_1",
-			"type": "contracts.core.workout.v1.event.WorkoutCompleted",
+			"type": "contracts.core.workout_execution.v1.workoutSessionCompleted",
 			"data": {}
 		}`)
 		err := c.HandleMessage(ctx, payload)
@@ -106,7 +106,7 @@ func TestUserIdentityUpdatedConsumer(t *testing.T) {
 
 		payload := []byte(`{
 			"id": "evt_already_done",
-			"type": "contracts.supporting.profile.v1.event.UserIdentityUpdated",
+			"type": "contracts.supporting.profile.v1.userIdentityUpdated",
 			"data": {
 				"userId": "u_done",
 				"fullName": "Alice",
@@ -134,7 +134,7 @@ func TestUserIdentityUpdatedConsumer(t *testing.T) {
 
 		payload := []byte(`{
 			"id": "evt_new_profile",
-			"type": "contracts.supporting.profile.v1.event.UserIdentityUpdated",
+			"type": "contracts.supporting.profile.v1.userIdentityUpdated",
 			"data": {
 				"userId": "u_fresh",
 				"fullName": "Nguyen Van B",
@@ -180,7 +180,7 @@ func TestUserIdentityUpdatedConsumer(t *testing.T) {
 
 		payload := []byte(`{
 			"id": "evt_err",
-			"type": "contracts.supporting.profile.v1.event.UserIdentityUpdated",
+			"type": "contracts.supporting.profile.v1.userIdentityUpdated",
 			"data": {
 				"userId": "u_err",
 				"fullName": "Error User"

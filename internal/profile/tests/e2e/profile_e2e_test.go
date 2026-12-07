@@ -230,7 +230,7 @@ func assertInjuryReportedEvent(t *testing.T, suite *TestSuite, injuryID string) 
 
 	var payloads [][]byte
 	if err := suite.DB.Table("profile.outbox").
-		Where("event_type = ?", "contracts.supporting.profile.v1.event.InjuryReported").
+		Where("event_type = ?", "contracts.supporting.profile.v1.injuryReported").
 		Pluck("payload", &payloads).Error; err != nil {
 		t.Fatalf("query InjuryReported outbox: %v", err)
 	}

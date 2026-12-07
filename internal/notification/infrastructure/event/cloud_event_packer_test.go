@@ -26,7 +26,7 @@ func TestPackCloudEvent_NotificationSent(t *testing.T) {
 	if rec.EventID == "" {
 		t.Errorf("expected non-empty eventID")
 	}
-	if rec.EventType != "contracts.generic.notification.v1.event.NotificationSent" {
+	if rec.EventType != "contracts.generic.notification.v1.notificationSent" {
 		t.Errorf("got eventType %s, want NotificationSent", rec.EventType)
 	}
 	if rec.AggregateType != "Notification" || rec.AggregateID != "user-1" || rec.PartitionKey != "user-1" {

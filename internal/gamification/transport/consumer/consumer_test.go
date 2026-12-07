@@ -165,7 +165,7 @@ func TestUserIdentityUpdatedConsumer_ProcessMessage_IdempotentDuplicate(t *testi
 
 	envelope := consumer.CloudEvent{
 		ID:   "evt-profile-dup",
-		Type: "contracts.supporting.profile.v1.event.UserIdentityUpdated",
+		Type: "contracts.supporting.profile.v1.userIdentityUpdated",
 	}
 	bytes, _ := json.Marshal(envelope)
 

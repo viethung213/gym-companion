@@ -35,8 +35,7 @@ func (c *XpEarnedConsumer) HandleMessage(ctx context.Context, rawPayload []byte)
 		return fmt.Errorf("xp earned consumer: unmarshal cloudevent: %w", err)
 	}
 
-	if !strings.HasSuffix(env.Type, "XpEarned") &&
-		!strings.HasSuffix(env.Type, "xpEarned") {
+	if env.Type != "contracts.supporting.gamification.v1.xpEarned" {
 		return nil
 	}
 

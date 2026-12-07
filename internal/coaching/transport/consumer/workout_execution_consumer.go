@@ -439,20 +439,16 @@ func (c *WorkoutExecutionConsumer) HandleMessage(ctx context.Context, rawValue [
 // dispatch routes one decoded event to its handler.
 func (c *WorkoutExecutionConsumer) dispatch(ctx context.Context, env *cloudEventEnvelope) error {
 	switch env.Type {
-	case "contracts.core.workout_execution.v1.workoutSessionCompleted",
-		"contracts.core.workout_execution.v1.event.WorkoutSessionCompleted":
+	case "contracts.core.workout_execution.v1.workoutSessionCompleted":
 		return c.handleCompleted(ctx, env.Data)
 
-	case "contracts.core.workout_execution.v1.workoutSessionAborted",
-		"contracts.core.workout_execution.v1.event.WorkoutSessionAborted":
+	case "contracts.core.workout_execution.v1.workoutSessionAborted":
 		return c.handleAborted(ctx, env.Data)
 
-	case "contracts.core.workout_execution.v1.soloTrackingCompleted",
-		"contracts.core.workout_execution.v1.event.SoloTrackingCompleted":
+	case "contracts.core.workout_execution.v1.soloTrackingCompleted":
 		return c.handleSoloCompleted(ctx, env.Data)
 
-	case "contracts.core.workout_execution.v1.soloTrackingAborted",
-		"contracts.core.workout_execution.v1.event.SoloTrackingAborted":
+	case "contracts.core.workout_execution.v1.soloTrackingAborted":
 		return c.handleSoloAborted(ctx, env.Data)
 
 	default:

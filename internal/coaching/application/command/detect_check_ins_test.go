@@ -465,7 +465,7 @@ func TestCheckInProposed_JSONShape(t *testing.T) {
 			t.Errorf("missing key %s in %s", k, b)
 		}
 	}
-	if (&domainevent.CheckInProposed{}).EventName() != "contracts.core.coaching.v1.event.CheckInProposed" {
+	if (&domainevent.CheckInProposed{}).EventName() != "contracts.core.coaching.v1.checkInProposed" {
 		t.Error("event name")
 	}
 }

@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"log/slog"
-	"strings"
 	"time"
 
 	"github.com/viethung213/gym-companion/internal/solo_match/application/command"
@@ -36,9 +35,7 @@ func NewSoloMatchRoomReadyConsumer(
 }
 
 func isSoloMatchRoomReadyEvent(eventType string) bool {
-	return strings.HasSuffix(eventType, "soloMatchRoomReady") ||
-		strings.HasSuffix(eventType, "SoloMatchRoomReady") ||
-		eventType == "contracts.core.workout_execution.v1.soloMatchRoomReady"
+	return eventType == "contracts.core.workout_execution.v1.soloMatchRoomReady"
 }
 
 // HandleMessage parses SoloMatchRoomReady CloudEvent and transitions match to IN_PROGRESS.

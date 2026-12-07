@@ -67,7 +67,7 @@ func TestOutboxWriter_RecordEvents(t *testing.T) {
 	if got, want := rec.PartitionKey, "user-100"; got != want {
 		t.Errorf("partitionKey got %s, want %s", got, want)
 	}
-	if got, want := rec.EventType, "contracts.generic.notification.v1.event.NotificationSent"; got != want {
+	if got, want := rec.EventType, "contracts.generic.notification.v1.notificationSent"; got != want {
 		t.Errorf("eventType got %s, want %s", got, want)
 	}
 

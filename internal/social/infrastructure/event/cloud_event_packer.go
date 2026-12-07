@@ -334,7 +334,7 @@ func buildNotificationEnvelope(
 		return nil, fmt.Errorf("marshal NormalPriorityNotificationRequested proto: %w", err)
 	}
 
-	eventType := "contracts.generic.notification.v1.event.NormalPriorityNotificationRequested"
+	eventType := "contracts.generic.notification.v1.normalPriorityNotificationRequested"
 	eventID := uuid.New().String()
 
 	cloudEvent := CloudEventEnvelope{

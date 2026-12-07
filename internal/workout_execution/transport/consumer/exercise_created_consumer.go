@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"strings"
 
 	"github.com/viethung213/gym-companion/internal/workout_execution/application/port"
 	"github.com/viethung213/gym-companion/internal/workout_execution/domain/aggregate"
@@ -92,7 +91,7 @@ func (c *ExerciseCreatedConsumer) HandleMessage(ctx context.Context, rawPayload 
 	}
 
 	// Filter out non-ExerciseCreated events
-	if !strings.HasSuffix(env.Type, "exerciseCreated") && env.Type != "contracts.supporting.exercise.v1.exerciseCreated" {
+	if env.Type != "contracts.supporting.exercise.v1.exerciseCreated" {
 		return nil
 	}
 

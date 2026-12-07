@@ -3,7 +3,6 @@ package consumer
 import (
 	"context"
 	"fmt"
-	"strings"
 
 	"github.com/segmentio/kafka-go"
 	"github.com/viethung213/gym-companion/internal/gamification/application/command"
@@ -53,8 +52,7 @@ func (c *WorkoutShareConsumer) ProcessMessage(ctx context.Context, msg *kafka.Me
 		msg,
 		c.outboxLogRepo,
 		func(eventType string) bool {
-			return strings.Contains(eventType, "workoutSessionShared") ||
-				strings.Contains(eventType, "WorkoutSessionShared")
+			return eventType == "contracts.core.workout_execution.v1.workoutSessionShared"
 		},
 		func(ctx context.Context, ce *CloudEvent, _ *kafka.Message) error {
 			var protoEv workoutexecutionv1event.WorkoutSessionShared

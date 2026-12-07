@@ -71,7 +71,7 @@ func TestOutboxWriter_RecordEvents(t *testing.T) {
 		if r1.AggregateType != "NutritionPlan" || r1.AggregateID != "plan-1" || r1.PartitionKey != "user-1" {
 			t.Errorf("r1 routing mismatch: aggType=%s, aggID=%s, partKey=%s", r1.AggregateType, r1.AggregateID, r1.PartitionKey)
 		}
-		if r1.EventType != "contracts.core.nutrition.v1.event.NutritionPlanGenerated" {
+		if r1.EventType != "contracts.core.nutrition.v1.nutritionPlanGenerated" {
 			t.Errorf("r1 eventType mismatch: %s", r1.EventType)
 		}
 
@@ -140,7 +140,7 @@ func TestOutboxWriter_RecordEvents(t *testing.T) {
 		if len(repo.records) != 1 {
 			t.Fatalf("expected 1 record, got %d", len(repo.records))
 		}
-		if repo.records[0].EventType != "contracts.core.nutrition.v1.event.NutritionPlanRecalibrated" {
+		if repo.records[0].EventType != "contracts.core.nutrition.v1.nutritionPlanRecalibrated" {
 			t.Errorf("got eventType %s, want NutritionPlanRecalibrated", repo.records[0].EventType)
 		}
 	})

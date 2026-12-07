@@ -65,7 +65,7 @@ func PackCloudEvent(ev any) (*OutboxRecordData, error) {
 		}
 		aggregateType = "NutritionPlan"
 		aggregateID = e.PlanID()
-		eventType = "contracts.core.nutrition.v1.event.NutritionPlanGenerated"
+		eventType = "contracts.core.nutrition.v1.nutritionPlanGenerated"
 		partitionKey = e.UserID()
 		occurredAt = e.Timestamp()
 
@@ -82,7 +82,7 @@ func PackCloudEvent(ev any) (*OutboxRecordData, error) {
 		}
 		aggregateType = "NutritionPlan"
 		aggregateID = e.PlanID()
-		eventType = "contracts.core.nutrition.v1.event.NutritionPlanRecalibrated"
+		eventType = "contracts.core.nutrition.v1.nutritionPlanRecalibrated"
 		partitionKey = e.UserID()
 		occurredAt = e.Timestamp()
 
@@ -101,7 +101,7 @@ func PackCloudEvent(ev any) (*OutboxRecordData, error) {
 		}
 		aggregateType = "MealLog"
 		aggregateID = e.MealLogID()
-		eventType = "contracts.core.nutrition.v1.event.MealLogged"
+		eventType = "contracts.core.nutrition.v1.mealLogged"
 		partitionKey = e.UserID()
 		occurredAt = e.LoggedAt()
 
@@ -118,7 +118,7 @@ func PackCloudEvent(ev any) (*OutboxRecordData, error) {
 		}
 		aggregateType = "Lockout"
 		aggregateID = e.UserID()
-		eventType = "contracts.core.nutrition.v1.event.LockoutApplied"
+		eventType = "contracts.core.nutrition.v1.lockoutApplied"
 		partitionKey = e.UserID()
 		occurredAt = e.UnlockedAt()
 
@@ -136,7 +136,7 @@ func PackCloudEvent(ev any) (*OutboxRecordData, error) {
 		}
 		aggregateType = "NutritionPlan"
 		aggregateID = e.UserID()
-		eventType = "contracts.core.nutrition.v1.event.UpcomingMealReminder"
+		eventType = "contracts.core.nutrition.v1.upcomingMealReminder"
 		partitionKey = e.UserID()
 
 	default:

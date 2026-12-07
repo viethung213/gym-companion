@@ -280,7 +280,7 @@ func TestPostgresOutboxAndLogRepository(t *testing.T) {
 	rec := &port.OutboxRecord{
 		ID:           "outbox-1",
 		EventID:      "550e8400-e29b-41d4-a716-446655440000",
-		EventType:    "contracts.generic.notification.v1.event.NotificationSent",
+		EventType:    "contracts.generic.notification.v1.notificationSent",
 		Payload:      []byte(`{"title":"hello"}`),
 		PartitionKey: "usr-1",
 		Published:    false,

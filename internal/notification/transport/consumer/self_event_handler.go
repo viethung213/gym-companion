@@ -54,14 +54,14 @@ func NewSelfEventHandler(
 		outboxLogRepo:           outboxLogRepo,
 		rules: map[string]selfEventRule{
 			// 1. NORMAL PRIORITY NOTIFICATION REQUEST EVENT
-			"contracts.generic.notification.v1.event.NormalPriorityNotificationRequested": {
+			"contracts.generic.notification.v1.normalPriorityNotificationRequested": {
 				DefaultTitle:   "Gym Companion Thông Báo",
 				DefaultBody:    "Bạn có thông báo mới từ ứng dụng.",
 				IsHighPriority: false,
 			},
 
 			// 2. HIGH PRIORITY NOTIFICATION REQUEST EVENT
-			"contracts.generic.notification.v1.event.HighPriorityNotificationRequested": {
+			"contracts.generic.notification.v1.highPriorityNotificationRequested": {
 				DefaultTitle:   "Thông Báo Quan Trọng ⚠️",
 				DefaultBody:    "Bạn có thông báo quan trọng từ ứng dụng.",
 				IsHighPriority: true,
