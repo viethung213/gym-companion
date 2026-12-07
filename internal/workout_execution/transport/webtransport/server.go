@@ -27,7 +27,6 @@ import (
 	"github.com/quic-go/quic-go/http3"
 	wt "github.com/quic-go/webtransport-go"
 	workoutexecutionv1message "github.com/viethung213/gym-companion/internal/gen/go/contracts/core/workout_execution/v1/message"
-	"github.com/viethung213/gym-companion/internal/shared/internaltoken"
 	"github.com/viethung213/gym-companion/internal/shared/middleware"
 	"github.com/viethung213/gym-companion/internal/workout_execution/application/command"
 	workoutgrpc "github.com/viethung213/gym-companion/internal/workout_execution/transport/grpc"
@@ -55,9 +54,6 @@ type Config struct {
 	// PublicHost overrides the host placed in the URL returned by the config endpoint.
 	// When empty, the host of the incoming config request is used.
 	PublicHost string
-	// InternalSecret, if set, enables ConfigHandler to issue a short-lived internal stream token
-	// returned in ConfigResponse.Token for direct WebTransport/WebSocket connections.
-	InternalSecret string
 	// Validator authenticates the JWT carried in the `token` query parameter (browsers cannot set
 	// headers on a WebTransport/WebSocket handshake) or an `Authorization: Bearer` header.
 	Validator middleware.TokenValidator
@@ -222,7 +218,6 @@ type ConfigResponse struct {
 	SoloURL          string `json:"soloUrl"`
 	SoloFallbackPath string `json:"soloFallbackPath"`
 	CertHashB64      string `json:"certHashBase64"`
-	Token            string `json:"token,omitempty"`
 	CertExpiresAt    string `json:"certExpiresAt"`
 }
 
@@ -237,16 +232,9 @@ func (s *Server) ConfigHandler() http.Handler {
 			http.Error(w, "webtransport not started", http.StatusServiceUnavailable)
 			return
 		}
-		uid, role, ok := s.authenticate(r)
-		if !ok {
+		if _, _, ok := s.authenticate(r); !ok {
 			http.Error(w, "unauthorized", http.StatusUnauthorized)
 			return
-		}
-		var streamToken string
-		if s.cfg.InternalSecret != "" {
-			if tok, err := internaltoken.Generate(uid, role, "wt-stream", 15*time.Minute, s.cfg.InternalSecret); err == nil {
-				streamToken = tok
-			}
 		}
 		host := s.cfg.PublicHost
 		if host == "" {
@@ -272,7 +260,6 @@ func (s *Server) ConfigHandler() http.Handler {
 			SoloURL:          soloU.String(),
 			SoloFallbackPath: SoloWebSocketPath,
 			CertHashB64:      bundle.hashB64,
-			Token:            streamToken,
 			CertExpiresAt:    bundle.notAfter.UTC().Format(time.RFC3339),
 		})
 	})

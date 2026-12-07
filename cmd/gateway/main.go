@@ -65,6 +65,8 @@ func run() error {
 		EnforceTLS:         cfg.EnforceTLS,
 		TraceBufferSize:    cfg.TraceBufferSize,
 		CORSAllowedOrigins: cfg.CORSAllowedOrigins,
+		JWTIssuer:          cfg.JWTIssuer,
+		JWTAudience:        cfg.JWTAudience,
 	})
 	if err != nil {
 		return fmt.Errorf("create gateway instance: %w", err)

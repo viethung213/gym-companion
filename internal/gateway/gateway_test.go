@@ -133,6 +133,8 @@ func TestGateway_E2ERoutingAndTokenTranslation(t *testing.T) {
 	t.Run("protected route with valid public JWT is translated to internal token", func(t *testing.T) {
 		// Generate valid public JWT
 		token := jwt.NewWithClaims(jwt.SigningMethodRS256, jwt.MapClaims{
+			"iss":  middleware.DefaultJWTIssuer,
+			"aud":  middleware.DefaultJWTAudience,
 			"sub":  "usr-gold-999",
 			"role": "Trainer",
 			"exp":  time.Now().Add(time.Hour).Unix(),

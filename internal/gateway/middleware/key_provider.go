@@ -96,7 +96,7 @@ func (p *RemoteJWKSKeyProvider) GetPublicKey(ctx context.Context, kid string) (*
 
 	p.mu.RLock()
 	defer p.mu.RUnlock()
-	if item, found := p.cache[kid]; found {
+	if item, found := p.cache[kid]; found && time.Now().Before(item.expiresAt) {
 		return item.key, nil
 	}
 
@@ -136,10 +136,8 @@ func (p *RemoteJWKSKeyProvider) refresh(ctx context.Context) error {
 		return fmt.Errorf("decode jwks json: %w", err)
 	}
 
-	p.mu.Lock()
-	defer p.mu.Unlock()
-
 	now := time.Now()
+	nextCache := make(map[string]*cachedKey, len(jwks.Keys))
 	for _, k := range jwks.Keys {
 		if k.Kty != "RSA" || k.Kid == "" {
 			continue
@@ -164,11 +162,15 @@ func (p *RemoteJWKSKeyProvider) refresh(ctx context.Context) error {
 			E: eInt,
 		}
 
-		p.cache[k.Kid] = &cachedKey{
+		nextCache[k.Kid] = &cachedKey{
 			key:       pubKey,
 			expiresAt: now.Add(p.ttl),
 		}
 	}
+
+	p.mu.Lock()
+	p.cache = nextCache
+	p.mu.Unlock()
 
 	return nil
 }

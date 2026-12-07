@@ -72,7 +72,8 @@ func Initialize(ctx context.Context, deps ModuleDeps) (*authGRPC.GRPCHandler, fu
 	}
 	oauthServ := oauth.NewOAuthProvider(googleConfig, facebookConfig, cfg.StateSecret)
 
-	tokenServ := jwt.NewJWTSigner(keyRepo, cfg.JWTIssuer, cfg.AccessTokenTTL, cfg.RefreshTokenTTL)
+	tokenServ := jwt.NewJWTSigner(keyRepo, cfg.JWTIssuer, cfg.AccessTokenTTL, cfg.RefreshTokenTTL).
+		WithAudience(cfg.JWTAudience)
 	keyGen := crypto.NewRSAKeyGenerator()
 	txManager := persistence.NewSQLTransactionManager(gormDB)
 	eventRecorder := authEvent.NewOutboxWriter(outboxRepo)

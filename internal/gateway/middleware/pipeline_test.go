@@ -41,8 +41,6 @@ func TestPipeline_E2E(t *testing.T) {
 		TokenTTL:       time.Minute,
 		EnforceTLS:     false,
 	})
-	// Pre-fill keyCache on internal validator for test
-	pipeline.jwtVal.keyCache["kid-1"] = &privKey.PublicKey
 
 	var receivedToken, receivedReqID string
 	backendHandler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -55,6 +53,8 @@ func TestPipeline_E2E(t *testing.T) {
 
 	// Create valid user JWT
 	token := jwt.NewWithClaims(jwt.SigningMethodRS256, jwt.MapClaims{
+		"iss":  DefaultJWTIssuer,
+		"aud":  DefaultJWTAudience,
 		"sub":  "usr-999",
 		"role": "Member",
 		"exp":  time.Now().Add(time.Hour).Unix(),

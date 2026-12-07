@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"strings"
 	"time"
 
 	"github.com/golang-jwt/jwt/v5"
@@ -245,7 +246,10 @@ func (h *GRPCHandler) ValidateAccessToken(ctx context.Context, tokenStr string) 
 			return nil, errors.New("key is not RSA public key")
 		}
 		return rsaPub, nil
-	})
+	},
+		jwt.WithValidMethods([]string{jwt.SigningMethodRS256.Alg()}),
+		jwt.WithExpirationRequired(),
+	)
 
 	if err != nil {
 		return "", "", fmt.Errorf("verify jwt: %w", err)
@@ -259,6 +263,10 @@ func (h *GRPCHandler) ValidateAccessToken(ctx context.Context, tokenStr string) 
 	sub, _ := claims["sub"].(string)
 	if sub == "" {
 		sub, _ = claims["userId"].(string)
+	}
+	sub = strings.TrimSpace(sub)
+	if sub == "" {
+		return "", "", errors.New("missing subject claim")
 	}
 	roleVal, _ := claims["role"].(string)
 	if roleVal == "" {

@@ -13,10 +13,14 @@ import (
 	"github.com/viethung213/gym-companion/internal/auth/domain/aggregate"
 )
 
+// DefaultJWTAudience is the default aud claim embedded in issued access tokens.
+const DefaultJWTAudience = "gym-companion-api"
+
 // JWTSigner implements port.TokenService using RS256 algorithm.
 type JWTSigner struct {
 	keyRepo    port.KeyRepository
 	issuer     string
+	audience   string
 	accessTTL  time.Duration
 	refreshTTL time.Duration
 }
@@ -29,9 +33,18 @@ func NewJWTSigner(keyRepo port.KeyRepository, issuer string, accessTTL time.Dura
 	return &JWTSigner{
 		keyRepo:    keyRepo,
 		issuer:     issuer,
+		audience:   DefaultJWTAudience,
 		accessTTL:  accessTTL,
 		refreshTTL: refreshTTL,
 	}
+}
+
+// WithAudience overrides the default JWT aud claim embedded in access tokens.
+func (s *JWTSigner) WithAudience(audience string) *JWTSigner {
+	if audience != "" {
+		s.audience = audience
+	}
+	return s
 }
 
 // GenerateAccessToken signs a new JWT token using the private key matching the given kid.
@@ -65,6 +78,7 @@ func (s *JWTSigner) GenerateAccessToken(ctx context.Context, user *aggregate.Use
 	expiresAt := now.Add(s.accessTTL)
 	claims := jwt.MapClaims{
 		"iss":  s.issuer,
+		"aud":  s.audience,
 		"sub":  user.ID(),
 		"role": user.Role(),
 		"iat":  now.Unix(),

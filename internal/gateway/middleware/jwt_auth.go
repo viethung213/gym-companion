@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"strings"
-	"sync"
 
 	"github.com/golang-jwt/jwt/v5"
 	"github.com/grpc-ecosystem/grpc-gateway/v2/protoc-gen-openapiv2/options"
@@ -15,18 +14,67 @@ import (
 	"google.golang.org/protobuf/reflect/protoregistry"
 )
 
+const (
+	// DefaultJWTIssuer is the expected JWT iss claim matching Auth Service's default.
+	DefaultJWTIssuer = "fitai-app"
+	// DefaultJWTAudience is the expected JWT aud claim matching Auth Service's default.
+	DefaultJWTAudience = "gym-companion-api"
+)
+
+type jwtValidatorOptions struct {
+	issuer   string
+	audience string
+}
+
+// JWTValidatorOption configures a JWTValidator instance.
+type JWTValidatorOption interface {
+	apply(*jwtValidatorOptions)
+}
+
+type jwtValidatorOptionFunc func(*jwtValidatorOptions)
+
+func (f jwtValidatorOptionFunc) apply(o *jwtValidatorOptions) {
+	f(o)
+}
+
+// WithJWTIssuer sets the expected JWT issuer (iss) claim.
+func WithJWTIssuer(issuer string) JWTValidatorOption {
+	return jwtValidatorOptionFunc(func(o *jwtValidatorOptions) {
+		o.issuer = issuer
+	})
+}
+
+// WithJWTAudience sets the expected JWT audience (aud) claim.
+func WithJWTAudience(audience string) JWTValidatorOption {
+	return jwtValidatorOptionFunc(func(o *jwtValidatorOptions) {
+		o.audience = audience
+	})
+}
+
 // JWTValidator validates incoming public JWTs using RSA public keys.
 type JWTValidator struct {
-	mu          sync.RWMutex
 	keyProvider KeyProvider
-	keyCache    map[string]*rsa.PublicKey
+	issuer      string
+	audience    string
 }
 
 // NewJWTValidator initializes a JWT validator backed by a KeyProvider.
-func NewJWTValidator(kp KeyProvider) *JWTValidator {
+// Key caching and TTL-based rotation are delegated directly to KeyProvider.
+func NewJWTValidator(kp KeyProvider, opts ...JWTValidatorOption) *JWTValidator {
+	cfg := jwtValidatorOptions{
+		issuer:   DefaultJWTIssuer,
+		audience: DefaultJWTAudience,
+	}
+	for _, opt := range opts {
+		if opt != nil {
+			opt.apply(&cfg)
+		}
+	}
+
 	return &JWTValidator{
 		keyProvider: kp,
-		keyCache:    make(map[string]*rsa.PublicKey),
+		issuer:      cfg.issuer,
+		audience:    cfg.audience,
 	}
 }
 
@@ -41,6 +89,17 @@ func (v *JWTValidator) Verify(ctx context.Context, authHeader string) (userID, r
 		return "", "", errors.New("invalid authorization format (expected Bearer <token>)")
 	}
 
+	parserOpts := []jwt.ParserOption{
+		jwt.WithValidMethods([]string{jwt.SigningMethodRS256.Alg()}),
+		jwt.WithExpirationRequired(),
+	}
+	if v.issuer != "" {
+		parserOpts = append(parserOpts, jwt.WithIssuer(v.issuer))
+	}
+	if v.audience != "" {
+		parserOpts = append(parserOpts, jwt.WithAudience(v.audience))
+	}
+
 	tokenStr := parts[1]
 	token, err := jwt.Parse(tokenStr, func(token *jwt.Token) (any, error) {
 		if _, ok := token.Method.(*jwt.SigningMethodRSA); !ok {
@@ -53,7 +112,7 @@ func (v *JWTValidator) Verify(ctx context.Context, authHeader string) (userID, r
 		}
 
 		return v.getPublicKey(ctx, kid)
-	})
+	}, parserOpts...)
 
 	if err != nil {
 		return "", "", fmt.Errorf("verify jwt: %w", err)
@@ -68,6 +127,11 @@ func (v *JWTValidator) Verify(ctx context.Context, authHeader string) (userID, r
 	if sub == "" {
 		sub, _ = claims["userId"].(string)
 	}
+	sub = strings.TrimSpace(sub)
+	if sub == "" {
+		return "", "", errors.New("missing subject claim")
+	}
+
 	roleVal, _ := claims["role"].(string)
 	if roleVal == "" {
 		roleVal = "Member"
@@ -77,21 +141,14 @@ func (v *JWTValidator) Verify(ctx context.Context, authHeader string) (userID, r
 }
 
 func (v *JWTValidator) getPublicKey(ctx context.Context, kid string) (*rsa.PublicKey, error) {
-	v.mu.RLock()
-	pubKey, ok := v.keyCache[kid]
-	v.mu.RUnlock()
-	if ok {
-		return pubKey, nil
+	if v.keyProvider == nil {
+		return nil, errors.New("jwt key provider is not configured")
 	}
 
 	key, err := v.keyProvider.GetPublicKey(ctx, kid)
 	if err != nil {
 		return nil, fmt.Errorf("fetch public key: %w", err)
 	}
-
-	v.mu.Lock()
-	v.keyCache[kid] = key
-	v.mu.Unlock()
 
 	return key, nil
 }

@@ -55,6 +55,8 @@ type Options struct {
 	EnforceTLS         bool
 	TraceBufferSize    int
 	CORSAllowedOrigins []string
+	JWTIssuer          string
+	JWTAudience        string
 }
 
 // NewGateway creates and initializes a Gateway instance.
@@ -106,6 +108,8 @@ func NewGateway(opts Options) (*Gateway, error) {
 		InternalSecret: opts.InternalSecret,
 		TokenTTL:       opts.TokenTTL,
 		EnforceTLS:     opts.EnforceTLS,
+		JWTIssuer:      opts.JWTIssuer,
+		JWTAudience:    opts.JWTAudience,
 	})
 
 	cm, err := config.NewManager(opts.ConfigPath, gw.onConfigChange)

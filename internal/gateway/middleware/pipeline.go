@@ -9,7 +9,6 @@ import (
 	"time"
 
 	"github.com/viethung213/gym-companion/internal/gateway/gwerror"
-	"github.com/viethung213/gym-companion/internal/shared/internaltoken"
 )
 
 // PipelineOptions configures the security pipeline for Gateway.
@@ -19,32 +18,42 @@ type PipelineOptions struct {
 	InternalSecret string
 	TokenTTL       time.Duration
 	EnforceTLS     bool
+	JWTIssuer      string
+	JWTAudience    string
 }
 
 // Pipeline orchestrates all Edge security layers for incoming gateway traffic.
 type Pipeline struct {
-	hostFilter     *HostFilter
-	rateLimiter    *RateLimiter
-	jwtVal         *JWTValidator
-	translator     *TokenTranslator
-	internalSecret string
-	enforceTLS     bool
+	hostFilter  *HostFilter
+	rateLimiter *RateLimiter
+	jwtVal      *JWTValidator
+	translator  *TokenTranslator
+	enforceTLS  bool
 }
 
 // NewPipeline creates and wires the gateway security middleware pipeline.
+//
+//nolint:gocritic // opts is startup configuration struct passed by value
 func NewPipeline(opts PipelineOptions) *Pipeline {
 	hf := opts.HostFilter
 	if hf == nil {
 		hf = NewHostFilter()
 	}
 
+	var jwtOpts []JWTValidatorOption
+	if opts.JWTIssuer != "" {
+		jwtOpts = append(jwtOpts, WithJWTIssuer(opts.JWTIssuer))
+	}
+	if opts.JWTAudience != "" {
+		jwtOpts = append(jwtOpts, WithJWTAudience(opts.JWTAudience))
+	}
+
 	return &Pipeline{
-		hostFilter:     hf,
-		rateLimiter:    NewRateLimiter().WithInternalSecret(opts.InternalSecret),
-		jwtVal:         NewJWTValidator(opts.KeyProvider),
-		translator:     NewTokenTranslator(opts.InternalSecret, opts.TokenTTL),
-		internalSecret: opts.InternalSecret,
-		enforceTLS:     opts.EnforceTLS,
+		hostFilter:  hf,
+		rateLimiter: NewRateLimiter().WithInternalSecret(opts.InternalSecret),
+		jwtVal:      NewJWTValidator(opts.KeyProvider, jwtOpts...),
+		translator:  NewTokenTranslator(opts.InternalSecret, opts.TokenTTL),
+		enforceTLS:  opts.EnforceTLS,
 	}
 }
 
@@ -69,19 +78,16 @@ func (p *Pipeline) Wrap(next http.Handler) http.Handler {
 
 		var userID, role string
 		authHeader := r.Header.Get("Authorization")
-		isWS := strings.EqualFold(r.Header.Get("Upgrade"), "websocket")
 
 		switch {
 		case requiresAuth:
 			var err error
-			if authHeader == "" && isWS {
-				qToken := r.URL.Query().Get("token")
+			if authHeader == "" && isWebSocketQueryAuthAllowed(r) {
+				qToken := strings.TrimSpace(r.URL.Query().Get("token"))
 				if qToken != "" {
 					userID, role, err = p.jwtVal.Verify(r.Context(), "Bearer "+qToken)
-					if err != nil && p.internalSecret != "" {
-						if claims, iErr := internaltoken.Validate(qToken, p.internalSecret); iErr == nil {
-							userID, role, err = claims.UserID, claims.Role, nil
-						}
+					if err == nil {
+						stripQueryParam(r, "token")
 					}
 				} else {
 					err = errors.New("missing authorization token")
@@ -209,4 +215,51 @@ func (p *Pipeline) WrapInternal(next http.Handler) http.Handler {
 
 	// Wrap with Recovery
 	return Recovery(traced)
+}
+
+// isWebSocketQueryAuthAllowed permits ?token= authentication strictly on whitelisted
+// WebSocket GET upgrade handshakes so non-WS routes cannot abuse query-param auth.
+func isWebSocketQueryAuthAllowed(r *http.Request) bool {
+	if r.Method != http.MethodGet {
+		return false
+	}
+	if !isAllowedWSPath(r.URL.Path) {
+		return false
+	}
+	if !strings.EqualFold(strings.TrimSpace(r.Header.Get("Upgrade")), "websocket") {
+		return false
+	}
+	if !headerContainsToken(r.Header.Values("Connection"), "upgrade") {
+		return false
+	}
+	return strings.TrimSpace(r.Header.Get("Sec-WebSocket-Key")) != ""
+}
+
+func isAllowedWSPath(path string) bool {
+	switch path {
+	case "/api/v1/execution/solo-stream":
+		return true
+	default:
+		return false
+	}
+}
+
+func headerContainsToken(values []string, target string) bool {
+	for _, val := range values {
+		for _, part := range strings.Split(val, ",") {
+			if strings.EqualFold(strings.TrimSpace(part), target) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func stripQueryParam(r *http.Request, key string) {
+	q := r.URL.Query()
+	if !q.Has(key) {
+		return
+	}
+	q.Del(key)
+	r.URL.RawQuery = q.Encode()
 }

@@ -411,16 +411,15 @@ func TestConfigHandler_ReturnsPinMatchingServedCertificate(t *testing.T) {
 	_ = sess.CloseWithError(0, "")
 }
 
-func TestConfigHandler_IssuesStreamTokenAndAcceptsInternalHeader(t *testing.T) {
+func TestConfigHandler_AcceptsInternalHeaderWithoutExposingToken(t *testing.T) {
 	ruleProv := rule.NewCachedRuleProvider(nil, nil)
 	evaluator := service.NewDefaultRuleEvaluator()
 	soloSvc := command.NewSoloTrackingService(ruleProv, evaluator, &mockLiveSync{}, nil, nil, nil)
 	const secret = "test-internal-secret-for-stream-token"
 
 	s, err := New(Config{
-		Addr:           "127.0.0.1:0",
-		Service:        soloSvc,
-		InternalSecret: secret,
+		Addr:    "127.0.0.1:0",
+		Service: soloSvc,
 		Validator: func(_ context.Context, token string) (string, string, error) {
 			if claims, valErr := internaltoken.Validate(token, secret); valErr == nil {
 				return claims.UserID, claims.Role, nil
@@ -443,7 +442,7 @@ func TestConfigHandler_IssuesStreamTokenAndAcceptsInternalHeader(t *testing.T) {
 	ts := httptest.NewServer(s.ConfigHandler())
 	defer ts.Close()
 
-	// 1. Call config with X-Internal-Token header (simulating API Gateway forward)
+	// Call config with X-Internal-Token header (simulating API Gateway forward)
 	inTok, err := internaltoken.Generate("gateway-user-1", "Member", "test-req", 5*time.Minute, secret)
 	if err != nil {
 		t.Fatalf("generate internal token: %v", err)
@@ -458,19 +457,15 @@ func TestConfigHandler_IssuesStreamTokenAndAcceptsInternalHeader(t *testing.T) {
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("config with X-Internal-Token status = %d, want 200", resp.StatusCode)
 	}
-	var cfg ConfigResponse
-	if err := json.NewDecoder(resp.Body).Decode(&cfg); err != nil {
+	var raw map[string]any
+	if err := json.NewDecoder(resp.Body).Decode(&raw); err != nil {
 		t.Fatal(err)
 	}
-	if cfg.Token == "" {
-		t.Fatal("expected non-empty stream token in ConfigResponse")
+	if _, hasToken := raw["token"]; hasToken {
+		t.Fatalf("ConfigResponse must not expose internal token, got %v", raw["token"])
 	}
-	claims, err := internaltoken.Validate(cfg.Token, secret)
-	if err != nil {
-		t.Fatalf("issued stream token failed validation: %v", err)
-	}
-	if claims.UserID != "gateway-user-1" {
-		t.Errorf("claims.UserID = %q, want 'gateway-user-1'", claims.UserID)
+	if raw["soloFallbackPath"] != SoloWebSocketPath {
+		t.Errorf("soloFallbackPath = %v, want %q", raw["soloFallbackPath"], SoloWebSocketPath)
 	}
 }
 
