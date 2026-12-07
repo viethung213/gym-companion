@@ -13,10 +13,12 @@ import (
 type mockDispatcher struct {
 	processedCount int
 	shouldFail     bool
+	lastClaimed    *port.OutboxLogRecord
 }
 
-func (m *mockDispatcher) ProcessMessage(ctx context.Context, msgValue []byte) error {
+func (m *mockDispatcher) ProcessClaimedMessage(ctx context.Context, logRec *port.OutboxLogRecord) error {
 	m.processedCount++
+	m.lastClaimed = logRec
 	if m.shouldFail {
 		return errors.New("dispatch failure")
 	}
@@ -25,6 +27,7 @@ func (m *mockDispatcher) ProcessMessage(ctx context.Context, msgValue []byte) er
 
 type mockFailedOutboxLogRepo struct {
 	failedLogs []*port.OutboxLogRecord
+	claimed    bool
 }
 
 func (m *mockFailedOutboxLogRepo) LogProcessed(ctx context.Context, eventID, eventType, partitionKey string, payload []byte) (*port.OutboxLogRecord, error) {
@@ -36,30 +39,12 @@ func (m *mockFailedOutboxLogRepo) SaveLog(ctx context.Context, record *port.Outb
 	return nil
 }
 
-func (m *mockFailedOutboxLogRepo) FetchFailedLogs(ctx context.Context, limit int) ([]*port.OutboxLogRecord, error) {
+func (m *mockFailedOutboxLogRepo) ClaimFailedLogs(ctx context.Context, limit int) ([]*port.OutboxLogRecord, error) {
+	if m.claimed {
+		return nil, nil
+	}
+	m.claimed = true
 	return m.failedLogs, nil
-}
-
-func (m *mockFailedOutboxLogRepo) UpdateLogStatus(ctx context.Context, id string, status string, errMsg string) error {
-	for _, l := range m.failedLogs {
-		if l.ID == id {
-			l.Status = status
-			l.ErrorMessage = errMsg
-		}
-	}
-	return nil
-}
-
-func (m *mockFailedOutboxLogRepo) UpdateRetryLog(ctx context.Context, id string, retryCount int, nextRetryAt time.Time, status, errMsg string) error {
-	for _, l := range m.failedLogs {
-		if l.ID == id {
-			l.RetryCount = retryCount
-			l.NextRetryAt = nextRetryAt
-			l.Status = status
-			l.ErrorMessage = errMsg
-		}
-	}
-	return nil
 }
 
 func TestInboundEventRetryWorker(t *testing.T) {
@@ -145,7 +130,10 @@ func TestInboundEventRetryWorker_RetrySuccessUpdatesStatus(t *testing.T) {
 
 	_ = w.Start(ctx)
 
-	if rec.Status != "SUCCESS" {
-		t.Errorf("expected status to be updated to SUCCESS, got %s", rec.Status)
+	if disp.processedCount != 1 {
+		t.Errorf("got %d dispatched retries, want 1", disp.processedCount)
+	}
+	if disp.lastClaimed == nil || disp.lastClaimed.EventID != "e-succ" {
+		t.Errorf("expected claimed record e-succ to be passed to ProcessClaimedMessage")
 	}
 }

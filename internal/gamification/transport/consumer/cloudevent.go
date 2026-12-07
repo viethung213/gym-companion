@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"time"
 
 	"github.com/segmentio/kafka-go"
@@ -69,33 +70,44 @@ func processIdempotentCloudEvent(
 
 	if outboxLogRepo != nil && ce.ID != "" {
 		processed, err := outboxLogRepo.IsProcessed(ctx, ce.ID)
-		if err == nil && processed {
+		if err != nil {
+			return fmt.Errorf("check outbox log processed: %w", err)
+		}
+		if processed {
 			return nil
 		}
 	}
 
 	if err := handleData(ctx, &ce, msg); err != nil {
 		if outboxLogRepo != nil && ce.ID != "" {
-			_ = outboxLogRepo.SaveLog(ctx, &port.OutboxLogRecord{
+			if saveErr := outboxLogRepo.SaveLog(ctx, &port.OutboxLogRecord{
 				EventID:      ce.ID,
 				EventType:    ce.Type,
 				Payload:      msg.Value,
 				PartitionKey: string(msg.Key),
 				Status:       "FAILED",
 				ErrorMessage: err.Error(),
-			})
+			}); saveErr != nil {
+				slog.ErrorContext(ctx, "save failed outbox log",
+					slog.String("event_id", ce.ID),
+					slog.String("event_type", ce.Type),
+					slog.Any("error", saveErr),
+				)
+			}
 		}
 		return err
 	}
 
 	if outboxLogRepo != nil && ce.ID != "" {
-		_ = outboxLogRepo.SaveLog(ctx, &port.OutboxLogRecord{
+		if err := outboxLogRepo.SaveLog(ctx, &port.OutboxLogRecord{
 			EventID:      ce.ID,
 			EventType:    ce.Type,
 			Payload:      msg.Value,
 			PartitionKey: string(msg.Key),
 			Status:       "PROCESSED",
-		})
+		}); err != nil {
+			return fmt.Errorf("save processed outbox log: %w", err)
+		}
 	}
 
 	return nil

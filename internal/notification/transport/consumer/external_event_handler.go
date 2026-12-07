@@ -283,19 +283,73 @@ func (h *ExternalEventHandler) Handle(
 	env *cloudEventEnvelope,
 	msgValue []byte,
 ) error {
+	logRec, err := h.Claim(ctx, env, msgValue)
+	if err != nil {
+		return err
+	}
+	if logRec == nil {
+		return nil
+	}
+	return h.DispatchClaimed(ctx, env, msgValue, logRec)
+}
+
+// Claim validates the external event and atomically locks it in outbox_log as PROCESSING.
+// Returns (nil, nil) if the event is ignored or already processed/in-flight.
+func (h *ExternalEventHandler) Claim(
+	ctx context.Context,
+	env *cloudEventEnvelope,
+	msgValue []byte,
+) (*port.OutboxLogRecord, error) {
 	if env.Type == profileUpdatedEventType {
-		return h.handleProfileUpdated(ctx, env, msgValue)
+		return h.claimProfileUpdated(ctx, env, msgValue)
+	}
+	if _, ok := h.rules[env.Type]; !ok {
+		return nil, nil
+	}
+	if env.ID == "" {
+		return nil, fmt.Errorf("cloudevent missing required event id for type: %s", env.Type)
+	}
+	if h.outboxLogRepo == nil {
+		return nil, errors.New("outbox log repository is required for external event handler")
+	}
+
+	var payload externalEventData
+	if err := json.Unmarshal(env.Data, &payload); err != nil {
+		slog.ErrorContext(ctx, "Unmarshal CloudEvent data failed", slog.String("event_type", env.Type), slog.Any("error", err))
+		return nil, err
+	}
+
+	if payload.UserID == "" {
+		return nil, nil
+	}
+	if env.Type == badgeUnlockedEventType && (payload.BadgeCode == "" || payload.BadgeName == "") {
+		return nil, nil
+	}
+
+	logRec, logErr := h.outboxLogRepo.LogProcessed(ctx, env.ID, env.Type, payload.UserID, msgValue)
+	if logErr != nil {
+		return nil, fmt.Errorf("claim notification outbox log: %w", logErr)
+	}
+	if logRec == nil {
+		slog.DebugContext(ctx, "Duplicate event already recorded in outbox_log, skipping", slog.String("event_type", env.Type), slog.String("event_id", env.ID))
+		return nil, nil
+	}
+	return logRec, nil
+}
+
+// DispatchClaimed dispatches an already-claimed external event and persists its outcome to outbox_log.
+func (h *ExternalEventHandler) DispatchClaimed(
+	ctx context.Context,
+	env *cloudEventEnvelope,
+	msgValue []byte,
+	logRec *port.OutboxLogRecord,
+) error {
+	if env.Type == profileUpdatedEventType {
+		return h.dispatchProfileUpdated(ctx, env, msgValue, logRec)
 	}
 	rule, ok := h.rules[env.Type]
 	if !ok {
 		return nil
-	}
-
-	if env.ID == "" {
-		return fmt.Errorf("cloudevent missing required event id for type: %s", env.Type)
-	}
-	if h.outboxLogRepo == nil {
-		return errors.New("outbox log repository is required for external event handler")
 	}
 
 	var payload externalEventData
@@ -308,14 +362,6 @@ func (h *ExternalEventHandler) Handle(
 		return nil
 	}
 	if env.Type == badgeUnlockedEventType && (payload.BadgeCode == "" || payload.BadgeName == "") {
-		return nil
-	}
-
-	logRec, logErr := h.outboxLogRepo.LogProcessed(ctx, env.ID, env.Type, payload.UserID, msgValue)
-	if logErr != nil {
-		slog.ErrorContext(ctx, "LogProcessed error for event", slog.String("event_id", env.ID), slog.Any("error", logErr))
-	} else if logRec == nil {
-		slog.DebugContext(ctx, "Duplicate event already recorded in outbox_log, skipping", slog.String("event_type", env.Type), slog.String("event_id", env.ID))
 		return nil
 	}
 
@@ -336,17 +382,19 @@ func (h *ExternalEventHandler) Handle(
 
 	var sendErr error
 	if h.sendNotificationHandler != nil {
+		dispatchCtx, cancel := context.WithTimeout(ctx, defaultDispatchTimeout)
 		target := port.NotificationTarget{
 			Scope:  port.ScopeDirect,
 			UserID: payload.UserID,
 		}
-		resp, nErr := h.sendNotificationHandler.Handle(ctx, &command.SendNotificationCommand{
+		resp, nErr := h.sendNotificationHandler.Handle(dispatchCtx, &command.SendNotificationCommand{
 			Target:  target,
 			EventID: env.ID,
 			Title:   title,
 			Body:    body,
 			Data:    dataMap,
 		})
+		cancel()
 
 		inAppSucceeded := false
 		if resp != nil {
@@ -406,7 +454,7 @@ func (h *ExternalEventHandler) Handle(
 		}
 	}
 
-	_ = h.outboxLogRepo.SaveLog(ctx, &port.OutboxLogRecord{
+	if saveErr := saveLogWithRetry(ctx, h.outboxLogRepo, &port.OutboxLogRecord{
 		EventID:      env.ID,
 		EventType:    env.Type,
 		Payload:      msgValue,
@@ -415,15 +463,48 @@ func (h *ExternalEventHandler) Handle(
 		ErrorMessage: errMsg,
 		RetryCount:   retryCount,
 		NextRetryAt:  nextRetryAt,
-	})
+	}); saveErr != nil {
+		if sendErr == nil {
+			return fmt.Errorf("save notification outbox log: %w", saveErr)
+		}
+		slog.ErrorContext(ctx, "SaveLog error after notification send failure",
+			slog.String("event_id", env.ID),
+			slog.String("event_type", env.Type),
+			slog.Any("error", saveErr),
+		)
+	}
 
 	return sendErr
 }
 
-func (h *ExternalEventHandler) handleProfileUpdated(
+func (h *ExternalEventHandler) claimProfileUpdated(
 	ctx context.Context,
 	env *cloudEventEnvelope,
 	msgValue []byte,
+) (*port.OutboxLogRecord, error) {
+	if h.settingRepo == nil || env.ID == "" || h.outboxLogRepo == nil {
+		return nil, nil
+	}
+	var payload externalEventData
+	if err := json.Unmarshal(env.Data, &payload); err != nil {
+		return nil, fmt.Errorf("unmarshal ProfileUpdated payload: %w", err)
+	}
+	if payload.UserID == "" || payload.PreferredLocale == "" {
+		return nil, nil
+	}
+
+	logRec, logErr := h.outboxLogRepo.LogProcessed(ctx, env.ID, env.Type, payload.UserID, msgValue)
+	if logErr != nil {
+		return nil, fmt.Errorf("claim notification outbox log: %w", logErr)
+	}
+	return logRec, nil
+}
+
+func (h *ExternalEventHandler) dispatchProfileUpdated(
+	ctx context.Context,
+	env *cloudEventEnvelope,
+	msgValue []byte,
+	logRec *port.OutboxLogRecord,
 ) error {
 	if h.settingRepo == nil || env.ID == "" || h.outboxLogRepo == nil {
 		return nil
@@ -436,39 +517,63 @@ func (h *ExternalEventHandler) handleProfileUpdated(
 		return nil
 	}
 
-	logRec, logErr := h.outboxLogRepo.LogProcessed(ctx, env.ID, env.Type, payload.UserID, msgValue)
-	if logErr == nil && logRec == nil {
-		return nil
-	}
-
+	var syncErr error
 	setting, err := h.settingRepo.GetByUserID(ctx, payload.UserID)
 	if err != nil {
-		return fmt.Errorf("load notification setting for locale sync: %w", err)
-	}
-	if setting == nil {
-		setting, err = aggregate.NewDefaultSetting(payload.UserID)
-		if err != nil {
-			return fmt.Errorf("create default notification setting: %w", err)
+		syncErr = fmt.Errorf("load notification setting for locale sync: %w", err)
+	} else {
+		if setting == nil {
+			setting, err = aggregate.NewDefaultSetting(payload.UserID)
+			if err != nil {
+				syncErr = fmt.Errorf("create default notification setting: %w", err)
+			}
 		}
-	}
-	normalized := i18n.Normalize(payload.PreferredLocale).String()
-	if setting.PreferredLocale() != normalized {
-		setting.SetPreferredLocale(normalized)
-		if err := h.settingRepo.Save(ctx, setting); err != nil {
-			return fmt.Errorf("save synced preferred_locale: %w", err)
+		if syncErr == nil {
+			normalized := i18n.Normalize(payload.PreferredLocale).String()
+			if setting.PreferredLocale() != normalized {
+				setting.SetPreferredLocale(normalized)
+				if err := h.settingRepo.Save(ctx, setting); err != nil {
+					syncErr = fmt.Errorf("save synced preferred_locale: %w", err)
+				} else {
+					slog.InfoContext(ctx, "Synced notification preferred_locale from ProfileUpdated",
+						slog.String("user_id", payload.UserID),
+						slog.String("locale", normalized),
+					)
+				}
+			}
 		}
-		slog.InfoContext(ctx, "Synced notification preferred_locale from ProfileUpdated",
-			slog.String("user_id", payload.UserID),
-			slog.String("locale", normalized),
-		)
 	}
 
-	_ = h.outboxLogRepo.SaveLog(ctx, &port.OutboxLogRecord{
+	status := "SUCCESS"
+	errMsg := ""
+	retryCount := 0
+	var nextRetryAt time.Time
+	if syncErr != nil {
+		errMsg = syncErr.Error()
+		currentRetry := 0
+		if logRec != nil {
+			currentRetry = logRec.RetryCount
+		}
+		retryCount, status, nextRetryAt = calculateRetryProgression(currentRetry)
+	}
+
+	if saveErr := saveLogWithRetry(ctx, h.outboxLogRepo, &port.OutboxLogRecord{
 		EventID:      env.ID,
 		EventType:    env.Type,
 		Payload:      msgValue,
 		PartitionKey: payload.UserID,
-		Status:       "SUCCESS",
-	})
-	return nil
+		Status:       status,
+		ErrorMessage: errMsg,
+		RetryCount:   retryCount,
+		NextRetryAt:  nextRetryAt,
+	}); saveErr != nil {
+		if syncErr == nil {
+			return fmt.Errorf("save notification outbox log: %w", saveErr)
+		}
+		slog.ErrorContext(ctx, "SaveLog error after ProfileUpdated sync failure",
+			slog.String("event_id", env.ID),
+			slog.Any("error", saveErr),
+		)
+	}
+	return syncErr
 }

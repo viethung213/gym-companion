@@ -28,10 +28,7 @@ type OutboxLogRepository interface {
 	LogProcessed(ctx context.Context, eventID, eventType, partitionKey string, payload []byte) (*OutboxLogRecord, error)
 	// SaveLog updates the processing outcome (status, error message, metadata) of an inbound event in notification.outbox_log.
 	SaveLog(ctx context.Context, record *OutboxLogRecord) error
-	// FetchFailedLogs fetches inbound failed event logs for retry.
-	FetchFailedLogs(ctx context.Context, limit int) ([]*OutboxLogRecord, error)
-	// UpdateLogStatus updates the status and error message of an outbox log record.
-	UpdateLogStatus(ctx context.Context, id string, status string, errMsg string) error
-	// UpdateRetryLog updates retry attempt count, scheduled next retry time, status, and error message.
-	UpdateRetryLog(ctx context.Context, id string, retryCount int, nextRetryAt time.Time, status, errMsg string) error
+	// ClaimFailedLogs atomically claims FAILED (due for retry) or zombie PROCESSING records
+	// using FOR UPDATE SKIP LOCKED and transitions them to PROCESSING in the same transaction.
+	ClaimFailedLogs(ctx context.Context, limit int) ([]*OutboxLogRecord, error)
 }

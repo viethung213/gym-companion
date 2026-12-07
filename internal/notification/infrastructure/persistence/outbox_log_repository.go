@@ -126,73 +126,75 @@ func (r *OutboxLogRepository) SaveLog(ctx context.Context, record *port.OutboxLo
 	return nil
 }
 
-func (r *OutboxLogRepository) FetchFailedLogs(ctx context.Context, limit int) ([]*port.OutboxLogRecord, error) {
+func (r *OutboxLogRepository) ClaimFailedLogs(ctx context.Context, limit int) ([]*port.OutboxLogRecord, error) {
 	if limit <= 0 {
 		limit = 50
 	}
 
-	var models []OutboxLogModel
-	now := time.Now().UTC()
-	zombieThreshold := now.Add(-defaultProcessingTimeout)
+	var records []*port.OutboxLogRecord
 
-	err := GetDB(ctx, r.db).
-		Where(
-			"(status = ? AND retry_count < ? AND (next_retry_at IS NULL OR next_retry_at <= ?)) OR (status = ? AND retry_count < ? AND processed_at < ?)",
-			"FAILED", 3, now, "PROCESSING", 3, zombieThreshold,
-		).
-		Order("processed_at ASC").
-		Limit(limit).
-		Find(&models).Error
+	err := GetDB(ctx, r.db).Transaction(func(tx *gorm.DB) error {
+		var models []OutboxLogModel
+		now := time.Now().UTC()
+		zombieThreshold := now.Add(-defaultProcessingTimeout)
+
+		query := tx
+		if tx.Dialector.Name() == "postgres" {
+			query = query.Clauses(clause.Locking{
+				Strength: "UPDATE",
+				Options:  "SKIP LOCKED",
+			})
+		}
+
+		if err := query.
+			Where(
+				"(status = ? AND retry_count < ? AND (next_retry_at IS NULL OR next_retry_at <= ?)) OR (status = ? AND retry_count < ? AND processed_at < ?)",
+				"FAILED", 3, now, "PROCESSING", 3, zombieThreshold,
+			).
+			Order("processed_at ASC").
+			Limit(limit).
+			Find(&models).Error; err != nil {
+			return fmt.Errorf("claim failed or zombie notification outbox logs: %w", err)
+		}
+
+		if len(models) == 0 {
+			return nil
+		}
+
+		ids := make([]string, len(models))
+		records = make([]*port.OutboxLogRecord, 0, len(models))
+		for i := range models {
+			ids[i] = models[i].ID
+			records = append(records, &port.OutboxLogRecord{
+				ID:           models[i].ID,
+				EventID:      models[i].EventID,
+				EventType:    models[i].EventType,
+				Payload:      models[i].Payload,
+				PartitionKey: models[i].PartitionKey,
+				ProcessedAt:  now,
+				Status:       "PROCESSING",
+				ErrorMessage: "",
+				RetryCount:   models[i].RetryCount,
+				NextRetryAt:  models[i].NextRetryAt,
+				Metadata:     models[i].Metadata,
+			})
+		}
+
+		if err := tx.Model(&OutboxLogModel{}).
+			Where("id IN ?", ids).
+			Updates(map[string]interface{}{
+				"status":        "PROCESSING",
+				"processed_at":  now,
+				"error_message": "",
+			}).Error; err != nil {
+			return fmt.Errorf("mark claimed notification outbox logs processing: %w", err)
+		}
+
+		return nil
+	})
 	if err != nil {
-		return nil, fmt.Errorf("query failed or zombie notification outbox logs: %w", err)
-	}
-
-	records := make([]*port.OutboxLogRecord, 0, len(models))
-	for i := range models {
-		records = append(records, &port.OutboxLogRecord{
-			ID:           models[i].ID,
-			EventID:      models[i].EventID,
-			EventType:    models[i].EventType,
-			Payload:      models[i].Payload,
-			PartitionKey: models[i].PartitionKey,
-			ProcessedAt:  models[i].ProcessedAt,
-			Status:       models[i].Status,
-			ErrorMessage: models[i].ErrorMessage,
-			RetryCount:   models[i].RetryCount,
-			NextRetryAt:  models[i].NextRetryAt,
-			Metadata:     models[i].Metadata,
-		})
+		return nil, err
 	}
 
 	return records, nil
-}
-
-func (r *OutboxLogRepository) UpdateLogStatus(ctx context.Context, id, status, errMsg string) error {
-	err := GetDB(ctx, r.db).Model(&OutboxLogModel{}).
-		Where("id = ?", id).
-		Updates(map[string]interface{}{
-			"status":        status,
-			"error_message": errMsg,
-			"processed_at":  time.Now().UTC(),
-		}).Error
-	if err != nil {
-		return fmt.Errorf("update notification outbox_log status: %w", err)
-	}
-	return nil
-}
-
-func (r *OutboxLogRepository) UpdateRetryLog(ctx context.Context, id string, retryCount int, nextRetryAt time.Time, status, errMsg string) error {
-	err := GetDB(ctx, r.db).Model(&OutboxLogModel{}).
-		Where("id = ?", id).
-		Updates(map[string]interface{}{
-			"retry_count":   retryCount,
-			"next_retry_at": nextRetryAt,
-			"status":        status,
-			"error_message": errMsg,
-			"processed_at":  time.Now().UTC(),
-		}).Error
-	if err != nil {
-		return fmt.Errorf("update notification outbox_log retry status: %w", err)
-	}
-	return nil
 }

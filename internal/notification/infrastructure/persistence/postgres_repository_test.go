@@ -551,7 +551,7 @@ func TestPostgresOutboxLog_ConcurrentZombieReclaim_MutualExclusion(t *testing.T)
 	}
 }
 
-func TestPostgresOutboxLog_FetchFailedLogs_IncludesZombieProcessing(t *testing.T) {
+func TestPostgresOutboxLog_ClaimFailedLogs_IncludesZombieProcessing(t *testing.T) {
 	sqlDB, db := setupTestDB(t)
 	defer sqlDB.Close()
 
@@ -590,7 +590,7 @@ func TestPostgresOutboxLog_FetchFailedLogs_IncludesZombieProcessing(t *testing.T
 		t.Fatalf("insert active processing log error: %v", err)
 	}
 
-	// 4. SUCCESS log (must never be fetched)
+	// 4. SUCCESS log (must never be claimed)
 	successEventID := "550e8400-e29b-41d4-a716-446655440054"
 	err = db.Exec(`
 		INSERT INTO notification.outbox_log (id, event_id, event_type, payload, partition_key, processed_at, status, retry_count, next_retry_at)
@@ -600,19 +600,22 @@ func TestPostgresOutboxLog_FetchFailedLogs_IncludesZombieProcessing(t *testing.T
 		t.Fatalf("insert success log error: %v", err)
 	}
 
-	// Fetch logs for retry
-	fetched, err := outboxLogRepo.FetchFailedLogs(ctx, 10)
+	// Claim logs for retry atomically (transitions them to PROCESSING)
+	fetched, err := outboxLogRepo.ClaimFailedLogs(ctx, 10)
 	if err != nil {
-		t.Fatalf("FetchFailedLogs error: %v", err)
+		t.Fatalf("ClaimFailedLogs error: %v", err)
 	}
 
 	if got, want := len(fetched), 2; got != want {
-		t.Fatalf("got %d fetched logs, want %d", got, want)
+		t.Fatalf("got %d claimed logs, want %d", got, want)
 	}
 
 	foundFailed := false
 	foundZombie := false
 	for _, rec := range fetched {
+		if rec.Status != "PROCESSING" {
+			t.Errorf("claimed event %s has status %s, want PROCESSING", rec.EventID, rec.Status)
+		}
 		if rec.EventID == failedEventID {
 			foundFailed = true
 		}
@@ -620,11 +623,20 @@ func TestPostgresOutboxLog_FetchFailedLogs_IncludesZombieProcessing(t *testing.T
 			foundZombie = true
 		}
 		if rec.EventID == activeEventID {
-			t.Errorf("active PROCESSING event %s should not have been fetched", activeEventID)
+			t.Errorf("active PROCESSING event %s should not have been claimed", activeEventID)
 		}
 		if rec.EventID == successEventID {
-			t.Errorf("SUCCESS event %s should not have been fetched", successEventID)
+			t.Errorf("SUCCESS event %s should not have been claimed", successEventID)
 		}
+	}
+
+	// Second immediate claim must return 0 records because the first claim locked them as PROCESSING
+	secondClaim, err := outboxLogRepo.ClaimFailedLogs(ctx, 10)
+	if err != nil {
+		t.Fatalf("second ClaimFailedLogs error: %v", err)
+	}
+	if len(secondClaim) != 0 {
+		t.Errorf("got %d records on second immediate claim, want 0", len(secondClaim))
 	}
 
 	if !foundFailed {
