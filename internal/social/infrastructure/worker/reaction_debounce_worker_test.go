@@ -2,6 +2,7 @@ package worker
 
 import (
 	"context"
+	"errors"
 	"testing"
 	"time"
 
@@ -13,8 +14,10 @@ import (
 )
 
 type mockReactionBuffer struct {
-	tasks []port.ReactionFlushTask
-	acked []string
+	tasks       []port.ReactionFlushTask
+	acked       []string
+	ackedTokens []string
+	onAck       func()
 }
 
 func (m *mockReactionBuffer) BufferReaction(ctx context.Context, userID, feedItemID, reactionType string, holdDuration, ttl time.Duration) error {
@@ -31,8 +34,12 @@ func (m *mockReactionBuffer) PopMaturedReactions(ctx context.Context, now time.T
 	return t, nil
 }
 
-func (m *mockReactionBuffer) AckReaction(ctx context.Context, userID, feedItemID string) error {
+func (m *mockReactionBuffer) AckReaction(ctx context.Context, userID, feedItemID, token string) error {
+	if m.onAck != nil {
+		m.onAck()
+	}
 	m.acked = append(m.acked, userID+":"+feedItemID)
+	m.ackedTokens = append(m.ackedTokens, token)
 	return nil
 }
 
@@ -75,10 +82,19 @@ func (m *mockWorkerFeedItemRepo) UpdateReactionCount(ctx context.Context, id str
 	return nil
 }
 
-type mockWorkerTxManager struct{}
+type mockWorkerTxManager struct {
+	inTx      bool
+	commitErr error
+}
 
 func (m *mockWorkerTxManager) WithTransaction(ctx context.Context, fn func(ctx context.Context) error) error {
-	return fn(ctx)
+	m.inTx = true
+	err := fn(ctx)
+	m.inTx = false
+	if err != nil {
+		return err
+	}
+	return m.commitErr
 }
 
 type mockWorkerEventRecorder struct {
@@ -99,8 +115,13 @@ func TestReactionDebounceWorker_ProcessBatch(t *testing.T) {
 
 	buf := &mockReactionBuffer{
 		tasks: []port.ReactionFlushTask{
-			{UserID: "u-1", FeedItemID: "f-1", ReactionType: "LIKE"},
+			{UserID: "u-1", FeedItemID: "f-1", ReactionType: "LIKE", Token: "tok-1"},
 		},
+	}
+	buf.onAck = func() {
+		if tx.inTx {
+			t.Errorf("AckReaction must be called outside DB transaction after commit")
+		}
 	}
 
 	worker := NewReactionDebounceWorker(buf, interactionRepo, feedRepo, nil, eventRec, tx, 100*time.Millisecond)
@@ -121,10 +142,13 @@ func TestReactionDebounceWorker_ProcessBatch(t *testing.T) {
 	if len(buf.acked) != 1 || buf.acked[0] != "u-1:f-1" {
 		t.Errorf("got acked %v, want [u-1:f-1]", buf.acked)
 	}
+	if len(buf.ackedTokens) != 1 || buf.ackedTokens[0] != "tok-1" {
+		t.Errorf("got ackedTokens %v, want [tok-1]", buf.ackedTokens)
+	}
 
 	// 2. Process UNLIKE task
 	buf.tasks = []port.ReactionFlushTask{
-		{UserID: "u-1", FeedItemID: "f-1", ReactionType: ""},
+		{UserID: "u-1", FeedItemID: "f-1", ReactionType: "", Token: "tok-2"},
 	}
 	if err := worker.ProcessBatch(ctx); err != nil {
 		t.Fatalf("process batch 2 failed: %v", err)
@@ -135,5 +159,31 @@ func TestReactionDebounceWorker_ProcessBatch(t *testing.T) {
 	}
 	if len(buf.acked) != 2 {
 		t.Errorf("got %d acked tasks, want 2", len(buf.acked))
+	}
+	if len(buf.ackedTokens) != 2 || buf.ackedTokens[1] != "tok-2" {
+		t.Errorf("got ackedTokens %v, want [tok-1 tok-2]", buf.ackedTokens)
+	}
+}
+
+func TestReactionDebounceWorker_CommitFailureSkipsAck(t *testing.T) {
+	feedItem, _ := aggregate.NewPostItem("f-1", "author-1", "Post", nil, vo.VisibilityPublic, 0, 0, time.Time{}, time.Time{})
+	feedRepo := &mockWorkerFeedItemRepo{item: feedItem}
+	interactionRepo := &mockWorkerInteractionRepo{reactions: make(map[string]*entity.Reaction)}
+	tx := &mockWorkerTxManager{commitErr: errors.New("simulated commit failure")}
+	eventRec := &mockWorkerEventRecorder{}
+
+	buf := &mockReactionBuffer{
+		tasks: []port.ReactionFlushTask{
+			{UserID: "u-1", FeedItemID: "f-1", ReactionType: "LIKE", Token: "tok-fail"},
+		},
+	}
+
+	worker := NewReactionDebounceWorker(buf, interactionRepo, feedRepo, nil, eventRec, tx, 100*time.Millisecond)
+
+	if err := worker.ProcessBatch(context.Background()); err != nil {
+		t.Fatalf("process batch failed: %v", err)
+	}
+	if len(buf.acked) != 0 {
+		t.Errorf("got %d acked tasks after commit failure, want 0", len(buf.acked))
 	}
 }

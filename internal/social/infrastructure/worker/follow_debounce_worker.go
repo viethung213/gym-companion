@@ -79,9 +79,9 @@ func (w *FollowDebounceWorker) ProcessBatch(ctx context.Context) error {
 				return fmt.Errorf("check is following: %w", checkErr)
 			}
 
-			// If current DB state already matches desired state, no-op and ack.
+			// If current DB state already matches desired state, no-op.
 			if isFollowing == task.IsFollowing {
-				return w.buffer.AckFollow(txCtx, task.FollowerID, task.FollowingID)
+				return nil
 			}
 
 			if task.IsFollowing {
@@ -139,10 +139,15 @@ func (w *FollowDebounceWorker) ProcessBatch(ctx context.Context) error {
 				}
 			}
 
-			return w.buffer.AckFollow(txCtx, task.FollowerID, task.FollowingID)
+			return nil
 		})
 		if tErr != nil {
 			log.Printf("FollowDebounceWorker task error (%s -> %s): %v", task.FollowerID, task.FollowingID, tErr)
+			continue
+		}
+
+		if ackErr := w.buffer.AckFollow(ctx, task.FollowerID, task.FollowingID, task.Token); ackErr != nil {
+			log.Printf("FollowDebounceWorker ack error (%s -> %s): %v", task.FollowerID, task.FollowingID, ackErr)
 		}
 	}
 

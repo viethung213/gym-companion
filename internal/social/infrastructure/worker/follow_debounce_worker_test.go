@@ -2,6 +2,7 @@ package worker
 
 import (
 	"context"
+	"errors"
 	"testing"
 	"time"
 
@@ -12,8 +13,10 @@ import (
 )
 
 type mockFollowBuffer struct {
-	tasks []port.FollowFlushTask
-	acked []string
+	tasks       []port.FollowFlushTask
+	acked       []string
+	ackedTokens []string
+	onAck       func()
 }
 
 func (m *mockFollowBuffer) BufferFollow(ctx context.Context, followerID, followingID string, isFollowing bool, holdDuration, ttl time.Duration) error {
@@ -30,8 +33,12 @@ func (m *mockFollowBuffer) PopMaturedFollows(ctx context.Context, now time.Time,
 	return t, nil
 }
 
-func (m *mockFollowBuffer) AckFollow(ctx context.Context, followerID, followingID string) error {
+func (m *mockFollowBuffer) AckFollow(ctx context.Context, followerID, followingID, token string) error {
+	if m.onAck != nil {
+		m.onAck()
+	}
 	m.acked = append(m.acked, followerID+":"+followingID)
+	m.ackedTokens = append(m.ackedTokens, token)
 	return nil
 }
 
@@ -77,8 +84,13 @@ func TestFollowDebounceWorker_ProcessBatch(t *testing.T) {
 
 	buf := &mockFollowBuffer{
 		tasks: []port.FollowFlushTask{
-			{FollowerID: "u-f1", FollowingID: "u-f2", IsFollowing: true},
+			{FollowerID: "u-f1", FollowingID: "u-f2", IsFollowing: true, Token: "ftok-1"},
 		},
+	}
+	buf.onAck = func() {
+		if tx.inTx {
+			t.Errorf("AckFollow must be called outside DB transaction after commit")
+		}
 	}
 
 	worker := NewFollowDebounceWorker(buf, followRepo, uRepo, eventRec, tx, 100*time.Millisecond)
@@ -99,10 +111,13 @@ func TestFollowDebounceWorker_ProcessBatch(t *testing.T) {
 	if len(buf.acked) != 1 || buf.acked[0] != "u-f1:u-f2" {
 		t.Errorf("got acked %v, want [u-f1:u-f2]", buf.acked)
 	}
+	if len(buf.ackedTokens) != 1 || buf.ackedTokens[0] != "ftok-1" {
+		t.Errorf("got ackedTokens %v, want [ftok-1]", buf.ackedTokens)
+	}
 
 	// 2. Process Unfollow task
 	buf.tasks = []port.FollowFlushTask{
-		{FollowerID: "u-f1", FollowingID: "u-f2", IsFollowing: false},
+		{FollowerID: "u-f1", FollowingID: "u-f2", IsFollowing: false, Token: "ftok-2"},
 	}
 	if err := worker.ProcessBatch(ctx); err != nil {
 		t.Fatalf("process batch 2 failed: %v", err)
@@ -113,5 +128,30 @@ func TestFollowDebounceWorker_ProcessBatch(t *testing.T) {
 	}
 	if len(buf.acked) != 2 {
 		t.Errorf("got %d acked tasks, want 2", len(buf.acked))
+	}
+	if len(buf.ackedTokens) != 2 || buf.ackedTokens[1] != "ftok-2" {
+		t.Errorf("got ackedTokens %v, want [ftok-1 ftok-2]", buf.ackedTokens)
+	}
+}
+
+func TestFollowDebounceWorker_CommitFailureSkipsAck(t *testing.T) {
+	followRepo := &mockWorkerFollowRepo{follows: make(map[string]bool)}
+	uRepo := &mockWorkerUserSnapshotRepo{counts: make(map[string]int)}
+	eventRec := &mockWorkerEventRecorder{}
+	tx := &mockWorkerTxManager{commitErr: errors.New("simulated commit failure")}
+
+	buf := &mockFollowBuffer{
+		tasks: []port.FollowFlushTask{
+			{FollowerID: "u-f1", FollowingID: "u-f2", IsFollowing: true, Token: "ftok-fail"},
+		},
+	}
+
+	worker := NewFollowDebounceWorker(buf, followRepo, uRepo, eventRec, tx, 100*time.Millisecond)
+
+	if err := worker.ProcessBatch(context.Background()); err != nil {
+		t.Fatalf("process batch failed: %v", err)
+	}
+	if len(buf.acked) != 0 {
+		t.Errorf("got %d acked tasks after commit failure, want 0", len(buf.acked))
 	}
 }

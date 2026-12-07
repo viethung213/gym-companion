@@ -61,9 +61,12 @@ func TestFollowDebounceBuffer_Lifecycle(t *testing.T) {
 	if len(matured) != 1 || matured[0].IsFollowing != false {
 		t.Fatalf("expected 1 task with IsFollowing=false, got %+v", matured)
 	}
+	if matured[0].Token == "" {
+		t.Errorf("expected non-empty token on popped task")
+	}
 
-	// 7. Ack task
-	if err := buf.AckFollow(ctx, "u-follower", "u-following"); err != nil {
+	// 7. Ack task with matching token
+	if err := buf.AckFollow(ctx, "u-follower", "u-following", matured[0].Token); err != nil {
 		t.Fatalf("ack failed: %v", err)
 	}
 
@@ -71,6 +74,61 @@ func TestFollowDebounceBuffer_Lifecycle(t *testing.T) {
 	_, exists, _ = buf.GetPendingFollow(ctx, "u-follower", "u-following")
 	if exists {
 		t.Errorf("expected cleaned up after ack")
+	}
+}
+
+func TestFollowDebounceBuffer_AckPreservesConcurrentUpdate(t *testing.T) {
+	client, cleanup := setupTestRedis(t)
+	defer cleanup()
+
+	buf := redis.NewFollowDebounceBuffer(client)
+	ctx := context.Background()
+
+	// 1. User buffers Follow (true), worker pops it
+	if err := buf.BufferFollow(ctx, "u-f1", "u-f2", true, 5*time.Second, 60*time.Second); err != nil {
+		t.Fatalf("buffer follow failed: %v", err)
+	}
+	firstPop, err := buf.PopMaturedFollows(ctx, time.Now().Add(6*time.Second), 10)
+	if err != nil || len(firstPop) != 1 {
+		t.Fatalf("first pop failed: tasks=%+v, err=%v", firstPop, err)
+	}
+
+	// 2. While worker is flushing Follow, user clicks Unfollow (false)
+	if err := buf.BufferFollow(ctx, "u-f1", "u-f2", false, 5*time.Second, 60*time.Second); err != nil {
+		t.Fatalf("buffer unfollow failed: %v", err)
+	}
+
+	// 3. Worker finishes flushing Follow and calls Ack with stale token
+	if err := buf.AckFollow(ctx, "u-f1", "u-f2", firstPop[0].Token); err != nil {
+		t.Fatalf("stale ack failed: %v", err)
+	}
+
+	// 4. Unfollow (false) must still be pending in Redis
+	isFollowing, exists, err := buf.GetPendingFollow(ctx, "u-f1", "u-f2")
+	if err != nil {
+		t.Fatalf("get pending failed: %v", err)
+	}
+	if !exists || isFollowing {
+		t.Fatalf("got exists=%v, isFollowing=%v, want true, false", exists, isFollowing)
+	}
+
+	// 5. Next matured pop claims Unfollow with a new token and cleans up on matching Ack
+	secondPop, err := buf.PopMaturedFollows(ctx, time.Now().Add(6*time.Second), 10)
+	if err != nil || len(secondPop) != 1 {
+		t.Fatalf("second pop failed: tasks=%+v, err=%v", secondPop, err)
+	}
+	if secondPop[0].IsFollowing != false {
+		t.Errorf("got IsFollowing=%v, want false", secondPop[0].IsFollowing)
+	}
+	if secondPop[0].Token == firstPop[0].Token {
+		t.Errorf("expected distinct token for updated follow, got same %q", secondPop[0].Token)
+	}
+
+	if err := buf.AckFollow(ctx, "u-f1", "u-f2", secondPop[0].Token); err != nil {
+		t.Fatalf("second ack failed: %v", err)
+	}
+	if _, exists, _ := buf.GetPendingFollow(ctx, "u-f1", "u-f2"); exists {
+		t.Errorf("expected pending follow cleaned up after matching ack")
 	}
 }
 

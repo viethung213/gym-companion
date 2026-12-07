@@ -9,7 +9,8 @@ import (
 type FollowFlushTask struct {
 	FollowerID  string
 	FollowingID string
-	IsFollowing bool // true = Follow, false = Unfollow
+	IsFollowing bool   // true = Follow, false = Unfollow
+	Token       string // Version token captured when popped, used for conditional Ack
 }
 
 // FollowDebounceBuffer defines the contract for buffering and debouncing rapid follow/unfollow changes.
@@ -24,6 +25,7 @@ type FollowDebounceBuffer interface {
 	// PopMaturedFollows retrieves tasks whose flush deadline is at or before the given timestamp.
 	PopMaturedFollows(ctx context.Context, now time.Time, limit int) ([]FollowFlushTask, error)
 
-	// AckFollow removes the task from the scheduled queue and cleans up the pending data.
-	AckFollow(ctx context.Context, followerID, followingID string) error
+	// AckFollow removes the task from the scheduled queue and cleans up the pending data
+	// only if the buffered entry still matches the expected token.
+	AckFollow(ctx context.Context, followerID, followingID, token string) error
 }

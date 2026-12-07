@@ -8,41 +8,23 @@ import (
 	"strings"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/redis/go-redis/v9"
 	"github.com/viethung213/gym-companion/internal/social/application/port"
 )
 
 const (
 	keyFollowFlushQueue          = "social:follow:flush_queue"
+	keyFollowPendingPrefix       = "social:follow:pending:"
 	keyFollowPendingData         = "social:follow:pending:%s:%s"
 	followVisibilityLockDuration = 30 * time.Second
-
-	// scriptPopMaturedFollow atomically claims tasks whose score <= max_score
-	// by advancing their score to lock_score (visibility timeout), preventing
-	// concurrent BE instances from claiming the same tasks simultaneously.
-	scriptPopMaturedFollow = `
-local queue = KEYS[1]
-local max_score = ARGV[1]
-local lock_score = ARGV[2]
-local limit = tonumber(ARGV[3])
-
-local members = redis.call('ZRANGEBYSCORE', queue, '-inf', max_score, 'LIMIT', 0, limit)
-if #members == 0 then
-    return {}
-end
-
-for _, member in ipairs(members) do
-    redis.call('ZADD', queue, lock_score, member)
-end
-
-return members
-`
 )
 
 // FollowDebounceBuffer implements port.FollowDebounceBuffer using Redis ZSET and Key-Value.
 type FollowDebounceBuffer struct {
 	client    *redis.Client
 	popScript *redis.Script
+	ackScript *redis.Script
 }
 
 var _ port.FollowDebounceBuffer = (*FollowDebounceBuffer)(nil)
@@ -51,11 +33,13 @@ var _ port.FollowDebounceBuffer = (*FollowDebounceBuffer)(nil)
 func NewFollowDebounceBuffer(client *redis.Client) *FollowDebounceBuffer {
 	return &FollowDebounceBuffer{
 		client:    client,
-		popScript: redis.NewScript(scriptPopMaturedFollow),
+		popScript: redis.NewScript(scriptPopMaturedDebounce),
+		ackScript: redis.NewScript(scriptAckDebounce),
 	}
 }
 
-// BufferFollow stores the target follow state and updates the flush deadline in the ZSET.
+// BufferFollow stores the target follow state with a fresh version token
+// and updates the flush deadline in the ZSET.
 func (b *FollowDebounceBuffer) BufferFollow(
 	ctx context.Context,
 	followerID, followingID string,
@@ -68,15 +52,16 @@ func (b *FollowDebounceBuffer) BufferFollow(
 
 	member := followerID + ":" + followingID
 	dataKey := fmt.Sprintf(keyFollowPendingData, followerID, followingID)
-	deadline := time.Now().Add(holdDuration).Unix()
+	deadline := time.Now().Add(holdDuration).UnixMilli()
 
 	val := "0"
 	if isFollowing {
 		val = "1"
 	}
+	payload := encodePendingValue(uuid.NewString(), val)
 
 	pipe := b.client.TxPipeline()
-	pipe.Set(ctx, dataKey, val, ttl)
+	pipe.Set(ctx, dataKey, payload, ttl)
 	pipe.ZAdd(ctx, keyFollowFlushQueue, redis.Z{
 		Score:  float64(deadline),
 		Member: member,
@@ -99,7 +84,7 @@ func (b *FollowDebounceBuffer) GetPendingFollow(
 	}
 
 	dataKey := fmt.Sprintf(keyFollowPendingData, followerID, followingID)
-	val, err := b.client.Get(ctx, dataKey).Result()
+	raw, err := b.client.Get(ctx, dataKey).Result()
 	if errors.Is(err, redis.Nil) {
 		return false, false, nil
 	}
@@ -107,11 +92,15 @@ func (b *FollowDebounceBuffer) GetPendingFollow(
 		return false, false, fmt.Errorf("get pending follow: %w", err)
 	}
 
+	_, val, ok := decodePendingValue(raw)
+	if !ok {
+		return false, false, nil
+	}
 	return val == "1", true, nil
 }
 
-// PopMaturedFollows atomically claims matured follow tasks via Lua script,
-// preventing concurrent worker instances from processing identical tasks.
+// PopMaturedFollows atomically claims matured follow tasks and reads their
+// versioned payloads via Lua script in a single roundtrip.
 func (b *FollowDebounceBuffer) PopMaturedFollows(
 	ctx context.Context,
 	now time.Time,
@@ -121,14 +110,14 @@ func (b *FollowDebounceBuffer) PopMaturedFollows(
 		return nil, nil
 	}
 
-	maxScore := strconv.FormatInt(now.Unix(), 10)
-	lockScore := strconv.FormatInt(now.Add(followVisibilityLockDuration).Unix(), 10)
+	maxScore := strconv.FormatInt(now.UnixMilli(), 10)
+	lockScore := strconv.FormatInt(now.Add(followVisibilityLockDuration).UnixMilli(), 10)
 
-	// Atomic claim via Lua: grabs matured members and shifts their score forward
 	rawResult, err := b.popScript.Run(
 		ctx,
 		b.client,
 		[]string{keyFollowFlushQueue},
+		keyFollowPendingPrefix,
 		maxScore,
 		lockScore,
 		limit,
@@ -138,79 +127,59 @@ func (b *FollowDebounceBuffer) PopMaturedFollows(
 	}
 
 	rawSlice, ok := rawResult.([]interface{})
-	if !ok || len(rawSlice) == 0 {
+	if !ok || len(rawSlice) < 2 {
 		return nil, nil
 	}
 
-	tasks := make([]port.FollowFlushTask, 0, len(rawSlice))
-	dataKeys := make([]string, 0, len(rawSlice))
-	validMembers := make([][2]string, 0, len(rawSlice))
-
-	for _, item := range rawSlice {
-		m, isStr := item.(string)
-		if !isStr {
+	tasks := make([]port.FollowFlushTask, 0, len(rawSlice)/2)
+	for i := 0; i+1 < len(rawSlice); i += 2 {
+		member, okMember := rawSlice[i].(string)
+		rawVal, okVal := rawSlice[i+1].(string)
+		if !okMember || !okVal {
 			continue
 		}
-		parts := strings.SplitN(m, ":", 2)
+
+		parts := strings.SplitN(member, ":", 2)
 		if len(parts) != 2 {
-			_ = b.client.ZRem(ctx, keyFollowFlushQueue, m).Err()
-			continue
-		}
-		dataKeys = append(dataKeys, fmt.Sprintf(keyFollowPendingData, parts[0], parts[1]))
-		validMembers = append(validMembers, [2]string{parts[0], parts[1]})
-	}
-
-	if len(dataKeys) == 0 {
-		return nil, nil
-	}
-
-	// 1 Single Network Roundtrip để lấy toàn bộ trạng thái Follow
-	values, err := b.client.MGet(ctx, dataKeys...).Result()
-	if err != nil {
-		return nil, fmt.Errorf("mget pending follows: %w", err)
-	}
-
-	var orphanedMembers []interface{}
-	for i, val := range values {
-		fID, toID := validMembers[i][0], validMembers[i][1]
-		if val == nil {
-			orphanedMembers = append(orphanedMembers, fID+":"+toID)
+			_ = b.client.ZRem(ctx, keyFollowFlushQueue, member).Err()
 			continue
 		}
 
-		strVal, ok := val.(string)
-		if !ok {
+		token, val, okDecode := decodePendingValue(rawVal)
+		if !okDecode {
 			continue
 		}
-
 		tasks = append(tasks, port.FollowFlushTask{
-			FollowerID:  fID,
-			FollowingID: toID,
-			IsFollowing: strVal == "1",
+			FollowerID:  parts[0],
+			FollowingID: parts[1],
+			IsFollowing: val == "1",
+			Token:       token,
 		})
-	}
-
-	if len(orphanedMembers) > 0 {
-		_ = b.client.ZRem(ctx, keyFollowFlushQueue, orphanedMembers...).Err()
 	}
 
 	return tasks, nil
 }
 
-// AckFollow removes the task from the ZSET queue and deletes its pending state.
-func (b *FollowDebounceBuffer) AckFollow(ctx context.Context, followerID, followingID string) error {
-	if b.client == nil {
+// AckFollow conditionally removes the task from the ZSET queue and deletes its
+// pending state only if the stored version token still matches.
+func (b *FollowDebounceBuffer) AckFollow(
+	ctx context.Context,
+	followerID, followingID, token string,
+) error {
+	if b.client == nil || b.ackScript == nil {
 		return nil
 	}
 
 	member := followerID + ":" + followingID
 	dataKey := fmt.Sprintf(keyFollowPendingData, followerID, followingID)
 
-	pipe := b.client.TxPipeline()
-	pipe.ZRem(ctx, keyFollowFlushQueue, member)
-	pipe.Del(ctx, dataKey)
-
-	if _, err := pipe.Exec(ctx); err != nil {
+	if err := b.ackScript.Run(
+		ctx,
+		b.client,
+		[]string{keyFollowFlushQueue, dataKey},
+		member,
+		token,
+	).Err(); err != nil {
 		return fmt.Errorf("ack follow debounce: %w", err)
 	}
 
