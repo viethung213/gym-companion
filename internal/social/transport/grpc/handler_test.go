@@ -192,9 +192,12 @@ func (r *testInteractionRepo) AddComment(ctx context.Context, comment *entity.Co
 func (r *testInteractionRepo) GetCommentByID(ctx context.Context, id string) (*entity.Comment, error) {
 	return r.comments[id], nil
 }
-func (r *testInteractionRepo) DeleteComment(ctx context.Context, id, userID string) error {
+func (r *testInteractionRepo) DeleteComment(ctx context.Context, id, userID string) (int, error) {
+	if _, ok := r.comments[id]; !ok {
+		return 0, nil
+	}
 	delete(r.comments, id)
-	return nil
+	return 1, nil
 }
 func (r *testInteractionRepo) ListComments(ctx context.Context, feedItemID string, limit int, cursor string) ([]*entity.Comment, string, int32, error) {
 	var list []*entity.Comment

@@ -75,3 +75,45 @@ func TestDeleteCommentHandler(t *testing.T) {
 		t.Errorf("expected ErrUnauthorized on empty user id, got %v", err)
 	}
 }
+
+func TestDeleteCommentHandler_ParentWithRepliesDecrementsSubtreeCount(t *testing.T) {
+	feedItemRepo := &mockFeedItemRepo{items: make(map[string]*aggregate.FeedItem)}
+	post, _ := aggregate.NewPostItem("f-1", "u-author", "Test post", nil, vo.VisibilityPublic, 0, 5, time.Time{}, time.Time{})
+	_ = feedItemRepo.Create(context.Background(), post)
+
+	interactionRepo := &mockInteractionRepo{
+		reactions: make(map[string]*entity.Reaction),
+		comments:  make(map[string]*entity.Comment),
+	}
+
+	parentID := "c-parent"
+	reply1ID := "c-reply-1"
+	parent, _ := entity.NewComment(parentID, "u-commenter", "f-1", nil, "Parent", time.Time{}, time.Time{})
+	reply1, _ := entity.NewComment(reply1ID, "u-replier-1", "f-1", &parentID, "Reply 1", time.Time{}, time.Time{})
+	reply2, _ := entity.NewComment("c-reply-2", "u-replier-2", "f-1", &parentID, "Reply 2", time.Time{}, time.Time{})
+	nestedReply, _ := entity.NewComment("c-nested", "u-replier-3", "f-1", &reply1ID, "Nested reply", time.Time{}, time.Time{})
+	otherComment, _ := entity.NewComment("c-other", "u-other", "f-1", nil, "Other", time.Time{}, time.Time{})
+
+	for _, c := range []*entity.Comment{parent, reply1, reply2, nestedReply, otherComment} {
+		interactionRepo.comments[c.ID()] = c
+	}
+
+	handler := NewDeleteCommentHandler(interactionRepo, feedItemRepo, &mockTxManager{})
+
+	err := handler.Handle(context.Background(), DeleteCommentCommand{
+		CommentID: parentID,
+		UserID:    "u-commenter",
+	})
+	if err != nil {
+		t.Fatalf("Handle() unexpected error = %v", err)
+	}
+	if got, want := post.CommentCount(), int32(1); got != want {
+		t.Errorf("post.CommentCount() = %d, want %d", got, want)
+	}
+	if got, want := len(interactionRepo.comments), 1; got != want {
+		t.Errorf("remaining comments = %d, want %d", got, want)
+	}
+	if _, ok := interactionRepo.comments["c-other"]; !ok {
+		t.Error("expected unrelated comment c-other to remain")
+	}
+}

@@ -272,8 +272,8 @@ func (m *queryMockInteractionRepo) AddComment(ctx context.Context, comment *enti
 func (m *queryMockInteractionRepo) GetCommentByID(ctx context.Context, id string) (*entity.Comment, error) {
 	return nil, nil
 }
-func (m *queryMockInteractionRepo) DeleteComment(ctx context.Context, id, userID string) error {
-	return nil
+func (m *queryMockInteractionRepo) DeleteComment(ctx context.Context, id, userID string) (int, error) {
+	return 0, nil
 }
 func (m *queryMockInteractionRepo) ListComments(ctx context.Context, feedItemID string, limit int, cursor string) ([]*entity.Comment, string, int32, error) {
 	return m.comments, "", int32(len(m.comments)), nil

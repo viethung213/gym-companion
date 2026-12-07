@@ -267,9 +267,13 @@ func (m *mockFeedItemRepo) UpdateReactionCount(ctx context.Context, id string, d
 func (m *mockFeedItemRepo) UpdateCommentCount(ctx context.Context, id string, delta int) error {
 	if item, ok := m.items[id]; ok {
 		if delta > 0 {
-			item.IncrementComment()
+			for range delta {
+				item.IncrementComment()
+			}
 		} else {
-			item.DecrementComment()
+			for range -delta {
+				item.DecrementComment()
+			}
 		}
 	}
 	return nil
@@ -325,9 +329,35 @@ func (m *mockInteractionRepo) GetCommentByID(ctx context.Context, id string) (*e
 	return m.comments[id], nil
 }
 
-func (m *mockInteractionRepo) DeleteComment(ctx context.Context, id, userID string) error {
-	delete(m.comments, id)
-	return nil
+func (m *mockInteractionRepo) DeleteComment(ctx context.Context, id, userID string) (int, error) {
+	root, ok := m.comments[id]
+	if !ok || root.UserID() != userID {
+		return 0, nil
+	}
+
+	toDelete := map[string]struct{}{id: {}}
+	for {
+		added := false
+		for cid, c := range m.comments {
+			if _, exists := toDelete[cid]; exists {
+				continue
+			}
+			if c.ParentID() != nil {
+				if _, parentMarked := toDelete[*c.ParentID()]; parentMarked {
+					toDelete[cid] = struct{}{}
+					added = true
+				}
+			}
+		}
+		if !added {
+			break
+		}
+	}
+
+	for cid := range toDelete {
+		delete(m.comments, cid)
+	}
+	return len(toDelete), nil
 }
 
 func (m *mockInteractionRepo) ListComments(ctx context.Context, feedItemID string, limit int, cursor string) ([]*entity.Comment, string, int32, error) {
