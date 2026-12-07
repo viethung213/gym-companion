@@ -171,27 +171,21 @@ message GetRandomExerciseResponse {
 // the given values; exclude_muscles drops exercises whose primary or any
 // secondary muscle is listed.
 message SearchExercisesRequest {
-  reserved 1, 2, 3, 4, 5, 6, 8;
-  reserved "body_part_id", "equipment_id", "avoid_injury_areas", "tag_ids", "target_muscle_id",
-    "secondary_muscle_ids", "difficulty";
-
-  string keyword = 7;
-  int32 limit = 9;
-  int32 offset = 10;
-  ExerciseMeasurementType measurement_type = 11;
-  ExerciseStatus status = 12;
-  bool include_all_statuses = 13;
-  optional bool has_motion_spec = 14;
-  optional bool has_voice_spec = 15;
-  repeated MuscleGroup primary_muscles = 16;
-  repeated MuscleGroup secondary_muscles = 17;
-  repeated Equipment equipment = 18;
-  repeated ExerciseCategory categories = 19;
-  repeated ExerciseLevel levels = 20;
-  optional ExerciseForce force = 21;
-  optional ExerciseMechanic mechanic = 22;
-  repeated MuscleGroup exclude_muscles = 23;
-  optional bool has_ai_supported = 24;
+  string keyword = 1;
+  int32 limit = 2;
+  int32 offset = 3;
+  ExerciseMeasurementType measurement_type = 4;
+  ExerciseStatus status = 5;
+  bool include_all_statuses = 6;
+  repeated MuscleGroup primary_muscles = 7;
+  repeated MuscleGroup secondary_muscles = 8;
+  repeated Equipment equipment = 9;
+  repeated ExerciseCategory categories = 10;
+  repeated ExerciseLevel levels = 11;
+  optional ExerciseForce force = 12;
+  optional ExerciseMechanic mechanic = 13;
+  repeated MuscleGroup exclude_muscles = 14;
+  optional bool has_ai_supported = 15;
 }
 
 message SearchExercisesResponse {
