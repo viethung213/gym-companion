@@ -205,24 +205,17 @@ func TestOutboxWriter(t *testing.T) {
 		}
 	})
 
-	t.Run("WriteEvents with generic struct (unknown event type)", func(t *testing.T) {
-
+	t.Run("WriteEvents with unsupported event type returns error", func(t *testing.T) {
 		repo := &mockOutboxRepo{}
-
 		writer := infraEvent.NewOutboxWriter(repo)
-
 		genericEv := struct {
 			Foo string `json:"foo"`
 		}{Foo: "bar"}
 
 		err := writer.WriteEvents(context.Background(), "Aggregate", "id-1", []interface{}{genericEv})
-
-		if err != nil {
-
-			t.Fatalf("got err = %v, want nil", err)
-
+		if err == nil {
+			t.Fatal("got nil, want unsupported event error")
 		}
-
 	})
 
 	t.Run("WriteEvents unmarshalable payload error", func(t *testing.T) {

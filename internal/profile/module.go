@@ -64,7 +64,13 @@ func Initialize(ctx context.Context, deps ModuleDeps) (*profileGRPC.GRPCHandler,
 			kafkaPub = profileKafka.NewPublisher(writer)
 		}
 
-		consumerMgr = profileConsumer.NewConsumerManager(deps.KafkaRegistry, userRepo, outboxLogRepo, txManager)
+		consumerMgr = profileConsumer.NewConsumerManager(
+			deps.KafkaRegistry,
+			userRepo,
+			logPeriodicMetricsHandler,
+			outboxLogRepo,
+			txManager,
+		)
 	}
 
 	workerCtx, cancelWorkers := context.WithCancel(ctx)

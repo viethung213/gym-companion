@@ -71,22 +71,22 @@ func TestMotionSpecConsumer_ConsumeMotionSpecReady(t *testing.T) {
 		wantUpdated bool
 	}{
 		{
-			name:        "valid payload",
-			payload:     []byte(`{"ExerciseID":"ex-100","IsReady":true}`),
-			wantErr:     false,
-			wantUpdated: true,
-		},
-		{
-			name:        "valid cloudevent payload with PascalCase keys",
-			payload:     []byte(`{"specversion":"1.0","type":"contracts.core.workout_execution.v1.motionSpecificationUpdated","data":{"ExerciseID":"ex-100","IsReady":true}}`),
+			name:        "valid raw camelCase payload",
+			payload:     []byte(`{"exerciseId":"ex-100","isReady":true}`),
 			wantErr:     false,
 			wantUpdated: true,
 		},
 		{
 			name:        "valid cloudevent payload with camelCase keys",
-			payload:     []byte(`{"specversion":"1.0","type":"contracts.core.workout_execution.v1.motionSpecificationUpdated","data":{"exerciseId":"ex-100","isReady":true}}`),
+			payload:     []byte(`{"specversion":"1.0","id":"evt-1","type":"contracts.core.workout_execution.v1.motionSpecificationUpdated","data":{"exerciseId":"ex-100","isReady":true}}`),
 			wantErr:     false,
 			wantUpdated: true,
+		},
+		{
+			name:        "reject legacy PascalCase keys without camelCase exerciseId",
+			payload:     []byte(`{"specversion":"1.0","id":"evt-2","type":"contracts.core.workout_execution.v1.motionSpecificationUpdated","data":{"ExerciseID":"ex-100","IsReady":true}}`),
+			wantErr:     true,
+			wantUpdated: false,
 		},
 		{
 			name:        "ignore unrelated event on shared topic",

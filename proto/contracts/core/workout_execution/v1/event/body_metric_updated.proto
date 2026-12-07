@@ -1,0 +1,13 @@
+syntax = "proto3";
+
+package contracts.core.workout_execution.v1.event;
+
+import "google/protobuf/timestamp.proto";
+
+option go_package = "github.com/viethung213/gym-companion/internal/gen/go/contracts/core/workout_execution/v1/event;workoutexecutionv1event";
+
+message BodyMetricUpdated {
+  string user_id = 1;
+  float weight_kg = 2;
+  google.protobuf.Timestamp recorded_at = 3;
+}
