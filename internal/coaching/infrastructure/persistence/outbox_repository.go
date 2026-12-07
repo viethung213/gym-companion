@@ -11,6 +11,8 @@ import (
 	"gorm.io/gorm/clause"
 )
 
+const defaultOutboxMaxRetries = 3
+
 // OutboxRepository implements port.OutboxRepository.
 type OutboxRepository struct {
 	db *gorm.DB
@@ -47,6 +49,8 @@ func (r *OutboxRepository) Save(ctx context.Context, rec *port.OutboxRecord) err
 		PartitionKey:  rec.PartitionKey,
 		CreatedAt:     rec.CreatedAt,
 		Published:     rec.Published,
+		Status:        "PENDING",
+		MaxRetries:    defaultOutboxMaxRetries,
 	}
 
 	if err := r.getDB(ctx).Create(&obr).Error; err != nil {
@@ -109,6 +113,7 @@ func (r *OutboxRepository) MarkPublished(ctx context.Context, ids []string) erro
 			"published":    true,
 			"published_at": time.Now().UTC(),
 			"status":       "PUBLISHED",
+			"locked_until": nil,
 		}).Error
 
 	if err != nil {
@@ -144,7 +149,11 @@ func (r *OutboxRepository) ClaimBatch(
 				Strength: "UPDATE",
 				Options:  "SKIP LOCKED",
 			}).
-			Where("published = ? AND (status = ? OR locked_until IS NULL OR locked_until < ?)", false, "PENDING", now).
+			Where(
+				"published = ? AND (status = 'PENDING' OR (status = 'PROCESSING' AND (locked_until IS NULL OR locked_until < ?)))",
+				false,
+				now,
+			).
 			Order("created_at ASC").
 			Limit(limit).
 			Find(&dbOutboxes).
@@ -202,9 +211,50 @@ func (r *OutboxRepository) ClaimBatch(
 	return records, nil
 }
 
+// MarkAsFailed increments retry_count, records last_error, clears locked_until,
+// and moves records to DEAD_LETTER once retry_count reaches max_retries.
+func (r *OutboxRepository) MarkAsFailed(ctx context.Context, ids []string, lastErr error) error {
+	if len(ids) == 0 {
+		return nil
+	}
+	errMsg := ""
+	if lastErr != nil {
+		errMsg = lastErr.Error()
+	}
+	err := r.getDB(ctx).
+		Model(&outboxRecord{}).
+		Where("id IN ?", ids).
+		Updates(map[string]any{
+			"retry_count":  gorm.Expr("retry_count + 1"),
+			"last_error":   errMsg,
+			"locked_until": nil,
+			"status": gorm.Expr(
+				"CASE WHEN retry_count + 1 >= max_retries THEN 'DEAD_LETTER' ELSE 'PENDING' END",
+			),
+		}).Error
+	if err != nil {
+		return fmt.Errorf("mark outbox failed: %w", err)
+	}
+	return nil
+}
+
+// ReleaseClaims unlocks claimed records back to PENDING without incrementing retry_count.
+func (r *OutboxRepository) ReleaseClaims(ctx context.Context, ids []string) error {
+	if len(ids) == 0 {
+		return nil
+	}
+	return r.getDB(ctx).
+		Model(&outboxRecord{}).
+		Where("id IN ?", ids).
+		Updates(map[string]any{
+			"status":       "PENDING",
+			"locked_until": nil,
+		}).Error
+}
+
 // ProcessBatch claims unpublished outbox events in a short transaction,
 // publishes them via publishFn OUTSIDE the database transaction,
-// and marks them as published upon success.
+// and marks them as published or failed upon completion.
 func (r *OutboxRepository) ProcessBatch(
 	ctx context.Context,
 	limit int,
@@ -218,13 +268,28 @@ func (r *OutboxRepository) ProcessBatch(
 		return nil
 	}
 
-	if pubErr := publishFn(ctx, records); pubErr != nil {
-		return fmt.Errorf("publish outbox batch: %w", pubErr)
-	}
-
 	ids := make([]string, len(records))
 	for i, rec := range records {
 		ids[i] = rec.ID
+	}
+
+	if pubErr := publishFn(ctx, records); pubErr != nil {
+		cleanupCtx := ctx
+		if ctx.Err() != nil {
+			var cancel context.CancelFunc
+			cleanupCtx, cancel = context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancel()
+		}
+
+		if errors.Is(pubErr, context.Canceled) || ctx.Err() != nil {
+			_ = r.ReleaseClaims(cleanupCtx, ids)
+			return fmt.Errorf("publish outbox batch interrupted by shutdown: %w", pubErr)
+		}
+
+		if failErr := r.MarkAsFailed(cleanupCtx, ids, pubErr); failErr != nil {
+			return fmt.Errorf("publish outbox batch: %w; mark failed: %w", pubErr, failErr)
+		}
+		return fmt.Errorf("publish outbox batch: %w", pubErr)
 	}
 
 	return r.MarkPublished(ctx, ids)

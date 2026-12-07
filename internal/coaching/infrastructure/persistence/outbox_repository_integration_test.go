@@ -53,6 +53,9 @@ func getCoachingTestDB(t *testing.T) *gorm.DB {
 	`)
 	db.Exec("ALTER TABLE coaching.outbox ADD COLUMN IF NOT EXISTS status VARCHAR(50) DEFAULT 'PENDING' NOT NULL;")
 	db.Exec("ALTER TABLE coaching.outbox ADD COLUMN IF NOT EXISTS locked_until TIMESTAMP WITH TIME ZONE;")
+	db.Exec("ALTER TABLE coaching.outbox ADD COLUMN IF NOT EXISTS retry_count INT NOT NULL DEFAULT 0;")
+	db.Exec("ALTER TABLE coaching.outbox ADD COLUMN IF NOT EXISTS max_retries INT NOT NULL DEFAULT 3;")
+	db.Exec("ALTER TABLE coaching.outbox ADD COLUMN IF NOT EXISTS last_error TEXT;")
 
 	return db
 }

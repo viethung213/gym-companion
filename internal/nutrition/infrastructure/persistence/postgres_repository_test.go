@@ -190,7 +190,8 @@ func createTestTables(db *sql.DB) error {
 			id TEXT PRIMARY KEY, event_id TEXT UNIQUE, aggregate_type TEXT, aggregate_id TEXT, event_type TEXT,
 			payload TEXT, partition_key TEXT, created_at DATETIME,
 			published NUMERIC DEFAULT 0, published_at DATETIME,
-			locked_until DATETIME, status TEXT
+			locked_until DATETIME, status TEXT,
+			retry_count INTEGER DEFAULT 0, max_retries INTEGER DEFAULT 3, last_error TEXT
 		)`,
 		`CREATE TABLE IF NOT EXISTS outbox_log (
 			id TEXT PRIMARY KEY, event_id TEXT UNIQUE, event_type TEXT,

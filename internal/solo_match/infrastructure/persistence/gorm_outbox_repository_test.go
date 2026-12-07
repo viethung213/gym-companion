@@ -2,6 +2,7 @@ package persistence_test
 
 import (
 	"context"
+	"errors"
 	"testing"
 	"time"
 
@@ -42,7 +43,10 @@ func setupOutboxRepoTestDB(t *testing.T) *gorm.DB {
 			published NUMERIC DEFAULT 0,
 			published_at DATETIME,
 			status TEXT,
-			locked_until DATETIME
+			locked_until DATETIME,
+			retry_count INTEGER DEFAULT 0,
+			max_retries INTEGER DEFAULT 3,
+			last_error TEXT
 		);
 	`
 	if err := db.Exec(schemaSQL).Error; err != nil {
@@ -218,4 +222,90 @@ func TestGORMOutboxRepository_MarkAsPublished(t *testing.T) {
 			t.Errorf("expected 0 unpublished after publish, got %d", len(unpub))
 		}
 	})
+}
+
+func TestGORMOutboxRepository_ProcessBatch_RetryAndDeadLetter(t *testing.T) {
+	db := setupOutboxRepoTestDB(t)
+	repo := persistence.NewGORMOutboxRepository(db)
+	ctx := context.Background()
+
+	if err := repo.Save(ctx, &port.OutboxRecord{
+		ID:           "dlq_1",
+		EventID:      "e_dlq_1",
+		EventType:    "test.evt",
+		Payload:      []byte(`{}`),
+		PartitionKey: "k1",
+	}); err != nil {
+		t.Fatalf("save outbox record: %v", err)
+	}
+
+	pubErr := errors.New("kafka message too large")
+	for attempt := 1; attempt <= 3; attempt++ {
+		err := repo.ProcessBatch(ctx, 10, func(_ context.Context, _ []*port.OutboxRecord) error {
+			return pubErr
+		})
+		if err == nil {
+			t.Fatalf("attempt %d: expected error, got nil", attempt)
+		}
+
+		var m persistence.OutboxModel
+		if err := db.First(&m, "id = ?", "dlq_1").Error; err != nil {
+			t.Fatalf("attempt %d: query outbox model: %v", attempt, err)
+		}
+		if m.RetryCount != attempt {
+			t.Errorf("attempt %d: got retry_count %d, want %d", attempt, m.RetryCount, attempt)
+		}
+		if m.LastError != pubErr.Error() {
+			t.Errorf("attempt %d: got last_error %q, want %q", attempt, m.LastError, pubErr.Error())
+		}
+		wantStatus := "PENDING"
+		if attempt == 3 {
+			wantStatus = "DEAD_LETTER"
+		}
+		if m.Status != wantStatus {
+			t.Errorf("attempt %d: got status %q, want %q", attempt, m.Status, wantStatus)
+		}
+	}
+
+	claimed, err := repo.ClaimBatch(ctx, 10, 30*time.Second)
+	if err != nil {
+		t.Fatalf("ClaimBatch after DEAD_LETTER: %v", err)
+	}
+	if len(claimed) != 0 {
+		t.Errorf("got %d claimed records after DEAD_LETTER, want 0", len(claimed))
+	}
+}
+
+func TestGORMOutboxRepository_ProcessBatch_ShutdownReleasesWithoutRetry(t *testing.T) {
+	db := setupOutboxRepoTestDB(t)
+	repo := persistence.NewGORMOutboxRepository(db)
+	ctx := context.Background()
+
+	if err := repo.Save(ctx, &port.OutboxRecord{
+		ID:           "cancel_1",
+		EventID:      "e_cancel_1",
+		EventType:    "test.evt",
+		Payload:      []byte(`{}`),
+		PartitionKey: "k1",
+	}); err != nil {
+		t.Fatalf("save outbox record: %v", err)
+	}
+
+	err := repo.ProcessBatch(ctx, 10, func(_ context.Context, _ []*port.OutboxRecord) error {
+		return context.Canceled
+	})
+	if err == nil {
+		t.Fatal("expected cancellation error, got nil")
+	}
+
+	var m persistence.OutboxModel
+	if err := db.First(&m, "id = ?", "cancel_1").Error; err != nil {
+		t.Fatalf("query outbox model: %v", err)
+	}
+	if m.RetryCount != 0 {
+		t.Errorf("got retry_count %d on shutdown cancel, want 0", m.RetryCount)
+	}
+	if m.Status != "PENDING" {
+		t.Errorf("got status %q on shutdown cancel, want PENDING", m.Status)
+	}
 }

@@ -12,6 +12,8 @@ import (
 	"gorm.io/gorm/clause"
 )
 
+const defaultOutboxMaxRetries = 3
+
 type GormOutboxRepository struct {
 	db *gorm.DB
 }
@@ -53,6 +55,7 @@ func (r *GormOutboxRepository) Save(ctx context.Context, record *port.OutboxReco
 		Published:     record.Published,
 		PublishedAt:   record.PublishedAt,
 		Status:        status,
+		MaxRetries:    defaultOutboxMaxRetries,
 	}
 
 	db := GetDB(ctx, r.db)
@@ -116,7 +119,11 @@ func (r *GormOutboxRepository) ClaimBatch(ctx context.Context, limit int, lockDu
 		// SELECT ... FOR UPDATE SKIP LOCKED:
 		// Khóa các dòng được chọn, worker khác sẽ BỎ QUA (skip) các dòng này để xử lý các dòng khác song song.
 		err := tx.Clauses(clause.Locking{Strength: "UPDATE", Options: "SKIP LOCKED"}).
-			Where("published = ? AND (status = 'PENDING' OR locked_until IS NULL OR locked_until < ?)", false, now).
+			Where(
+				"published = ? AND (status = 'PENDING' OR (status = 'PROCESSING' AND (locked_until IS NULL OR locked_until < ?)))",
+				false,
+				now,
+			).
 			Order("created_at ASC").
 			Limit(limit).
 			Find(&models).Error
@@ -186,8 +193,44 @@ func (r *GormOutboxRepository) MarkAsPublished(ctx context.Context, ids []string
 	return nil
 }
 
+func (r *GormOutboxRepository) MarkAsFailed(ctx context.Context, ids []string, lastErr error) error {
+	if len(ids) == 0 {
+		return nil
+	}
+	errMsg := ""
+	if lastErr != nil {
+		errMsg = lastErr.Error()
+	}
+	err := GetDB(ctx, r.db).Model(&OutboxModel{}).
+		Where("id IN ?", ids).
+		Updates(map[string]any{
+			"retry_count":  gorm.Expr("retry_count + 1"),
+			"last_error":   errMsg,
+			"locked_until": nil,
+			"status": gorm.Expr(
+				"CASE WHEN retry_count + 1 >= max_retries THEN 'DEAD_LETTER' ELSE 'PENDING' END",
+			),
+		}).Error
+	if err != nil {
+		return fmt.Errorf("mark outbox as failed: %w", err)
+	}
+	return nil
+}
+
+func (r *GormOutboxRepository) ReleaseClaims(ctx context.Context, ids []string) error {
+	if len(ids) == 0 {
+		return nil
+	}
+	return GetDB(ctx, r.db).Model(&OutboxModel{}).
+		Where("id IN ?", ids).
+		Updates(map[string]any{
+			"status":       "PENDING",
+			"locked_until": nil,
+		}).Error
+}
+
 // ProcessBatch claims unpublished outbox events, invokes publishFn with the batch outside
-// the database transaction, and marks the batch as published upon success.
+// the database transaction, and marks the batch as published or failed upon completion.
 func (r *GormOutboxRepository) ProcessBatch(
 	ctx context.Context,
 	limit int,
@@ -201,13 +244,29 @@ func (r *GormOutboxRepository) ProcessBatch(
 		return nil
 	}
 
-	if err := publishFn(ctx, records); err != nil {
-		return fmt.Errorf("publish outbox batch: %w", err)
-	}
-
 	ids := make([]string, len(records))
 	for i, rec := range records {
 		ids[i] = rec.ID
 	}
+
+	if pubErr := publishFn(ctx, records); pubErr != nil {
+		cleanupCtx := ctx
+		if ctx.Err() != nil {
+			var cancel context.CancelFunc
+			cleanupCtx, cancel = context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancel()
+		}
+
+		if errors.Is(pubErr, context.Canceled) || ctx.Err() != nil {
+			_ = r.ReleaseClaims(cleanupCtx, ids)
+			return fmt.Errorf("publish outbox batch interrupted by shutdown: %w", pubErr)
+		}
+
+		if failErr := r.MarkAsFailed(cleanupCtx, ids, pubErr); failErr != nil {
+			return fmt.Errorf("publish outbox batch: %w; mark failed: %w", pubErr, failErr)
+		}
+		return fmt.Errorf("publish outbox batch: %w", pubErr)
+	}
+
 	return r.MarkAsPublished(ctx, ids)
 }

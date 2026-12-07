@@ -49,6 +49,9 @@ type outboxRecord struct {
 	PublishedAt   sql.NullTime `gorm:"column:published_at"`
 	Status        string       `gorm:"column:status;default:PENDING"`
 	LockedUntil   sql.NullTime `gorm:"column:locked_until"`
+	RetryCount    int          `gorm:"column:retry_count;default:0;not null"`
+	MaxRetries    int          `gorm:"column:max_retries;default:3;not null"`
+	LastError     string       `gorm:"column:last_error"`
 }
 
 func (outboxRecord) TableName() string {

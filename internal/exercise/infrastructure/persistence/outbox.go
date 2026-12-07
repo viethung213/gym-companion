@@ -19,6 +19,8 @@ func insertOutbox(tx *gorm.DB, event *domain.Event) error {
 		Payload:      event.Payload,
 		PartitionKey: event.PartitionKey,
 		CreatedAt:    event.CreatedAt,
+		Status:       "PENDING",
+		MaxRetries:   defaultOutboxMaxRetries,
 	}
 	if err := tx.Create(&record).Error; err != nil {
 		return fmt.Errorf("insert outbox event: %w", err)

@@ -101,6 +101,9 @@ type GormOutbox struct {
 	PublishedAt   *time.Time `gorm:"column:published_at"`
 	LockedUntil   *time.Time `gorm:"column:locked_until"`
 	Status        string     `gorm:"column:status"`
+	RetryCount    int        `gorm:"column:retry_count;default:0;not null"`
+	MaxRetries    int        `gorm:"column:max_retries;default:3;not null"`
+	LastError     string     `gorm:"column:last_error"`
 }
 
 func (g *GormOutbox) TableName() string {
