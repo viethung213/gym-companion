@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"runtime/debug"
 	"sync"
 	"time"
 
@@ -23,11 +24,13 @@ const (
 // WeeklyInsightCronWorker kích hoạt đánh giá dinh dưỡng tuần vào cuối ngày Chủ Nhật mỗi tuần.
 type WeeklyInsightCronWorker struct {
 	stopChan               chan struct{}
+	stopOnce               sync.Once
 	generateInsightHandler *command.GenerateWeeklyInsightHandler
 	planRepo               repository.NutritionPlanRepository
 	coordinator            repository.CronTaskCoordinator
 	targetHour             int
 	targetMinute           int
+	userTaskTimeout        time.Duration
 }
 
 // NewWeeklyInsightCronWorker khởi tạo WeeklyInsightCronWorker.
@@ -52,7 +55,16 @@ func NewWeeklyInsightCronWorker(
 		coordinator:            coordinator,
 		targetHour:             targetHour,
 		targetMinute:           targetMinute,
+		userTaskTimeout:        defaultUserTaskTimeout,
 	}
+}
+
+// WithUserTaskTimeout overrides the per-user execution timeout (must be > 0).
+func (w *WeeklyInsightCronWorker) WithUserTaskTimeout(timeout time.Duration) *WeeklyInsightCronWorker {
+	if timeout > 0 {
+		w.userTaskTimeout = timeout
+	}
+	return w
 }
 
 // NextSundayTarget tính thời điểm cuối ngày Chủ Nhật tiếp theo tính từ mốc now.
@@ -92,6 +104,15 @@ func (w *WeeklyInsightCronWorker) Start(ctx context.Context) error {
 	)
 
 	go func() {
+		defer func() {
+			if r := recover(); r != nil {
+				slog.ErrorContext(ctx, "Panic recovered in WeeklyInsightCronWorker loop",
+					slog.Any("panic", r),
+					slog.String("stack", string(debug.Stack())),
+				)
+			}
+		}()
+
 		for {
 			duration := w.DurationUntilNextRun(time.Now())
 			slog.InfoContext(ctx, "WeeklyInsightCronWorker waiting for next run",
@@ -101,7 +122,7 @@ func (w *WeeklyInsightCronWorker) Start(ctx context.Context) error {
 			timer := time.NewTimer(duration)
 			select {
 			case <-timer.C:
-				_, _, _ = w.RunOnce(ctx)
+				w.safeRunOnce(ctx)
 			case <-w.stopChan:
 				timer.Stop()
 				return
@@ -113,6 +134,18 @@ func (w *WeeklyInsightCronWorker) Start(ctx context.Context) error {
 	}()
 
 	return nil
+}
+
+func (w *WeeklyInsightCronWorker) safeRunOnce(ctx context.Context) {
+	defer func() {
+		if r := recover(); r != nil {
+			slog.ErrorContext(ctx, "Panic recovered in WeeklyInsightCronWorker.RunOnce",
+				slog.Any("panic", r),
+				slog.String("stack", string(debug.Stack())),
+			)
+		}
+	}()
+	_, _, _ = w.RunOnce(ctx)
 }
 
 // RunOnce thực thi quét người dùng hoạt động và kích hoạt sinh insight tuần qua application layer.
@@ -130,9 +163,11 @@ func (w *WeeklyInsightCronWorker) RunOnce(ctx context.Context) (successCount, fa
 	}
 
 	targetDate := time.Now().Format("2006-01-02")
-	userIDs, err := w.coordinator.EnsureTaskSet(ctx, "weekly_insight", targetDate, func() ([]string, error) {
-		return w.planRepo.FindActiveUserIDs(ctx, 7)
+	ensureCtx, ensureCancel := context.WithTimeout(ctx, defaultCoordOpTimeout)
+	userIDs, err := w.coordinator.EnsureTaskSet(ensureCtx, "weekly_insight", targetDate, func() ([]string, error) {
+		return w.planRepo.FindActiveUserIDs(ensureCtx, 7)
 	})
+	ensureCancel()
 	if err != nil {
 		slog.ErrorContext(ctx, "Failed to load active users for weekly insight", slog.String("error", err.Error()))
 		return 0, 0, err
@@ -158,10 +193,31 @@ func (w *WeeklyInsightCronWorker) RunOnce(ctx context.Context) (successCount, fa
 		semaphore <- struct{}{}
 
 		go func(uid string) {
+			var claimed bool
 			defer wg.Done()
 			defer func() { <-semaphore }()
+			defer func() {
+				if r := recover(); r != nil {
+					slog.ErrorContext(ctx, "Panic recovered in WeeklyInsightCronWorker user task",
+						slog.String("user_id", uid),
+						slog.Any("panic", r),
+						slog.String("stack", string(debug.Stack())),
+					)
+					mu.Lock()
+					failCount++
+					mu.Unlock()
+					if claimed {
+						relCtx, relCancel := context.WithTimeout(context.WithoutCancel(ctx), defaultCoordOpTimeout)
+						_ = w.coordinator.ReleaseUserLock(relCtx, "weekly_insight", targetDate, uid)
+						relCancel()
+					}
+				}
+			}()
 
-			claimed, claimErr := w.coordinator.TryClaimUser(ctx, "weekly_insight", targetDate, uid, 5*time.Minute)
+			claimCtx, claimCancel := context.WithTimeout(ctx, defaultCoordOpTimeout)
+			var claimErr error
+			claimed, claimErr = w.coordinator.TryClaimUser(claimCtx, "weekly_insight", targetDate, uid, defaultUserLockTTL)
+			claimCancel()
 			if claimErr != nil {
 				slog.ErrorContext(ctx, "Failed to claim weekly insight task for user",
 					slog.String("user_id", uid),
@@ -174,10 +230,15 @@ func (w *WeeklyInsightCronWorker) RunOnce(ctx context.Context) (successCount, fa
 				return
 			}
 
-			insight, err := w.generateInsightHandler.Handle(ctx, command.GenerateWeeklyInsightCommand{
+			taskCtx, taskCancel := context.WithTimeout(ctx, w.userTaskTimeout)
+			insight, err := w.generateInsightHandler.Handle(taskCtx, command.GenerateWeeklyInsightCommand{
 				UserID:   uid,
 				GoalType: "MAINTENANCE",
 			})
+			taskCancel()
+
+			coordCtx, coordCancel := context.WithTimeout(context.WithoutCancel(ctx), defaultCoordOpTimeout)
+			defer coordCancel()
 
 			mu.Lock()
 			switch {
@@ -187,16 +248,16 @@ func (w *WeeklyInsightCronWorker) RunOnce(ctx context.Context) (successCount, fa
 					slog.String("user_id", uid),
 					slog.String("error", err.Error()),
 				)
-				_ = w.coordinator.ReleaseUserLock(ctx, "weekly_insight", targetDate, uid)
+				_ = w.coordinator.ReleaseUserLock(coordCtx, "weekly_insight", targetDate, uid)
 			case insight == nil:
 				skippedCount++
 				slog.InfoContext(ctx, "Skipped weekly insight (no data logged in past 7 days)",
 					slog.String("user_id", uid),
 				)
-				_ = w.coordinator.CompleteUser(ctx, "weekly_insight", targetDate, uid)
+				_ = w.coordinator.CompleteUser(coordCtx, "weekly_insight", targetDate, uid)
 			default:
 				successCount++
-				_ = w.coordinator.CompleteUser(ctx, "weekly_insight", targetDate, uid)
+				_ = w.coordinator.CompleteUser(coordCtx, "weekly_insight", targetDate, uid)
 			}
 			mu.Unlock()
 		}(userID)
@@ -216,5 +277,5 @@ func (w *WeeklyInsightCronWorker) RunOnce(ctx context.Context) (successCount, fa
 
 // Stop dừng worker an toàn.
 func (w *WeeklyInsightCronWorker) Stop() {
-	close(w.stopChan)
+	w.stopOnce.Do(func() { close(w.stopChan) })
 }

@@ -179,3 +179,67 @@ func TestCron_SkipsUnreadyAndUnreadable(t *testing.T) {
 		t.Error("an unreadable profile must be released for a retry")
 	}
 }
+
+type panicOrBlockTodayPlan struct {
+	panicUser string
+	blockUser string
+}
+
+func (p *panicOrBlockTodayPlan) Handle(ctx context.Context, userID string) (*aggregate.NutritionPlan, error) {
+	if userID == p.panicUser {
+		panic("boom in daily menu task")
+	}
+	if userID == p.blockUser {
+		<-ctx.Done()
+		return nil, ctx.Err()
+	}
+	return nil, nil
+}
+
+func TestDailyMenuCronWorker_RecoversFromUserTaskPanic(t *testing.T) {
+	t.Parallel()
+
+	coord := newMockCronCoordinatorForWorker()
+	w := worker.NewDailyMenuCronWorker(
+		&panicOrBlockTodayPlan{panicUser: "bad-user"},
+		&mockPlanRepo{activeUsers: []string{"bad-user", "good-user"}},
+		coord,
+		5, 0,
+	)
+
+	success, failed, err := w.RunOnce(context.Background())
+	if err != nil {
+		t.Fatalf("RunOnce: %v", err)
+	}
+	if success != 1 || failed != 1 {
+		t.Fatalf("got success=%d failed=%d, want 1 and 1", success, failed)
+	}
+	day := time.Now().Format("2006-01-02")
+	if coord.claimed["daily_menu:"+day+":bad-user"] {
+		t.Error("lock for panicked user must be released")
+	}
+}
+
+func TestDailyMenuCronWorker_EnforcesUserTaskTimeout(t *testing.T) {
+	t.Parallel()
+
+	coord := newMockCronCoordinatorForWorker()
+	w := worker.NewDailyMenuCronWorker(
+		&panicOrBlockTodayPlan{blockUser: "slow-user"},
+		&mockPlanRepo{activeUsers: []string{"slow-user"}},
+		coord,
+		5, 0,
+	).WithUserTaskTimeout(30 * time.Millisecond)
+
+	success, failed, err := w.RunOnce(context.Background())
+	if err != nil {
+		t.Fatalf("RunOnce: %v", err)
+	}
+	if success != 0 || failed != 1 {
+		t.Fatalf("got success=%d failed=%d, want 0 and 1", success, failed)
+	}
+	day := time.Now().Format("2006-01-02")
+	if coord.claimed["daily_menu:"+day+":slow-user"] {
+		t.Error("lock for timed-out user must be released")
+	}
+}

@@ -3,7 +3,9 @@ package command
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
+	"runtime/debug"
 	"strings"
 	"sync"
 	"time"
@@ -142,6 +144,21 @@ func (h *SendNotificationHandler) Handle(
 			wg.Add(1)
 			go func(channelName string, d ChannelDispatcher) {
 				defer wg.Done()
+				defer func() {
+					if r := recover(); r != nil {
+						slog.ErrorContext(ctx, "Panic recovered in notification channel dispatch",
+							slog.String("channel", channelName),
+							slog.String("scope", string(cmd.Target.Scope)),
+							slog.Any("panic", r),
+							slog.String("stack", string(debug.Stack())),
+						)
+						mu.Lock()
+						if lastErr == nil {
+							lastErr = fmt.Errorf("channel %s dispatch panicked: %v", channelName, r)
+						}
+						mu.Unlock()
+					}
+				}()
 
 				dispatchCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
 				defer cancel()

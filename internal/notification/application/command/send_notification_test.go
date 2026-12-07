@@ -765,3 +765,32 @@ func TestPushChannelDispatcher_GroupPrivacySettings(t *testing.T) {
 		t.Fatalf("expected push call for high priority, got %d", pushProv.callCount)
 	}
 }
+
+type panickingChannelDispatcher struct {
+	channelName string
+}
+
+func (p *panickingChannelDispatcher) Channel() string { return p.channelName }
+
+func (p *panickingChannelDispatcher) Dispatch(_ context.Context, _ port.NotificationTarget, _ command.NotificationMessage) (*command.NotificationMessage, error) {
+	panic("boom in outbound channel")
+}
+
+func TestSendNotificationHandler_RecoversFromOutboundChannelPanic(t *testing.T) {
+	pushD := &mockChannelDispatcher{channelName: "PUSH"}
+	emailD := &panickingChannelDispatcher{channelName: "EMAIL"}
+
+	handler := command.NewSendNotificationHandler(pushD, emailD)
+	resp, err := handler.Handle(context.Background(), &command.SendNotificationCommand{
+		Target:   port.NotificationTarget{Scope: port.ScopeDirect, UserID: "user-123"},
+		Title:    "Alert",
+		Body:     "Body",
+		Channels: []string{"PUSH", "EMAIL"},
+	})
+	if err == nil {
+		t.Fatal("got nil error, want recovered panic error")
+	}
+	if len(resp.Dispatched) != 1 || resp.Dispatched[0] != "PUSH" {
+		t.Fatalf("got dispatched %v, want [PUSH]", resp.Dispatched)
+	}
+}

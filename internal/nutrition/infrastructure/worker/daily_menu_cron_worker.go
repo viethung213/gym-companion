@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"runtime/debug"
 	"sync"
 	"time"
 
@@ -21,16 +22,24 @@ const (
 	defaultDailyTargetHour = 5
 	// defaultDailyTargetMinute là phút mặc định kích hoạt (00).
 	defaultDailyTargetMinute = 0
+	// defaultUserLockTTL là thời hạn giữ lock Redis cho mỗi user trong 1 đợt cron.
+	defaultUserLockTTL = 5 * time.Minute
+	// defaultUserTaskTimeout là timeout trần xử lý 1 user (< defaultUserLockTTL để kịp release/complete lock).
+	defaultUserTaskTimeout = 4*time.Minute + 30*time.Second
+	// defaultCoordOpTimeout là timeout trần cho các thao tác Redis/DB điều phối.
+	defaultCoordOpTimeout = 30 * time.Second
 )
 
 // DailyMenuCronWorker sinh thực đơn hằng ngày cho các user hoạt động.
 type DailyMenuCronWorker struct {
-	stopChan     chan struct{}
-	todayPlan    todayPlanEnsurer
-	planRepo     repository.NutritionPlanRepository
-	coordinator  repository.CronTaskCoordinator
-	targetHour   int
-	targetMinute int
+	stopChan        chan struct{}
+	stopOnce        sync.Once
+	todayPlan       todayPlanEnsurer
+	planRepo        repository.NutritionPlanRepository
+	coordinator     repository.CronTaskCoordinator
+	targetHour      int
+	targetMinute    int
+	userTaskTimeout time.Duration
 }
 
 // todayPlanEnsurer builds today's menu from the athlete's own profile.
@@ -53,13 +62,22 @@ func NewDailyMenuCronWorker(
 	}
 
 	return &DailyMenuCronWorker{
-		stopChan:     make(chan struct{}),
-		todayPlan:    todayPlan,
-		planRepo:     planRepo,
-		coordinator:  coordinator,
-		targetHour:   targetHour,
-		targetMinute: targetMinute,
+		stopChan:        make(chan struct{}),
+		todayPlan:       todayPlan,
+		planRepo:        planRepo,
+		coordinator:     coordinator,
+		targetHour:      targetHour,
+		targetMinute:    targetMinute,
+		userTaskTimeout: defaultUserTaskTimeout,
 	}
+}
+
+// WithUserTaskTimeout overrides the per-user execution timeout (must be > 0).
+func (w *DailyMenuCronWorker) WithUserTaskTimeout(timeout time.Duration) *DailyMenuCronWorker {
+	if timeout > 0 {
+		w.userTaskTimeout = timeout
+	}
+	return w
 }
 
 // NextDailyTarget tính thời điểm targetHour:targetMinute tiếp theo tính từ mốc now.
@@ -90,6 +108,15 @@ func (w *DailyMenuCronWorker) Start(ctx context.Context) error {
 	)
 
 	go func() {
+		defer func() {
+			if r := recover(); r != nil {
+				slog.ErrorContext(ctx, "Panic recovered in DailyMenuCronWorker loop",
+					slog.Any("panic", r),
+					slog.String("stack", string(debug.Stack())),
+				)
+			}
+		}()
+
 		for {
 			duration := w.DurationUntilNextRun(time.Now())
 			slog.InfoContext(ctx, "DailyMenuCronWorker waiting for next run",
@@ -99,7 +126,7 @@ func (w *DailyMenuCronWorker) Start(ctx context.Context) error {
 			timer := time.NewTimer(duration)
 			select {
 			case <-timer.C:
-				_, _, _ = w.RunOnce(ctx)
+				w.safeRunOnce(ctx)
 			case <-w.stopChan:
 				timer.Stop()
 				return
@@ -111,6 +138,18 @@ func (w *DailyMenuCronWorker) Start(ctx context.Context) error {
 	}()
 
 	return nil
+}
+
+func (w *DailyMenuCronWorker) safeRunOnce(ctx context.Context) {
+	defer func() {
+		if r := recover(); r != nil {
+			slog.ErrorContext(ctx, "Panic recovered in DailyMenuCronWorker.RunOnce",
+				slog.Any("panic", r),
+				slog.String("stack", string(debug.Stack())),
+			)
+		}
+	}()
+	_, _, _ = w.RunOnce(ctx)
 }
 
 // RunOnce lấy danh sách user hoạt động và sinh thực đơn song song với semaphore pool thông qua coordinator.
@@ -128,9 +167,11 @@ func (w *DailyMenuCronWorker) RunOnce(ctx context.Context) (successCount, failur
 	}
 
 	targetDate := time.Now().Format("2006-01-02")
-	activeUserIDs, err := w.coordinator.EnsureTaskSet(ctx, "daily_menu", targetDate, func() ([]string, error) {
-		return w.planRepo.FindActiveUserIDs(ctx, activeUserWithinDays)
+	ensureCtx, ensureCancel := context.WithTimeout(ctx, defaultCoordOpTimeout)
+	activeUserIDs, err := w.coordinator.EnsureTaskSet(ensureCtx, "daily_menu", targetDate, func() ([]string, error) {
+		return w.planRepo.FindActiveUserIDs(ensureCtx, activeUserWithinDays)
 	})
+	ensureCancel()
 	if err != nil {
 		slog.ErrorContext(ctx, "Failed to get active users in DailyMenuCronWorker", slog.String("error", err.Error()))
 		return 0, 0, err
@@ -156,10 +197,31 @@ func (w *DailyMenuCronWorker) RunOnce(ctx context.Context) (successCount, failur
 		semaphore <- struct{}{}
 
 		go func(uid string) {
+			var claimed bool
 			defer wg.Done()
 			defer func() { <-semaphore }()
+			defer func() {
+				if r := recover(); r != nil {
+					slog.ErrorContext(ctx, "Panic recovered in DailyMenuCronWorker user task",
+						slog.String("user_id", uid),
+						slog.Any("panic", r),
+						slog.String("stack", string(debug.Stack())),
+					)
+					mu.Lock()
+					failCount++
+					mu.Unlock()
+					if claimed {
+						relCtx, relCancel := context.WithTimeout(context.WithoutCancel(ctx), defaultCoordOpTimeout)
+						_ = w.coordinator.ReleaseUserLock(relCtx, "daily_menu", targetDate, uid)
+						relCancel()
+					}
+				}
+			}()
 
-			claimed, claimErr := w.coordinator.TryClaimUser(ctx, "daily_menu", targetDate, uid, 5*time.Minute)
+			claimCtx, claimCancel := context.WithTimeout(ctx, defaultCoordOpTimeout)
+			var claimErr error
+			claimed, claimErr = w.coordinator.TryClaimUser(claimCtx, "daily_menu", targetDate, uid, defaultUserLockTTL)
+			claimCancel()
 			if claimErr != nil {
 				slog.ErrorContext(ctx, "Failed to claim daily menu task for user",
 					slog.String("user_id", uid),
@@ -172,20 +234,25 @@ func (w *DailyMenuCronWorker) RunOnce(ctx context.Context) (successCount, failur
 				return
 			}
 
-			_, genErr := w.todayPlan.Handle(ctx, uid)
+			taskCtx, taskCancel := context.WithTimeout(ctx, w.userTaskTimeout)
+			_, genErr := w.todayPlan.Handle(taskCtx, uid)
+			taskCancel()
+
+			coordCtx, coordCancel := context.WithTimeout(context.WithoutCancel(ctx), defaultCoordOpTimeout)
+			defer coordCancel()
 
 			mu.Lock()
 			switch {
 			case errors.Is(genErr, command.ErrProfileNotReadyForMenu):
 				// Nothing real to build from: done for today, never a menu from assumed numbers.
-				_ = w.coordinator.CompleteUser(ctx, "daily_menu", targetDate, uid)
+				_ = w.coordinator.CompleteUser(coordCtx, "daily_menu", targetDate, uid)
 			case genErr != nil:
 				failCount++
 				slog.ErrorContext(ctx, "Failed to generate daily plan for user", slog.String("user_id", uid), slog.String("error", genErr.Error()))
-				_ = w.coordinator.ReleaseUserLock(ctx, "daily_menu", targetDate, uid)
+				_ = w.coordinator.ReleaseUserLock(coordCtx, "daily_menu", targetDate, uid)
 			default:
 				successCount++
-				_ = w.coordinator.CompleteUser(ctx, "daily_menu", targetDate, uid)
+				_ = w.coordinator.CompleteUser(coordCtx, "daily_menu", targetDate, uid)
 			}
 			mu.Unlock()
 		}(userID)
@@ -203,5 +270,5 @@ func (w *DailyMenuCronWorker) RunOnce(ctx context.Context) (successCount, failur
 
 // Stop dừng cron worker.
 func (w *DailyMenuCronWorker) Stop() {
-	close(w.stopChan)
+	w.stopOnce.Do(func() { close(w.stopChan) })
 }
