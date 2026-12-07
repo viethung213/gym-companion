@@ -73,7 +73,10 @@ func setupTestDatabase(t *testing.T) (*sql.DB, *gorm.DB) {
 			published BOOLEAN DEFAULT 0,
 			published_at TIMESTAMP,
 			status TEXT NOT NULL,
-			locked_until TIMESTAMP
+			locked_until TIMESTAMP,
+			retry_count INTEGER NOT NULL DEFAULT 0,
+			max_retries INTEGER NOT NULL DEFAULT 3,
+			last_error TEXT
 		);
 
 		-- Ensure default User roles

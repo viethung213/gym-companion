@@ -102,10 +102,16 @@ func ensureTablesExist(db *gorm.DB) {
 		published_at TIMESTAMP WITH TIME ZONE,
 		created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
 		status VARCHAR(50) DEFAULT 'PENDING' NOT NULL,
-		locked_until TIMESTAMP WITH TIME ZONE
+		locked_until TIMESTAMP WITH TIME ZONE,
+		retry_count INT DEFAULT 0 NOT NULL,
+		max_retries INT DEFAULT 3 NOT NULL,
+		last_error TEXT
 	);`)
 	db.Exec("ALTER TABLE profile.outbox ADD COLUMN IF NOT EXISTS status VARCHAR(50) DEFAULT 'PENDING' NOT NULL;")
 	db.Exec("ALTER TABLE profile.outbox ADD COLUMN IF NOT EXISTS locked_until TIMESTAMP WITH TIME ZONE;")
+	db.Exec("ALTER TABLE profile.outbox ADD COLUMN IF NOT EXISTS retry_count INT DEFAULT 0 NOT NULL;")
+	db.Exec("ALTER TABLE profile.outbox ADD COLUMN IF NOT EXISTS max_retries INT DEFAULT 3 NOT NULL;")
+	db.Exec("ALTER TABLE profile.outbox ADD COLUMN IF NOT EXISTS last_error TEXT;")
 
 	db.Exec(`CREATE TABLE IF NOT EXISTS profile.outbox_log (
 		id UUID PRIMARY KEY,
