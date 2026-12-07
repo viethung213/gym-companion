@@ -57,7 +57,10 @@ func (m *mockUserSnapshotRepoForAds) GetByIDs(context.Context, []string) (map[st
 	return m.users, nil
 }
 func (m *mockUserSnapshotRepoForAds) Upsert(context.Context, *entity.UserSnapshot) error { return nil }
-func (m *mockUserSnapshotRepoForAds) UpdateRole(context.Context, string, string) error   { return nil }
+func (m *mockUserSnapshotRepoForAds) UpsertIdentity(context.Context, string, string, string) error {
+	return nil
+}
+func (m *mockUserSnapshotRepoForAds) UpdateRole(context.Context, string, string) error { return nil }
 func (m *mockUserSnapshotRepoForAds) UpdateFollowCounts(context.Context, string, string, int) error {
 	return nil
 }

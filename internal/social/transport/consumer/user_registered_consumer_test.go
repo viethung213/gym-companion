@@ -37,6 +37,13 @@ func (m *mockSnapshotRepoForUserRegistered) Upsert(ctx context.Context, user *en
 	return nil
 }
 
+func (m *mockSnapshotRepoForUserRegistered) UpsertIdentity(
+	_ context.Context,
+	userID, fullName, avatarURL string,
+) error {
+	return nil
+}
+
 func (m *mockSnapshotRepoForUserRegistered) UpdateRole(ctx context.Context, userID, newRole string) error {
 	if u, ok := m.users[userID]; ok {
 		u.UpdateRole(newRole)

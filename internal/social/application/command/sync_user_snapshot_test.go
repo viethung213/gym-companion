@@ -48,3 +48,39 @@ func TestSyncUserSnapshotHandler(t *testing.T) {
 		t.Errorf("expected error on empty user id, got nil")
 	}
 }
+
+func TestSyncUserSnapshotHandler_HandleIdentityPreservesRoleAndAvatar(t *testing.T) {
+	repo := &mockUserSnapshotRepo{users: make(map[string]*entity.UserSnapshot)}
+	tx := &mockTxManager{}
+	handler := NewSyncUserSnapshotHandler(repo, tx)
+
+	// Seed a brand user with custom avatar.
+	if err := handler.Handle(context.Background(), SyncUserSnapshotCommand{
+		UserID:    "brand-1",
+		FullName:  "FitBrand",
+		AvatarURL: "https://cdn.example.com/brand.png",
+		Role:      "brand",
+	}); err != nil {
+		t.Fatalf("seed brand user: %v", err)
+	}
+
+	// Update identity with empty avatar — must keep brand role and custom avatar.
+	if err := handler.HandleIdentity(context.Background(), SyncUserIdentityCommand{
+		UserID:    "brand-1",
+		FullName:  "FitBrand Official",
+		AvatarURL: "",
+	}); err != nil {
+		t.Fatalf("HandleIdentity failed: %v", err)
+	}
+
+	got, _ := repo.GetByID(context.Background(), "brand-1")
+	if got.Role() != "brand" {
+		t.Errorf("got role %q, want %q", got.Role(), "brand")
+	}
+	if got.FullName() != "FitBrand Official" {
+		t.Errorf("got fullName %q, want %q", got.FullName(), "FitBrand Official")
+	}
+	if got.AvatarURL() != "https://cdn.example.com/brand.png" {
+		t.Errorf("got avatarURL %q, want %q", got.AvatarURL(), "https://cdn.example.com/brand.png")
+	}
+}

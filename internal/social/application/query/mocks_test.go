@@ -3,6 +3,7 @@ package query
 import (
 	"context"
 	"slices"
+	"time"
 
 	"github.com/viethung213/gym-companion/internal/social/domain/aggregate"
 	"github.com/viethung213/gym-companion/internal/social/domain/entity"
@@ -38,6 +39,17 @@ func (m *mockUserSnapshotRepo) Upsert(ctx context.Context, user *entity.UserSnap
 		m.users = make(map[string]*entity.UserSnapshot)
 	}
 	m.users[user.ID()] = user
+	return nil
+}
+
+func (m *mockUserSnapshotRepo) UpsertIdentity(
+	_ context.Context,
+	userID, fullName, avatarURL string,
+) error {
+	if m.users == nil {
+		m.users = make(map[string]*entity.UserSnapshot)
+	}
+	m.users[userID] = entity.NewUserSnapshot(userID, fullName, avatarURL, "user", time.Now().UTC())
 	return nil
 }
 

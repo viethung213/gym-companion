@@ -100,6 +100,54 @@ func (r *GormUserSnapshotRepository) Upsert(ctx context.Context, user *entity.Us
 	return nil
 }
 
+// UpsertIdentity inserts a new user snapshot with default role "user" or updates only
+// identity fields (full_name, avatar_url) on conflict, never overwriting the existing role.
+func (r *GormUserSnapshotRepository) UpsertIdentity(
+	ctx context.Context,
+	userID, fullName, avatarURL string,
+) error {
+	if userID == "" {
+		return nil
+	}
+
+	now := time.Now().UTC()
+	trimmedName := strings.TrimSpace(fullName)
+	trimmedAvatar := strings.TrimSpace(avatarURL)
+
+	insertAvatar := trimmedAvatar
+	if insertAvatar == "" {
+		insertAvatar = entity.DefaultAvatarURL
+	}
+
+	m := &SocialUserModel{
+		ID:        userID,
+		FullName:  trimmedName,
+		AvatarURL: insertAvatar,
+		Role:      "user",
+		UpdatedAt: now,
+	}
+
+	updates := map[string]any{
+		"updated_at": gorm.Expr("EXCLUDED.updated_at"),
+	}
+	if trimmedName != "" {
+		updates["full_name"] = gorm.Expr("EXCLUDED.full_name")
+	}
+	if trimmedAvatar != "" {
+		updates["avatar_url"] = gorm.Expr("EXCLUDED.avatar_url")
+	}
+
+	err := GetDB(ctx, r.db).Clauses(clause.OnConflict{
+		Columns:   []clause.Column{{Name: "id"}},
+		DoUpdates: clause.Assignments(updates),
+	}).Create(m).Error
+	if err != nil {
+		return fmt.Errorf("upsert social user identity: %w", err)
+	}
+
+	return nil
+}
+
 func (r *GormUserSnapshotRepository) UpdateRole(ctx context.Context, userID, newRole string) error {
 	if userID == "" || newRole == "" {
 		return nil
