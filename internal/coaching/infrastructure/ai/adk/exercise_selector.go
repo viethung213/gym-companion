@@ -11,11 +11,11 @@ import (
 )
 
 const (
-	defaultMuscleQuota   = 3
+	defaultMuscleQuota   = 5
 	preferredMuscleQuota = 8
 
 	generalBucket         = "General"
-	recoveryPerMuscleCap  = 3
+	recoveryPerMuscleCap  = 5
 	recoveryGeneralCap    = 6
 	movementTypeCompound  = "Compound"
 	movementTypeAccessory = "Accessory"
@@ -76,8 +76,19 @@ func filterEligibleExercises(exercises []port.Exercise, athlete *service.Athlete
 		eligible = append(eligible, c)
 	}
 
+	preferGuidedForBeginner := athlete != nil &&
+		athlete.Level == taxonomy.LevelBeginner &&
+		hasGuidedEquipment(athlete.Equipment)
+
 	sort.SliceStable(eligible, func(i, j int) bool {
-		return guidedRank(&eligible[i]) < guidedRank(&eligible[j])
+		gi, gj := guidedRank(&eligible[i]), guidedRank(&eligible[j])
+		if gi != gj {
+			return gi < gj
+		}
+		if preferGuidedForBeginner {
+			return beginnerEquipmentRank(&eligible[i]) < beginnerEquipmentRank(&eligible[j])
+		}
+		return false
 	})
 	return eligible
 }
@@ -88,6 +99,24 @@ func guidedRank(c *candidate) int {
 		return 1
 	}
 	return 0
+}
+
+// beginnerEquipmentRank moves BODY_ONLY behind equipment-based exercises for
+// beginners who have machines or cables, without excluding bodyweight moves.
+func beginnerEquipmentRank(c *candidate) int {
+	if c.traits.IsBodyweight() {
+		return 1
+	}
+	return 0
+}
+
+func hasGuidedEquipment(equipment []taxonomy.Equipment) bool {
+	for _, eq := range equipment {
+		if eq == taxonomy.EquipmentMachine || eq == taxonomy.EquipmentCable {
+			return true
+		}
+	}
+	return false
 }
 
 // selectMainCandidates groups main work (every category but STRETCHING) by
@@ -109,6 +138,9 @@ func selectMainCandidates(
 		preferred[m] = true
 	}
 
+	byGroup := make(map[string][]candidate)
+	var groupOrder []string
+
 	for i := range eligible {
 		c := &eligible[i]
 		if c.traits.IsWarmUpCoolDown() {
@@ -120,26 +152,76 @@ func selectMainCandidates(
 			continue
 		}
 
+		group := string(c.traits.PrimaryMuscle)
+		if _, exists := byGroup[group]; !exists {
+			groupOrder = append(groupOrder, group)
+		}
+		byGroup[group] = append(byGroup[group], *c)
+	}
+
+	for _, group := range groupOrder {
 		quota := defaultMuscleQuota
-		if isPreferred {
+		if preferred[taxonomy.MuscleGroup(group)] {
 			quota = preferredMuscleQuota
 		}
-		group := string(c.traits.PrimaryMuscle)
-		if len(candidates[group]) >= quota {
-			continue
+		picked := pickDiversified(byGroup[group], quota)
+		for i := range picked {
+			c := &picked[i]
+			candidates[group] = append(candidates[group], buildExerciseTuple(c, mainMovementType(c)))
+			activeMuscles[group] = true
+			recordLimit(c, limits)
 		}
-
-		candidates[group] = append(candidates[group], buildExerciseTuple(c, mainMovementType(c)))
-		activeMuscles[group] = true
-		recordLimit(c, limits)
 	}
 
 	return candidates, activeMuscles
 }
 
+// pickDiversified selects up to quota candidates by round-robin across
+// (movementType, equipment) sub-buckets in first-seen order so a muscle group
+// is not filled by repetitive variations from the top of the catalog.
+func pickDiversified(group []candidate, quota int) []candidate {
+	if len(group) <= quota {
+		return group
+	}
+	type bucketKey struct {
+		movement  string
+		equipment taxonomy.Equipment
+	}
+	buckets := make(map[bucketKey][]candidate)
+	var order []bucketKey
+	for i := range group {
+		c := group[i]
+		key := bucketKey{movement: mainMovementType(&c), equipment: c.traits.Equipment}
+		if _, exists := buckets[key]; !exists {
+			order = append(order, key)
+		}
+		buckets[key] = append(buckets[key], c)
+	}
+
+	picked := make([]candidate, 0, quota)
+	for round := 0; len(picked) < quota; round++ {
+		added := false
+		for _, key := range order {
+			items := buckets[key]
+			if round >= len(items) {
+				continue
+			}
+			picked = append(picked, items[round])
+			added = true
+			if len(picked) == quota {
+				break
+			}
+		}
+		if !added {
+			break
+		}
+	}
+	return picked
+}
+
 // selectRecoveryCandidates picks STRETCHING exercises for warm-ups and
-// cool-downs (docs/05 §8.4), bucketed by primary muscle when that muscle is
-// trained in main work and under "General" otherwise.
+// cool-downs (docs/05 §8.4), bucketed by primary muscle for muscles trained in
+// main work. Falls back to "General" only when no active muscle has a stretch.
 func selectRecoveryCandidates(
 	eligible []candidate,
 	activeMuscles map[string]bool,
@@ -151,16 +233,25 @@ func selectRecoveryCandidates(
 		if !c.traits.IsWarmUpCoolDown() {
 			continue
 		}
-
-		bucket, capLimit := generalBucket, recoveryGeneralCap
-		if muscle := string(c.traits.PrimaryMuscle); activeMuscles[muscle] {
-			bucket, capLimit = muscle, recoveryPerMuscleCap
-		}
-		if len(recovery[bucket]) >= capLimit {
+		muscle := string(c.traits.PrimaryMuscle)
+		if !activeMuscles[muscle] || len(recovery[muscle]) >= recoveryPerMuscleCap {
 			continue
 		}
-
-		recovery[bucket] = append(recovery[bucket], buildExerciseTuple(c, movementTypeStretch))
+		recovery[muscle] = append(recovery[muscle], buildExerciseTuple(c, movementTypeStretch))
+		recordLimit(c, limits)
+	}
+	if len(recovery) > 0 {
+		return recovery
+	}
+	for i := range eligible {
+		c := &eligible[i]
+		if !c.traits.IsWarmUpCoolDown() {
+			continue
+		}
+		if len(recovery[generalBucket]) >= recoveryGeneralCap {
+			break
+		}
+		recovery[generalBucket] = append(recovery[generalBucket], buildExerciseTuple(c, movementTypeStretch))
 		recordLimit(c, limits)
 	}
 	return recovery

@@ -45,6 +45,7 @@ type Profile struct {
 	WeightKg              float64
 	HeightCm              float64
 	Age                   int
+	Gender                string
 	ExperienceLevel       string
 	PrimaryGoal           string
 	AvailableEquipment    []taxonomy.Equipment

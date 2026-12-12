@@ -6,6 +6,7 @@ import (
 
 	"github.com/viethung213/gym-companion/internal/coaching/domain/roadmap"
 	"github.com/viethung213/gym-companion/internal/coaching/domain/service"
+	"github.com/viethung213/gym-companion/internal/coaching/domain/taxonomy"
 )
 
 const (
@@ -86,6 +87,54 @@ func (v *planValidator) fitRecordLoad(ex *PrescribedExercise) string {
 	ex.TargetWeightKg = math.Floor(ceiling*2) / 2
 	return fmt.Sprintf("target_weight_kg %.1f is more than 30%% above the athlete's record %.1f kg; set to %.1f",
 		w, baseline, ex.TargetWeightKg)
+}
+
+const (
+	beginnerUnrecordedLoadFactor     = 0.30
+	intermediateUnrecordedLoadFactor = 1.00
+	isolationLoadScale               = 0.50
+)
+
+// fitUnrecordedLoad lowers an unrecorded exercise's load to a level- and
+// mechanic-aware bodyweight cap, like fitRecordLoad: a few overly ambitious
+// guesses fit in-place without costing an extra model call, while widespread
+// breaches go back to the generator via splitFitted. Athletes with no level
+// set fall through to clampLoad's 1.5x bodyweight rule.
+func (v *planValidator) fitUnrecordedLoad(ex *PrescribedExercise, traits *service.ExerciseTraits) string {
+	if v.loads == nil || v.loads.bodyWeightKg <= 0 || ex.TargetWeightKg <= 0 {
+		return ""
+	}
+	if v.loads.baselines[ex.ExerciseID] > 0 {
+		return ""
+	}
+	if v.athlete == nil || v.athlete.Level == "" {
+		return ""
+	}
+	factor := unrecordedLoadFactor(v.athlete.Level, traits)
+	ceiling := math.Floor(v.loads.bodyWeightKg*factor*2) / 2
+	if ceiling <= 0 || ex.TargetWeightKg <= ceiling {
+		return ""
+	}
+	w := ex.TargetWeightKg
+	ex.TargetWeightKg = ceiling
+	return fmt.Sprintf("target_weight_kg %.1f exceeds %.1f kg (%.2f× bodyweight for %s without a record); set to %.1f",
+		w, ceiling, factor, v.athlete.Level, ceiling)
+}
+
+func unrecordedLoadFactor(level taxonomy.Level, traits *service.ExerciseTraits) float64 {
+	var factor float64
+	switch level {
+	case taxonomy.LevelBeginner:
+		factor = beginnerUnrecordedLoadFactor
+	case taxonomy.LevelIntermediate:
+		factor = intermediateUnrecordedLoadFactor
+	default:
+		factor = roadmap.UnrecordedLoadFactor
+	}
+	if traits != nil && traits.Mechanic == taxonomy.MechanicIsolation {
+		factor *= isolationLoadScale
+	}
+	return factor
 }
 
 // splitFitted separates what the validator fixed itself from what the model
