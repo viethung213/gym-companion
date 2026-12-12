@@ -124,42 +124,87 @@ func TestFitDeloadVolume_NoCutWithinTheAllowance(t *testing.T) {
 	}
 }
 
-// A fatigue deload keeps 70% of each session's sets: 10 becomes 7, cut from
-// the largest lines. The DELOAD week is already unloaded and stays as it is.
-func TestUnloadUpcoming_CutsNonDeloadWeeksOnly(t *testing.T) {
-	rm := deloadFixture(t, 0, [][]int32{{2, 2}}, []SessionPlanStatus{SessionPlanStatusPending})
-	s, _ := rm.FindSession("peak")
-	s.info.Prescription.MainExercises = []PrescribedExercise{
-		{ExerciseID: "a", TargetSets: 4, TargetReps: 8, TargetRPE: 8},
-		{ExerciseID: "b", TargetSets: 3, TargetReps: 8, TargetRPE: 8},
-		{ExerciseID: "c", TargetSets: 3, TargetReps: 8, TargetRPE: 8},
+func TestRoadmap_DeloadNextWeek_OnlyNextWeekAndSkipsEased(t *testing.T) {
+	rm := scheduleFixture(t)
+	rm.weeks[1].info.Phase = PhaseOverload // band.Min = 7
+	rm.weeks[2].info.Phase = PhasePeak     // band.Min = 8
+	rm.weeks[3].info.Phase = PhaseDeload
+
+	addEasable(t, rm, 1, "w2-normal", time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC), []PrescribedExercise{
+		{ExerciseID: "bb", TargetSets: 4, TargetReps: 8, TargetWeight: 60, TargetRPE: 7.5},
+		{ExerciseID: "inj", TargetSets: 3, TargetReps: 8, TargetWeight: 40, TargetRPE: 5.5},
+	})
+	addEasable(t, rm, 1, "w2-eased", time.Date(2026, 12, 3, 0, 0, 0, 0, time.UTC), []PrescribedExercise{
+		{ExerciseID: "bb", TargetSets: 3, TargetReps: 8, TargetWeight: 50, TargetRPE: 7},
+	})
+	w2Eased, _ := rm.FindSession("w2-eased")
+	easedAt := beforeTheBlock()
+	w2Eased.info.EasedAt = &easedAt
+
+	addEasable(t, rm, 2, "w3-peak", time.Date(2026, 12, 8, 0, 0, 0, 0, time.UTC), []PrescribedExercise{
+		{ExerciseID: "bb", TargetSets: 4, TargetReps: 6, TargetWeight: 65, TargetRPE: 8.5},
+	})
+
+	eased, err := rm.DeloadNextWeek(0.7, 0.9, map[string]float32{"bb": 2.5, "inj": 2.5}, beforeTheBlock())
+	if err != nil {
+		t.Fatalf("DeloadNextWeek: %v", err)
+	}
+	if len(eased) != 1 || eased[0] != "w2-normal" {
+		t.Fatalf("eased = %v, want only [w2-normal]", eased)
 	}
 
-	cut, err := rm.UnloadUpcoming(map[string]int{"peak": 10, "dl1": 4}, 0.7, beforeTheBlock())
-	if err != nil {
-		t.Fatalf("UnloadUpcoming: %v", err)
+	m := mainsOf(rm, "w2-normal")
+	if m[0].TargetSets+m[1].TargetSets != 4 {
+		t.Errorf("w2-normal total sets = %d, want 4 (70%% of 7)", m[0].TargetSets+m[1].TargetSets)
 	}
-	if len(cut) != 1 || cut[0] != "peak" {
-		t.Errorf("cut %v, want only the PEAK session", cut)
+	if m[0].TargetWeight != 52.5 || m[0].TargetRPE != 7 {
+		t.Errorf("w2-normal bb = %.1f kg RPE %.1f, want 52.5 kg RPE 7.0", m[0].TargetWeight, m[0].TargetRPE)
 	}
-	if got := setsOf(t, rm, "peak"); !equalSets(got, []int32{2, 2, 3}) {
-		t.Errorf("PEAK sets = %v, want [2 2 3]", got)
+	if m[1].TargetRPE != 5.5 {
+		t.Errorf("w2-normal injured RPE = %.1f, want 5.5 (must not be raised to 7.0)", m[1].TargetRPE)
 	}
-	if got := setsOf(t, rm, "dl1"); !equalSets(got, []int32{2, 2}) {
-		t.Errorf("DELOAD sets = %v, want them untouched", got)
+	if got := setsOf(t, rm, "w2-eased"); !equalSets(got, []int32{3}) {
+		t.Errorf("already-eased w2-eased sets = %v, want untouched [3]", got)
+	}
+	if got := setsOf(t, rm, "w3-peak"); !equalSets(got, []int32{4}) {
+		t.Errorf("w3-peak sets = %v, want untouched [4] (only next week deloaded)", got)
 	}
 }
 
-// A model that already cut deeper than asked, and a session the deload did
-// not see before, are left as they are.
-func TestUnloadUpcoming_LeavesDeepEnoughAndUnknownSessions(t *testing.T) {
-	rm := deloadFixture(t, 3, nil, nil)
+func TestRoadmap_DeloadNextWeek_SkipsFinishedAndDeloadOnlyWeeks(t *testing.T) {
+	rm := scheduleFixture(t)
+	rm.weeks[1].info.Phase = PhaseOverload
+	rm.weeks[2].info.Phase = PhasePeak
+	rm.weeks[3].info.Phase = PhaseDeload
 
-	cut, err := rm.UnloadUpcoming(map[string]int{"peak": 6}, 0.7, beforeTheBlock())
-	if err != nil || len(cut) != 0 {
-		t.Fatalf("cut %v err %v, want nothing (3 <= 4)", cut, err)
+	// Week 2 already completed, week 3 PEAK pending, week 4 DELOAD pending.
+	addSession(t, rm, 1, "w2-done", time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC), "17:30-19:00", SessionPlanStatusCompleted)
+	addEasable(t, rm, 2, "w3-peak", time.Date(2026, 12, 8, 0, 0, 0, 0, time.UTC), []PrescribedExercise{
+		{ExerciseID: "bb", TargetSets: 4, TargetReps: 6, TargetWeight: 60, TargetRPE: 8.5},
+	})
+	addEasable(t, rm, 3, "w4-dl", time.Date(2026, 12, 15, 0, 0, 0, 0, time.UTC), []PrescribedExercise{
+		{ExerciseID: "bb", TargetSets: 2, TargetReps: 6, TargetWeight: 45, TargetRPE: 5.5},
+	})
+
+	eased, err := rm.DeloadNextWeek(0.7, 0.9, map[string]float32{"bb": 2.5}, beforeTheBlock())
+	if err != nil {
+		t.Fatalf("DeloadNextWeek: %v", err)
 	}
-	if cut, _ = rm.UnloadUpcoming(map[string]int{}, 0.7, beforeTheBlock()); len(cut) != 0 {
-		t.Errorf("cut %v, want nothing for an unknown session", cut)
+	if len(eased) != 1 || eased[0] != "w3-peak" {
+		t.Fatalf("eased = %v, want [w3-peak] (skipped finished week 2, left week 4 DELOAD)", eased)
+	}
+	if got := setsOf(t, rm, "w4-dl"); !equalSets(got, []int32{2}) {
+		t.Errorf("w4-dl sets = %v, want untouched [2]", got)
+	}
+
+	// When only the DELOAD week remains pending, DeloadNextWeek returns nothing.
+	rmOnlyDeload := scheduleFixture(t)
+	rmOnlyDeload.weeks[3].info.Phase = PhaseDeload
+	addEasable(t, rmOnlyDeload, 3, "w4-only", time.Date(2026, 12, 15, 0, 0, 0, 0, time.UTC), []PrescribedExercise{
+		{ExerciseID: "bb", TargetSets: 2, TargetReps: 6, TargetWeight: 45, TargetRPE: 5.5},
+	})
+	eased2, err := rmOnlyDeload.DeloadNextWeek(0.7, 0.9, map[string]float32{"bb": 2.5}, beforeTheBlock())
+	if err != nil || len(eased2) != 0 {
+		t.Errorf("only DELOAD week left: eased=%v err=%v, want empty", eased2, err)
 	}
 }

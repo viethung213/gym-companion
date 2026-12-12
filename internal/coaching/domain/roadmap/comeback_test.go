@@ -104,7 +104,10 @@ func TestEaseUpcoming_BodyweightKeepsRepsAndHolds(t *testing.T) {
 func TestEaseUpcoming_RPEToPhaseFloor(t *testing.T) {
 	rm := scheduleFixture(t)
 	rm.weeks[0].info.Phase = PhaseOverload
-	addEasable(t, rm, 0, "s1", day(26), setLines(3, 3))
+	addEasable(t, rm, 0, "s1", day(26), []PrescribedExercise{
+		{ExerciseID: "exa", TargetSets: 3, TargetReps: 8, TargetRPE: 8},
+		{ExerciseID: "exb", TargetSets: 3, TargetReps: 8, TargetRPE: 7.5},
+	})
 	s, _ := rm.FindSession("s1")
 	s.info.Prescription.WarmUps = []PrescribedExercise{{ExerciseID: "w", TargetSets: 2, TargetRPE: 3}}
 	s.info.Prescription.CoolDowns = []PrescribedExercise{{ExerciseID: "c", TargetSets: 1, TargetRPE: 2}}
@@ -120,6 +123,26 @@ func TestEaseUpcoming_RPEToPhaseFloor(t *testing.T) {
 	}
 	if p.WarmUps[0].TargetRPE != 3 || p.CoolDowns[0].TargetRPE != 2 || p.WarmUps[0].TargetSets != 2 {
 		t.Errorf("warm-up %+v / cool-down %+v changed", p.WarmUps[0], p.CoolDowns[0])
+	}
+}
+
+func TestEaseUpcoming_DoesNotRaiseInjuryCappedRPE(t *testing.T) {
+	rm := scheduleFixture(t)
+	rm.weeks[0].info.Phase = PhaseOverload // band.Min = 7
+	addEasable(t, rm, 0, "s1", day(26), []PrescribedExercise{
+		{ExerciseID: "normal", TargetSets: 3, TargetReps: 8, TargetWeight: 40, TargetRPE: 8},
+		{ExerciseID: "injured", TargetSets: 3, TargetReps: 8, TargetWeight: 40, TargetRPE: 5},
+	})
+
+	if _, err := rm.EaseUpcoming(map[string]float32{"normal": 2.5, "injured": 2.5}, comebackNow()); err != nil {
+		t.Fatal(err)
+	}
+	m := mainsOf(rm, "s1")
+	if m[0].TargetRPE != 7 {
+		t.Errorf("normal RPE = %v, want 7 (phase floor)", m[0].TargetRPE)
+	}
+	if m[1].TargetRPE != 5 {
+		t.Errorf("injured RPE = %v, want 5 (must not be raised to phase floor 7)", m[1].TargetRPE)
 	}
 }
 

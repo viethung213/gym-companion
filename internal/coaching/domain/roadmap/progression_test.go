@@ -58,6 +58,11 @@ func TestProgressLine(t *testing.T) {
 		{"light 20s: one step up, back to 15", line(3, 20, 6, 0), 2, 0, line(3, 15, 8, 0)},
 		{"13 reps climbs into 15-20", line(3, 13, 6, 0), 2, 0, line(3, 15, 6, 0)},
 		{"over the record ceiling: unchanged", line(3, 12, 50, 0), 2.5, 51, line(3, 12, 50, 0)},
+		{"already past ceiling (dumbbell step 2): clamped to 14 kg while reps climb", line(3, 10, 16, 0), 2, 15.6, line(3, 12, 14, 0)},
+		{"already past ceiling at top of band (dumbbell step 2): clamped to 14 kg", line(3, 12, 16, 0), 2, 15.6, line(3, 12, 14, 0)},
+		{"already past ceiling (barbell step 2.5): clamped to 15 kg", line(3, 12, 16, 0), 2.5, 15.6, line(3, 12, 15, 0)},
+		{"already past ceiling without step: fallback 0.5 kg clamp", line(3, 12, 16, 0), 0, 15.6, line(3, 12, 15.5, 0)},
+		{"ceiling below one step: fallback 0.5 kg clamp", line(3, 10, 3, 0), 2, 1.6, line(3, 12, 1.5, 0)},
 		{"no load step (bands): held at the top", line(3, 12, 5, 0), 0, 0, line(3, 12, 5, 0)},
 		{"loaded without reps: unchanged", line(3, 0, 20, 0), 2, 0, line(3, 0, 20, 0)},
 		{"bodyweight: +2 reps", line(3, 10, 0, 0), 0, 0, line(3, 12, 0, 0)},
@@ -157,5 +162,75 @@ func TestClearEased_SessionIsProgressedAgain(t *testing.T) {
 	}
 	if len(changed) != 1 || changed[0] != "peak" {
 		t.Errorf("changed %v, want peak progressed", changed)
+	}
+}
+
+func TestRoadmap_ClampUpcomingLoads(t *testing.T) {
+	rm := deloadFixture(t, 0, [][]int32{{2}}, []SessionPlanStatus{SessionPlanStatusPending})
+	peak, _ := rm.FindSession("peak")
+	peak.info.Prescription.MainExercises = []PrescribedExercise{
+		{ExerciseID: "db", TargetSets: 3, TargetReps: 10, TargetWeight: 16, TargetRPE: 8},
+		{ExerciseID: "bb", TargetSets: 3, TargetReps: 10, TargetWeight: 16, TargetRPE: 8},
+		{ExerciseID: "nostep", TargetSets: 3, TargetReps: 10, TargetWeight: 16, TargetRPE: 8},
+	}
+	eased := beforeTheBlock()
+	peak.info.EasedAt = &eased // even eased sessions must be clamped
+
+	dl1, _ := rm.FindSession("dl1")
+	dl1.info.Prescription.MainExercises = []PrescribedExercise{
+		{ExerciseID: "db", TargetSets: 2, TargetReps: 10, TargetWeight: 16, TargetRPE: 5.5},
+	}
+
+	ceilings := map[string]float32{"db": 15.6, "bb": 15.6, "nostep": 15.6}
+	steps := map[string]float32{"db": 2, "bb": 2.5}
+
+	changed, err := rm.ClampUpcomingLoads(ceilings, steps, beforeTheBlock())
+	if err != nil {
+		t.Fatalf("ClampUpcomingLoads: %v", err)
+	}
+	if len(changed) != 2 {
+		t.Fatalf("changed = %v, want both peak (eased) and dl1 (DELOAD)", changed)
+	}
+	pm := peak.Info().Prescription.MainExercises
+	if pm[0].TargetWeight != 14 || pm[1].TargetWeight != 15 || pm[2].TargetWeight != 15.5 {
+		t.Errorf("peak weights = %.1f / %.1f / %.1f, want 14.0 / 15.0 / 15.5",
+			pm[0].TargetWeight, pm[1].TargetWeight, pm[2].TargetWeight)
+	}
+	if got := dl1.Info().Prescription.MainExercises[0].TargetWeight; got != 14 {
+		t.Errorf("DELOAD weight = %.1f, want 14.0", got)
+	}
+}
+
+func TestRoadmap_ClampUpcomingLoads_EdgeCases(t *testing.T) {
+	rm := deloadFixture(t, 0, [][]int32{{2}, {2}}, []SessionPlanStatus{SessionPlanStatusCompleted, SessionPlanStatusPending})
+	peak, _ := rm.FindSession("peak")
+	peak.info.Prescription.MainExercises = []PrescribedExercise{
+		{ExerciseID: "exact", TargetSets: 3, TargetReps: 10, TargetWeight: 15.6, TargetRPE: 8},
+		{ExerciseID: "bw", TargetSets: 3, TargetReps: 12, TargetWeight: 0, TargetRPE: 8},
+	}
+	dl1, _ := rm.FindSession("dl1") // COMPLETED: must never be modified
+	dl1.info.Prescription.MainExercises = []PrescribedExercise{
+		{ExerciseID: "db", TargetSets: 2, TargetReps: 10, TargetWeight: 20, TargetRPE: 5.5},
+	}
+	dl2, _ := rm.FindSession("dl2") // PENDING: at exact ceiling
+	dl2.info.Prescription.MainExercises = []PrescribedExercise{
+		{ExerciseID: "exact", TargetSets: 2, TargetReps: 10, TargetWeight: 15.6, TargetRPE: 5.5},
+	}
+
+	// Nil ceilings is a safe no-op.
+	if changed, err := rm.ClampUpcomingLoads(nil, nil, beforeTheBlock()); err != nil || len(changed) != 0 {
+		t.Fatalf("nil ceilings: changed=%v err=%v, want no-op", changed, err)
+	}
+
+	ceilings := map[string]float32{"exact": 15.6, "bw": 10, "db": 15.6}
+	changed, err := rm.ClampUpcomingLoads(ceilings, map[string]float32{"db": 2}, beforeTheBlock())
+	if err != nil {
+		t.Fatalf("ClampUpcomingLoads: %v", err)
+	}
+	if len(changed) != 0 {
+		t.Errorf("changed = %v, want none (exact ceiling, bodyweight, and completed sessions untouched)", changed)
+	}
+	if got := dl1.Info().Prescription.MainExercises[0].TargetWeight; got != 20 {
+		t.Errorf("completed session weight = %.1f, want untouched 20.0", got)
 	}
 }

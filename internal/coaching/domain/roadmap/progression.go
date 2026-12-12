@@ -2,6 +2,7 @@ package roadmap
 
 import (
 	"fmt"
+	"math"
 	"time"
 
 	"github.com/viethung213/gym-companion/internal/coaching/domain/taxonomy"
@@ -74,7 +75,22 @@ func ProgressLine(from *PrescribedExercise, loadStep, ceilingKg float32) Prescri
 			line.TargetWeight, line.TargetReps = next, rng.Min
 		}
 	}
+	line.TargetWeight = clampWeightToStep(line.TargetWeight, ceilingKg, loadStep)
 	return line
+}
+
+// clampWeightToStep lowers weight to at most ceilingKg, snapping down to a
+// real loadStep multiple when known and ceilingKg >= loadStep; otherwise falls
+// back to 0.5 kg increments.
+func clampWeightToStep(weight, ceilingKg, loadStep float32) float32 {
+	if ceilingKg <= 0 || weight <= ceilingKg {
+		return weight
+	}
+	if loadStep > 0 && ceilingKg >= loadStep {
+		steps := math.Floor(float64(ceilingKg)/float64(loadStep) + 1e-9)
+		return float32(steps) * loadStep
+	}
+	return float32(math.Floor(float64(ceilingKg)*2+1e-9) / 2)
 }
 
 // stepLoad is the load one step up, or false when the load cannot be stepped
@@ -171,4 +187,41 @@ func progressLines(lines, prev []PrescribedExercise, rules map[string]LineProgre
 		}
 	}
 	return changed
+}
+
+// ClampUpcomingLoads lowers any main-exercise weight that exceeds its ceiling
+// across every upcoming PENDING session (including DELOAD weeks, already-eased
+// sessions, and injury-limited exercises) so guardrail BR-AC-02 is respected
+// even when adaptation runs without the model validator.
+func (r *Roadmap) ClampUpcomingLoads(ceilings, loadSteps map[string]float32, now time.Time) ([]string, error) {
+	if len(ceilings) == 0 {
+		return nil, nil
+	}
+	upcoming := r.UpcomingPendingSessions(now)
+	changed := make([]string, 0, len(upcoming))
+	for _, s := range upcoming {
+		p := copyPrescription(s.info.Prescription)
+		sessionChanged := false
+		for i := range p.MainExercises {
+			line := &p.MainExercises[i]
+			ceil := ceilings[line.ExerciseID]
+			if ceil <= 0 || line.TargetWeight <= ceil {
+				continue
+			}
+			clamped := clampWeightToStep(line.TargetWeight, ceil, loadSteps[line.ExerciseID])
+			if clamped != line.TargetWeight {
+				line.TargetWeight = clamped
+				sessionChanged = true
+			}
+		}
+		if !sessionChanged {
+			continue
+		}
+		info := s.Info()
+		if err := s.RewritePrescription(p, info.TargetMuscleGroups, info.Reasoning, now); err != nil {
+			return changed, fmt.Errorf("clamp loads of session %s: %w", s.ID(), err)
+		}
+		changed = append(changed, s.ID())
+	}
+	return changed, nil
 }
