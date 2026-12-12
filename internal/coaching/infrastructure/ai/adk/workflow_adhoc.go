@@ -23,7 +23,7 @@ func (c *CoachingContextAgent) buildSuggestAdHocAgent(_ context.Context) (agent.
 			slog.InfoContext(nodeCtx, "[adhoc_trace] start suggest_adhoc_node", slog.String("user_id", userID))
 
 			fetchStart := time.Now()
-			coachInput, fetchErr := workflow.RunNode[CoachInput](nodeCtx, c.fetchNode, userID)
+			coachInput, prefetchedCatalog, fetchErr := c.fetchAthleteContext(nodeCtx, userID)
 			slog.InfoContext(nodeCtx, "[adhoc_trace] fetch_node completed",
 				slog.Int64("fetch_ms", time.Since(fetchStart).Milliseconds()),
 				slog.Int("muscle_groups", len(coachInput.AvailableExercises)),
@@ -82,7 +82,7 @@ func (c *CoachingContextAgent) buildSuggestAdHocAgent(_ context.Context) (agent.
 					}
 
 					prefetchStart := time.Now()
-					if refreshErr := c.applyAdHocIntent(nodeCtx, &coachInput, intent); refreshErr != nil {
+					if refreshErr := c.applyAdHocIntent(nodeCtx, &coachInput, intent, prefetchedCatalog); refreshErr != nil {
 						return nil, refreshErr
 					}
 					slog.InfoContext(nodeCtx, "[adhoc_trace] adhoc candidates rebuilt",
@@ -135,12 +135,17 @@ func (c *CoachingContextAgent) buildSuggestAdHocAgent(_ context.Context) (agent.
 // equipment when given, and the intent muscles as preferred. Injuries and
 // equipment are written into the input so the tools and the validator, which
 // rebuild the athlete from it, apply the same limits.
-func (c *CoachingContextAgent) applyAdHocIntent(ctx context.Context, in *CoachInput, intent *adHocIntent) error {
+func (c *CoachingContextAgent) applyAdHocIntent(
+	ctx context.Context,
+	in *CoachInput,
+	intent *adHocIntent,
+	prefetched []port.Exercise,
+) error {
 	in.Profile.ActiveInjuries = append(in.Profile.ActiveInjuries, injuryDTOs(intent.avoidInjuries())...)
 	if len(intent.Equipment) > 0 {
 		in.Profile.AvailableEquipment = codeStrings(intent.Equipment)
 	}
-	if c.catalog == nil {
+	if c.catalog == nil && len(prefetched) == 0 {
 		return nil
 	}
 
@@ -154,9 +159,13 @@ func (c *CoachingContextAgent) applyAdHocIntent(ctx context.Context, in *CoachIn
 			"coach_input", taxonomy.ParseMuscleGroup)
 	}
 
-	exList, err := c.catalog.SearchByFilter(ctx, &port.ExerciseFilter{Limit: catalogPrefetchLimit})
-	if err != nil {
-		return fmt.Errorf("search exercise catalog for ad-hoc session: %w", err)
+	exList := prefetched
+	if len(exList) == 0 {
+		var err error
+		exList, err = c.catalog.SearchByFilter(ctx, &port.ExerciseFilter{Limit: catalogPrefetchLimit})
+		if err != nil {
+			return fmt.Errorf("search exercise catalog for ad-hoc session: %w", err)
+		}
 	}
 	lists := buildCandidateLists(exList, &prefs, &athlete)
 	in.AvailableExercises = lists.main

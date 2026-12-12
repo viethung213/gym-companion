@@ -1,6 +1,7 @@
 package adk
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -16,96 +17,103 @@ import (
 	"google.golang.org/adk/v2/workflow"
 )
 
+func (c *CoachingContextAgent) fetchAthleteContext(ctx context.Context, rawUserID string) (CoachInput, []port.Exercise, error) {
+	userID := strings.TrimSpace(rawUserID)
+	if userID == "" || strings.ContainsAny(userID, " \t\n") {
+		return CoachInput{}, nil, fmt.Errorf("%w: user id %q is not a valid identifier",
+			ErrPlanGenerationFailed, rawUserID)
+	}
+
+	profile, getErr := c.profileReader.GetProfile(ctx, userID)
+	if getErr != nil {
+		return CoachInput{}, nil, fmt.Errorf("get profile: %w", getErr)
+	}
+
+	// Fetch all sessions in the recent 5 days and encode them into compact, explicit strings.
+	recent, getErr := c.sessionReader.GetRecentSessions(ctx, userID, time.Now().AddDate(0, 0, -5))
+	if getErr != nil {
+		return CoachInput{}, nil, fmt.Errorf("get recent sessions: %w", getErr)
+	}
+
+	slots := make([]WorkoutSlot, len(profile.AvailableSlots))
+	preferredTimes := make(map[string][]string)
+	for i, s := range profile.AvailableSlots {
+		slots[i] = WorkoutSlot{
+			DayOfWeek: int(s.DayOfWeek),
+			StartTime: s.StartTime,
+			EndTime:   s.EndTime,
+		}
+		dayKey := weekdayToCode(s.DayOfWeek)
+		timeSlotStr := s.StartTime
+		if s.EndTime != "" {
+			timeSlotStr += "-" + s.EndTime
+		}
+		preferredTimes[dayKey] = append(preferredTimes[dayKey], timeSlotStr)
+	}
+
+	now := time.Now().UTC()
+	adkSessions := make([]string, len(recent))
+	for i := range recent {
+		adkSessions[i] = formatRecentSession(&recent[i], now)
+	}
+
+	// Pre-fetch all PRs once (limit=0, no N+1) and group top 3 newest & strongest per muscle group.
+	var prs []port.PersonalRecordSummary
+	if c.sessionReader != nil {
+		if fetchedPRs, prErr := c.sessionReader.GetPersonalRecords(ctx, userID); prErr == nil {
+			prs = fetchedPRs
+		}
+	}
+
+	// Pre-select candidates with the shared eligibility rules (docs/05 §8.2-8.4):
+	// hard filters, main work per primary muscle, stretching for warm-up / cool-down.
+	athlete := profile.Athlete()
+	var lists candidateLists
+	var musclePRs map[string][]string
+	var exList []port.Exercise
+	if c.catalog != nil {
+		var searchErr error
+		exList, searchErr = c.catalog.SearchByFilter(ctx, &port.ExerciseFilter{Limit: catalogPrefetchLimit})
+		if searchErr != nil {
+			return CoachInput{}, nil, fmt.Errorf("search exercise catalog: %w", searchErr)
+		}
+		musclePRs = buildMusclePRs(exList, prs, 3)
+		lists = buildCandidateLists(exList, &candidatePrefs{
+			PreferredMuscles: profile.PreferredMuscleGroups,
+			PrimaryGoal:      profile.PrimaryGoal,
+		}, &athlete)
+	}
+
+	return CoachInput{
+		Flow:           FlowInitiate4Week,
+		CurrentTime:    time.Now().In(profile.Zone()).Format(time.RFC3339),
+		Timezone:       profile.Zone().String(),
+		OutputLanguage: i18n.ResolveForUser(ctx, profile.PreferredLocale).DisplayName(),
+		Profile: UserProfile{
+			UserID:                userID,
+			WeightKg:              profile.WeightKg,
+			ExperienceLevel:       profile.ExperienceLevel,
+			PrimaryGoal:           profile.PrimaryGoal,
+			AvailableEquipment:    codeStrings(profile.AvailableEquipment),
+			PreferredMuscleGroups: codeStrings(profile.PreferredMuscleGroups),
+			PreferredWorkoutTimes: preferredTimes,
+			AvailableSlots:        slots,
+			ActiveInjuries:        injuryDTOs(athlete.Injuries),
+		},
+		RecentSessions:     adkSessions,
+		MusclePRs:          musclePRs,
+		AvailableExercises: lists.main,
+		RecoveryExercises:  lists.recovery,
+		InjuryLimits:       lists.limits,
+	}, exList, nil
+}
+
 func (c *CoachingContextAgent) buildNodes() {
 	c.fetchNode = workflow.NewFunctionNode(
 		"fetch_profile_and_history",
 		func(nodeCtx agent.Context, rawUserID string) (CoachInput, error) {
-			userID := strings.TrimSpace(rawUserID)
-			if userID == "" || strings.ContainsAny(userID, " \t\n") {
-				return CoachInput{}, fmt.Errorf("%w: user id %q is not a valid identifier",
-					ErrPlanGenerationFailed, rawUserID)
-			}
-
-			profile, getErr := c.profileReader.GetProfile(nodeCtx, userID)
-			if getErr != nil {
-				return CoachInput{}, fmt.Errorf("get profile: %w", getErr)
-			}
-
-			// Fetch all sessions in the recent 5 days and encode them into compact, explicit strings.
-			recent, getErr := c.sessionReader.GetRecentSessions(nodeCtx, userID, time.Now().AddDate(0, 0, -5))
-			if getErr != nil {
-				return CoachInput{}, fmt.Errorf("get recent sessions: %w", getErr)
-			}
-
-			slots := make([]WorkoutSlot, len(profile.AvailableSlots))
-			preferredTimes := make(map[string][]string)
-			for i, s := range profile.AvailableSlots {
-				slots[i] = WorkoutSlot{
-					DayOfWeek: int(s.DayOfWeek),
-					StartTime: s.StartTime,
-					EndTime:   s.EndTime,
-				}
-				dayKey := weekdayToCode(s.DayOfWeek)
-				timeSlotStr := s.StartTime
-				if s.EndTime != "" {
-					timeSlotStr += "-" + s.EndTime
-				}
-				preferredTimes[dayKey] = append(preferredTimes[dayKey], timeSlotStr)
-			}
-
-			now := time.Now().UTC()
-			adkSessions := make([]string, len(recent))
-			for i := range recent {
-				adkSessions[i] = formatRecentSession(&recent[i], now)
-			}
-
-			// Pre-fetch all PRs once (limit=0, no N+1) and group top 3 newest & strongest per muscle group.
-			var prs []port.PersonalRecordSummary
-			if c.sessionReader != nil {
-				if fetchedPRs, prErr := c.sessionReader.GetPersonalRecords(nodeCtx, userID); prErr == nil {
-					prs = fetchedPRs
-				}
-			}
-
-			// Pre-select candidates with the shared eligibility rules (docs/05 §8.2-8.4):
-			// hard filters, main work per primary muscle, stretching for warm-up / cool-down.
-			athlete := profile.Athlete()
-			var lists candidateLists
-			var musclePRs map[string][]string
-			if c.catalog != nil {
-				exList, searchErr := c.catalog.SearchByFilter(nodeCtx, &port.ExerciseFilter{Limit: catalogPrefetchLimit})
-				if searchErr != nil {
-					return CoachInput{}, fmt.Errorf("search exercise catalog: %w", searchErr)
-				}
-				musclePRs = buildMusclePRs(exList, prs, 3)
-				lists = buildCandidateLists(exList, &candidatePrefs{
-					PreferredMuscles: profile.PreferredMuscleGroups,
-					PrimaryGoal:      profile.PrimaryGoal,
-				}, &athlete)
-			}
-
-			return CoachInput{
-				Flow:           FlowInitiate4Week,
-				CurrentTime:    time.Now().In(profile.Zone()).Format(time.RFC3339),
-				Timezone:       profile.Zone().String(),
-				OutputLanguage: i18n.ResolveForUser(nodeCtx, profile.PreferredLocale).DisplayName(),
-				Profile: UserProfile{
-					UserID:                userID,
-					WeightKg:              profile.WeightKg,
-					ExperienceLevel:       profile.ExperienceLevel,
-					PrimaryGoal:           profile.PrimaryGoal,
-					AvailableEquipment:    codeStrings(profile.AvailableEquipment),
-					PreferredMuscleGroups: codeStrings(profile.PreferredMuscleGroups),
-					PreferredWorkoutTimes: preferredTimes,
-					AvailableSlots:        slots,
-					ActiveInjuries:        injuryDTOs(athlete.Injuries),
-				},
-				RecentSessions:     adkSessions,
-				MusclePRs:          musclePRs,
-				AvailableExercises: lists.main,
-				RecoveryExercises:  lists.recovery,
-				InjuryLimits:       lists.limits,
-			}, nil
+			in, _, err := c.fetchAthleteContext(nodeCtx, rawUserID)
+			return in, err
 		},
 		workflow.NodeConfig{},
 	)

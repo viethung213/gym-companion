@@ -187,7 +187,7 @@ func TestApplyAdHocIntent_AvoidsRegionsLikeInjuries(t *testing.T) {
 		AvoidRegions: []taxonomy.JointRegion{taxonomy.JointRegionKnee},
 	}
 
-	if err := agent.applyAdHocIntent(context.Background(), &in, intent); err != nil {
+	if err := agent.applyAdHocIntent(context.Background(), &in, intent, nil); err != nil {
 		t.Fatalf("applyAdHocIntent: %v", err)
 	}
 
