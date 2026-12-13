@@ -579,6 +579,13 @@ func (v *planValidator) validateSession(
 				issues = append(issues, fittedLoc)
 				ex = *target
 			}
+			traits := catalogEx.Traits()
+			if fix := v.fitUnrecordedLoad(target, &traits); fix != "" {
+				fittedLoc := loc
+				fittedLoc.Reason, fittedLoc.Fitted = fix, true
+				issues = append(issues, fittedLoc)
+				ex = *target
+			}
 
 			// Numbers last: salvage keeps the line, clamped to every limit.
 			for _, reason := range v.clampLine(&ex, slot.name == "main_exercises", catalogEx.MeasurementType, sp, injuryCap) {

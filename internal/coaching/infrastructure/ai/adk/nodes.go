@@ -92,6 +92,7 @@ func (c *CoachingContextAgent) fetchAthleteContext(ctx context.Context, rawUserI
 		Profile: UserProfile{
 			UserID:                userID,
 			WeightKg:              profile.WeightKg,
+			Gender:                profile.Gender,
 			ExperienceLevel:       profile.ExperienceLevel,
 			PrimaryGoal:           profile.PrimaryGoal,
 			AvailableEquipment:    codeStrings(profile.AvailableEquipment),

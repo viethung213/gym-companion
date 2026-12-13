@@ -42,6 +42,7 @@ type DatedSlot struct {
 type UserProfile struct {
 	UserID                string              `json:"user_id"`
 	WeightKg              float64             `json:"weight_kg"`
+	Gender                string              `json:"gender,omitempty"`
 	ExperienceLevel       string              `json:"experience_level,omitempty"`
 	PrimaryGoal           string              `json:"primary_goal"`
 	AvailableEquipment    []string            `json:"available_equipment"`     // Equipment codes

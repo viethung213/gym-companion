@@ -92,6 +92,8 @@ func TestBuildCandidateLists(t *testing.T) {
 		exerciseOf("row-2", taxonomy.MuscleGroupLats, taxonomy.EquipmentCable, taxonomy.CategoryStrength),
 		exerciseOf("row-3", taxonomy.MuscleGroupLats, taxonomy.EquipmentCable, taxonomy.CategoryStrength),
 		exerciseOf("row-4", taxonomy.MuscleGroupLats, taxonomy.EquipmentCable, taxonomy.CategoryStrength),
+		exerciseOf("row-5", taxonomy.MuscleGroupLats, taxonomy.EquipmentCable, taxonomy.CategoryStrength),
+		exerciseOf("row-6", taxonomy.MuscleGroupLats, taxonomy.EquipmentCable, taxonomy.CategoryStrength),
 		exerciseOf("run", taxonomy.MuscleGroupQuadriceps, taxonomy.EquipmentBodyOnly, taxonomy.CategoryCardio),
 		stretch("chest-stretch", taxonomy.MuscleGroupChest),
 		stretch("calf-stretch", taxonomy.MuscleGroupCalves),
@@ -122,8 +124,8 @@ func TestBuildCandidateLists(t *testing.T) {
 	if got := ids(lists.recovery["CHEST"]); !reflect.DeepEqual(got, []string{"chest-stretch"}) {
 		t.Errorf("CHEST recovery = %v, want chest-stretch", got)
 	}
-	if got := ids(lists.recovery[generalBucket]); !reflect.DeepEqual(got, []string{"calf-stretch"}) {
-		t.Errorf("General recovery = %v, want calf-stretch", got)
+	if _, ok := lists.recovery[generalBucket]; ok {
+		t.Errorf("General recovery = %v, want empty when activeMuscles already have stretches", lists.recovery[generalBucket])
 	}
 	if !strings.Contains(lists.limits["dips"], "max RPE 7") || len(lists.limits) != 1 {
 		t.Errorf("limits = %v, want only dips at RPE 7", lists.limits)
@@ -133,6 +135,201 @@ func TestBuildCandidateLists(t *testing.T) {
 	if got := fatLoss.main["QUADRICEPS"]; len(got) != 1 || got[0][4] != movementTypeCardio {
 		t.Errorf("fat-loss QUADRICEPS = %v, want the cardio run", got)
 	}
+}
+
+func TestSelectMainCandidates_DiversifiedRoundRobin(t *testing.T) {
+	legExt := exerciseOf("leg-ext", taxonomy.MuscleGroupQuadriceps, taxonomy.EquipmentMachine, taxonomy.CategoryStrength)
+	legExt.Mechanic = taxonomy.MechanicIsolation
+
+	exercises := []port.Exercise{
+		exerciseOf("bb-lunge-1", taxonomy.MuscleGroupQuadriceps, taxonomy.EquipmentBarbell, taxonomy.CategoryStrength),
+		exerciseOf("bb-lunge-2", taxonomy.MuscleGroupQuadriceps, taxonomy.EquipmentBarbell, taxonomy.CategoryStrength),
+		exerciseOf("bb-lunge-3", taxonomy.MuscleGroupQuadriceps, taxonomy.EquipmentBarbell, taxonomy.CategoryStrength),
+		exerciseOf("bb-lunge-4", taxonomy.MuscleGroupQuadriceps, taxonomy.EquipmentBarbell, taxonomy.CategoryStrength),
+		exerciseOf("bb-lunge-5", taxonomy.MuscleGroupQuadriceps, taxonomy.EquipmentBarbell, taxonomy.CategoryStrength),
+		exerciseOf("leg-press", taxonomy.MuscleGroupQuadriceps, taxonomy.EquipmentMachine, taxonomy.CategoryStrength),
+		legExt,
+		exerciseOf("db-lunge", taxonomy.MuscleGroupQuadriceps, taxonomy.EquipmentDumbbell, taxonomy.CategoryStrength),
+		exerciseOf("cable-squat", taxonomy.MuscleGroupQuadriceps, taxonomy.EquipmentCable, taxonomy.CategoryStrength),
+	}
+	athlete := &service.Athlete{
+		Equipment: service.DefaultGymEquipment(),
+		Level:     taxonomy.LevelBeginner,
+	}
+
+	lists := buildCandidateLists(exercises, &candidatePrefs{PrimaryGoal: "HYPERTROPHY"}, athlete)
+	got := ids(lists.main["QUADRICEPS"])
+	if len(got) != 5 {
+		t.Fatalf("QUADRICEPS main = %v (len %d), want 5 diversified exercises", got, len(got))
+	}
+
+	// Must not be filled with 5 barbell lunges: round-robin across (movementType, equipment)
+	// must bring in machine compound, machine isolation, dumbbell, and cable candidates.
+	gotSet := make(map[string]bool, len(got))
+	for _, id := range got {
+		gotSet[id] = true
+	}
+	for _, wantID := range []string{"bb-lunge-1", "leg-press", "leg-ext", "db-lunge", "cable-squat"} {
+		if !gotSet[wantID] {
+			t.Errorf("QUADRICEPS main = %v, missing diversified candidate %q", got, wantID)
+		}
+	}
+
+	t.Run("multi-round round-robin balances two buckets 3+2 instead of 4+1", func(t *testing.T) {
+		mkIso := func(id string) port.Exercise {
+			e := exerciseOf(id, taxonomy.MuscleGroupQuadriceps, taxonomy.EquipmentMachine, taxonomy.CategoryStrength)
+			e.Mechanic = taxonomy.MechanicIsolation
+			return e
+		}
+		twoBuckets := []port.Exercise{
+			exerciseOf("bb-1", taxonomy.MuscleGroupQuadriceps, taxonomy.EquipmentBarbell, taxonomy.CategoryStrength),
+			exerciseOf("bb-2", taxonomy.MuscleGroupQuadriceps, taxonomy.EquipmentBarbell, taxonomy.CategoryStrength),
+			exerciseOf("bb-3", taxonomy.MuscleGroupQuadriceps, taxonomy.EquipmentBarbell, taxonomy.CategoryStrength),
+			exerciseOf("bb-4", taxonomy.MuscleGroupQuadriceps, taxonomy.EquipmentBarbell, taxonomy.CategoryStrength),
+			mkIso("iso-1"),
+			mkIso("iso-2"),
+			mkIso("iso-3"),
+			mkIso("iso-4"),
+		}
+		res := buildCandidateLists(twoBuckets, &candidatePrefs{PrimaryGoal: "HYPERTROPHY"}, athlete)
+		gotTwo := ids(res.main["QUADRICEPS"])
+		wantTwo := []string{"bb-1", "iso-1", "bb-2", "iso-2", "bb-3"}
+		if !reflect.DeepEqual(gotTwo, wantTwo) {
+			t.Errorf("two-bucket round-robin = %v, want %v", gotTwo, wantTwo)
+		}
+	})
+}
+
+func TestFilterEligibleExercises_BeginnerPrefersGuidedOverBodyOnly(t *testing.T) {
+	exercises := []port.Exercise{
+		exerciseOf("pull-up", taxonomy.MuscleGroupLats, taxonomy.EquipmentBodyOnly, taxonomy.CategoryStrength),
+		exerciseOf("dip", taxonomy.MuscleGroupTriceps, taxonomy.EquipmentBodyOnly, taxonomy.CategoryStrength),
+		exerciseOf("lat-pulldown", taxonomy.MuscleGroupLats, taxonomy.EquipmentCable, taxonomy.CategoryStrength),
+		exerciseOf("chest-press", taxonomy.MuscleGroupChest, taxonomy.EquipmentMachine, taxonomy.CategoryStrength),
+	}
+
+	t.Run("beginner with gym equipment ranks machine/cable ahead of body_only without dropping body_only", func(t *testing.T) {
+		athlete := &service.Athlete{
+			Equipment: service.DefaultGymEquipment(),
+			Level:     taxonomy.LevelBeginner,
+		}
+		got := filterEligibleExercises(exercises, athlete)
+		gotIDs := make([]string, len(got))
+		for i := range got {
+			gotIDs[i] = got[i].exercise.ExerciseID
+		}
+		want := []string{"lat-pulldown", "chest-press", "pull-up", "dip"}
+		if !reflect.DeepEqual(gotIDs, want) {
+			t.Errorf("got %v, want %v", gotIDs, want)
+		}
+	})
+
+	t.Run("beginner with body_only keeps catalog order", func(t *testing.T) {
+		athlete := &service.Athlete{
+			Equipment: []taxonomy.Equipment{taxonomy.EquipmentBodyOnly},
+			Level:     taxonomy.LevelBeginner,
+		}
+		got := filterEligibleExercises(exercises, athlete)
+		gotIDs := make([]string, len(got))
+		for i := range got {
+			gotIDs[i] = got[i].exercise.ExerciseID
+		}
+		want := []string{"pull-up", "dip"}
+		if !reflect.DeepEqual(gotIDs, want) {
+			t.Errorf("got %v, want %v", gotIDs, want)
+		}
+	})
+
+	t.Run("intermediate with gym equipment keeps catalog order", func(t *testing.T) {
+		athlete := &service.Athlete{
+			Equipment: service.DefaultGymEquipment(),
+			Level:     taxonomy.LevelIntermediate,
+		}
+		got := filterEligibleExercises(exercises, athlete)
+		gotIDs := make([]string, len(got))
+		for i := range got {
+			gotIDs[i] = got[i].exercise.ExerciseID
+		}
+		want := []string{"pull-up", "dip", "lat-pulldown", "chest-press"}
+		if !reflect.DeepEqual(gotIDs, want) {
+			t.Errorf("got %v, want %v", gotIDs, want)
+		}
+	})
+
+	t.Run("moderate injury guided preference still takes priority over beginner rank", func(t *testing.T) {
+		bbBench := exerciseOf("bb-bench", taxonomy.MuscleGroupChest, taxonomy.EquipmentBarbell, taxonomy.CategoryStrength)
+		bbBench.SecondaryMuscles = []taxonomy.MuscleGroup{taxonomy.MuscleGroupTriceps}
+		cablePress := exerciseOf("cable-press", taxonomy.MuscleGroupChest, taxonomy.EquipmentCable, taxonomy.CategoryStrength)
+		cablePress.SecondaryMuscles = []taxonomy.MuscleGroup{taxonomy.MuscleGroupTriceps}
+		pushup := exerciseOf("pushup", taxonomy.MuscleGroupChest, taxonomy.EquipmentBodyOnly, taxonomy.CategoryStrength)
+
+		athlete := &service.Athlete{
+			Equipment: service.DefaultGymEquipment(),
+			Level:     taxonomy.LevelBeginner,
+			Injuries:  []service.Injury{{Region: taxonomy.JointRegionElbow, Severity: taxonomy.InjurySeverityModerate}},
+		}
+		got := filterEligibleExercises([]port.Exercise{bbBench, pushup, cablePress}, athlete)
+		gotIDs := make([]string, len(got))
+		for i := range got {
+			gotIDs[i] = got[i].exercise.ExerciseID
+		}
+		// cable-press (injury guided, non-body) -> pushup (uninjured, body_only) -> bb-bench (injury non-guided)
+		want := []string{"cable-press", "pushup", "bb-bench"}
+		if !reflect.DeepEqual(gotIDs, want) {
+			t.Errorf("got %v, want %v", gotIDs, want)
+		}
+	})
+}
+
+func TestSelectRecoveryCandidates_ActiveMusclesAndGeneralFallback(t *testing.T) {
+	stretch := func(id string, m taxonomy.MuscleGroup) port.Exercise {
+		e := exerciseOf(id, m, taxonomy.EquipmentBodyOnly, taxonomy.CategoryStretching)
+		e.MeasurementType = measurementDuration
+		e.Mechanic = ""
+		return e
+	}
+	athlete := &service.Athlete{
+		Equipment: service.DefaultGymEquipment(),
+		Level:     taxonomy.LevelBeginner,
+	}
+
+	t.Run("active muscle gets up to 5 stretches and unrelated muscles do not pollute General", func(t *testing.T) {
+		exercises := []port.Exercise{
+			exerciseOf("bench", taxonomy.MuscleGroupChest, taxonomy.EquipmentBarbell, taxonomy.CategoryStrength),
+			stretch("chest-s1", taxonomy.MuscleGroupChest),
+			stretch("chest-s2", taxonomy.MuscleGroupChest),
+			stretch("chest-s3", taxonomy.MuscleGroupChest),
+			stretch("chest-s4", taxonomy.MuscleGroupChest),
+			stretch("chest-s5", taxonomy.MuscleGroupChest),
+			stretch("chest-s6", taxonomy.MuscleGroupChest),
+			stretch("neck-stretch", taxonomy.MuscleGroupNeck),
+		}
+		lists := buildCandidateLists(exercises, &candidatePrefs{PrimaryGoal: "HYPERTROPHY"}, athlete)
+		if got := len(lists.recovery["CHEST"]); got != 5 {
+			t.Errorf("CHEST recovery count = %d, want 5", got)
+		}
+		if _, ok := lists.recovery[generalBucket]; ok {
+			t.Errorf("General recovery = %v, want absent when active muscles have stretches", lists.recovery[generalBucket])
+		}
+	})
+
+	t.Run("falls back to General (capped at 6) only when no active muscle has any stretch", func(t *testing.T) {
+		exercises := []port.Exercise{
+			exerciseOf("shrug", taxonomy.MuscleGroupTraps, taxonomy.EquipmentDumbbell, taxonomy.CategoryStrength),
+			stretch("s1", taxonomy.MuscleGroupHamstrings),
+			stretch("s2", taxonomy.MuscleGroupQuadriceps),
+			stretch("s3", taxonomy.MuscleGroupChest),
+			stretch("s4", taxonomy.MuscleGroupLats),
+			stretch("s5", taxonomy.MuscleGroupShoulders),
+			stretch("s6", taxonomy.MuscleGroupGlutes),
+			stretch("s7", taxonomy.MuscleGroupCalves),
+		}
+		lists := buildCandidateLists(exercises, &candidatePrefs{PrimaryGoal: "HYPERTROPHY"}, athlete)
+		want := []string{"s1", "s2", "s3", "s4", "s5", "s6"}
+		if got := ids(lists.recovery[generalBucket]); !reflect.DeepEqual(got, want) {
+			t.Errorf("General fallback = %v, want %v", got, want)
+		}
+	})
 }
 
 func TestAdHocIntent_ParseDropsUnknownValues(t *testing.T) {

@@ -7,6 +7,8 @@ import (
 	"time"
 
 	"github.com/viethung213/gym-companion/internal/coaching/domain/roadmap"
+	"github.com/viethung213/gym-companion/internal/coaching/domain/service"
+	"github.com/viethung213/gym-companion/internal/coaching/domain/taxonomy"
 )
 
 // mainOf returns the first main exercise of the first session.
@@ -398,4 +400,151 @@ func TestPlanValidator_RepsOnATimedExerciseBecomeAHold(t *testing.T) {
 	if got.DurationSeconds != 60 || got.TargetReps != 0 {
 		t.Errorf("salvaged plank = %d s, %d reps; want 60 s (20 reps x 3 s) and no reps", got.DurationSeconds, got.TargetReps)
 	}
+}
+
+// Without a personal record, loads are fitted to a level- and mechanic-aware
+// bodyweight cap so a beginner is never handed a 40 kg bench press or 15 kg curl,
+// while athletes with a PR keep their +30% record band.
+func TestPlanValidator_UnrecordedLoadByLevelAndMechanic(t *testing.T) {
+	catalog := newFakeCatalog("bench", "curl", "unknown-mech")
+	bench := catalog.byID["bench"]
+	bench.Mechanic = taxonomy.MechanicCompound
+	catalog.byID["bench"] = bench
+	curl := catalog.byID["curl"]
+	curl.Mechanic = taxonomy.MechanicIsolation
+	catalog.byID["curl"] = curl
+	unknownMech := catalog.byID["unknown-mech"]
+	unknownMech.Mechanic = ""
+	catalog.byID["unknown-mech"] = unknownMech
+
+	buildPlan := func(exID string, kg float64) *GeneratedPlan {
+		p := planOf(sessionOf("2026-08-03", exID))
+		p.Weeks[0].Sessions[0].Prescription.MainExercises[0].TargetWeightKg = kg
+		return p
+	}
+
+	tests := []struct {
+		name         string
+		level        taxonomy.Level
+		exID         string
+		kg           float64
+		bodyWeightKg float64
+		baselines    map[string]float64
+		wantKg       float64
+		wantFitted   int
+	}{
+		{"beginner 70kg compound 40kg fitted to 21.0kg (0.30xBW)", taxonomy.LevelBeginner, "bench", 40, 70, nil, 21.0, 1},
+		{"beginner 70kg compound 20kg passes", taxonomy.LevelBeginner, "bench", 20, 70, nil, 20.0, 0},
+		{"beginner 70kg isolation 15kg fitted to 10.5kg (0.15xBW)", taxonomy.LevelBeginner, "curl", 15, 70, nil, 10.5, 1},
+		{"beginner 70kg empty mechanic falls back to compound cap (21.0kg)", taxonomy.LevelBeginner, "unknown-mech", 30, 70, nil, 21.0, 1},
+		{"beginner 70kg bodyweight exercise (0kg) stays 0kg", taxonomy.LevelBeginner, "bench", 0, 70, nil, 0, 0},
+		{"beginner unknown bodyweight (0kg) does not clamp load to 0", taxonomy.LevelBeginner, "bench", 40, 0, nil, 40, 0},
+		{"intermediate 70kg compound 80kg fitted to 70.0kg (1.00xBW)", taxonomy.LevelIntermediate, "bench", 80, 70, nil, 70.0, 1},
+		{"intermediate 70kg isolation 40kg fitted to 35.0kg (0.50xBW)", taxonomy.LevelIntermediate, "curl", 40, 70, nil, 35.0, 1},
+		{"expert 70kg compound 100kg passes (<=105kg)", taxonomy.LevelExpert, "bench", 100, 70, nil, 100.0, 0},
+		{"expert 70kg isolation 60kg fitted to 52.5kg (0.75xBW)", taxonomy.LevelExpert, "curl", 60, 70, nil, 52.5, 1},
+		{"beginner with PR 50kg allows 55kg (record band wins over BW cap)", taxonomy.LevelBeginner, "bench", 55, 70, map[string]float64{"bench": 50}, 55.0, 0},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			athlete := &service.Athlete{Equipment: service.DefaultGymEquipment(), Level: tt.level}
+			v := newPlanValidator(catalog).
+				withAthlete(athlete).
+				withLoads(&loadLimits{baselines: tt.baselines, bodyWeightKg: tt.bodyWeightKg})
+
+			strict, err := v.validate(context.Background(), buildPlan(tt.exID, tt.kg), false)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(strict.Issues) != 0 {
+				t.Errorf("strict open issues = %v, want none (should fit without retry)", strict.Issues)
+			}
+			if len(strict.Fitted) != tt.wantFitted {
+				t.Errorf("strict fitted = %v (len %d), want %d", strict.Fitted, len(strict.Fitted), tt.wantFitted)
+			}
+			if got := mainOf(strict.Plan).TargetWeightKg; got != tt.wantKg {
+				t.Errorf("strict fitted load = %v, want %v", got, tt.wantKg)
+			}
+
+			salvaged, err := v.validate(context.Background(), buildPlan(tt.exID, tt.kg), true)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := mainOf(salvaged.Plan).TargetWeightKg; got != tt.wantKg {
+				t.Errorf("salvaged load = %v, want %v", got, tt.wantKg)
+			}
+		})
+	}
+}
+
+// Verify exact generator call counts (no real LLM):
+// - 1-2 lines over beginner unrecorded cap fit in-place and ship in 1 call.
+// - >30% (and >2) lines over cap trigger a retry (2 calls) with feedback.
+func TestRunWithRetries_CallCountsForUnrecordedLoad(t *testing.T) {
+	catalog := newFakeCatalog("bench", "row", "squat", "curl")
+	for _, id := range []string{"bench", "row", "squat"} {
+		ex := catalog.byID[id]
+		ex.Mechanic = taxonomy.MechanicCompound
+		catalog.byID[id] = ex
+	}
+	curl := catalog.byID["curl"]
+	curl.Mechanic = taxonomy.MechanicIsolation
+	catalog.byID["curl"] = curl
+
+	athlete := &service.Athlete{Equipment: service.DefaultGymEquipment(), Level: taxonomy.LevelBeginner}
+	v := newPlanValidator(catalog).
+		withAthlete(athlete).
+		withLoads(&loadLimits{bodyWeightKg: 70})
+
+	t.Run("1 line over beginner cap fits in 1 call (single-shot, no retry)", func(t *testing.T) {
+		calls := 0
+		res, err := runWithRetries(context.Background(), v, func(attempt int, _ *attemptFeedback) (*GeneratedPlan, error) {
+			calls++
+			s := sessionOf("2026-08-03", "bench", "row", "squat")
+			s.Prescription.MainExercises[0].TargetWeightKg = 40 // over 21.0kg cap
+			s.Prescription.MainExercises[1].TargetWeightKg = 18
+			s.Prescription.MainExercises[2].TargetWeightKg = 20
+			return planOf(s), nil
+		}, nil)
+		if err != nil {
+			t.Fatalf("runWithRetries: %v", err)
+		}
+		if calls != 1 {
+			t.Errorf("generator calls = %d, want 1 (should fit in-place without retry)", calls)
+		}
+		if got := res.Plan.Weeks[0].Sessions[0].Prescription.MainExercises[0].TargetWeightKg; got != 21.0 {
+			t.Errorf("fitted bench load = %v, want 21.0", got)
+		}
+	})
+
+	t.Run("all 3 lines over beginner cap triggers retry (2 calls)", func(t *testing.T) {
+		calls := 0
+		res, err := runWithRetries(context.Background(), v, func(attempt int, fb *attemptFeedback) (*GeneratedPlan, error) {
+			calls++
+			s := sessionOf("2026-08-03", "bench", "row", "curl")
+			if attempt == 1 {
+				s.Prescription.MainExercises[0].TargetWeightKg = 40 // >21
+				s.Prescription.MainExercises[1].TargetWeightKg = 40 // >21
+				s.Prescription.MainExercises[2].TargetWeightKg = 15 // >10.5
+			} else {
+				if len(fb.Issues) == 0 {
+					t.Error("attempt 2 received empty feedback issues")
+				}
+				s.Prescription.MainExercises[0].TargetWeightKg = 18
+				s.Prescription.MainExercises[1].TargetWeightKg = 18
+				s.Prescription.MainExercises[2].TargetWeightKg = 9
+			}
+			return planOf(s), nil
+		}, nil)
+		if err != nil {
+			t.Fatalf("runWithRetries: %v", err)
+		}
+		if calls != 2 {
+			t.Errorf("generator calls = %d, want 2 (>30%% fitted lines must retry)", calls)
+		}
+		if got := res.Plan.Weeks[0].Sessions[0].Prescription.MainExercises[0].TargetWeightKg; got != 18 {
+			t.Errorf("final bench load = %v, want 18", got)
+		}
+	})
 }

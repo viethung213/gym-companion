@@ -76,6 +76,7 @@ func (c *ConnectUserProfileReader) GetProfile(ctx context.Context, userID string
 		WeightKg:        float64(data.GetWeightKg()),
 		HeightCm:        float64(data.GetHeightCm()),
 		Age:             int(data.GetAge()),
+		Gender:          strings.TrimSpace(data.GetGender()),
 		ExperienceLevel: strings.TrimSpace(data.GetExperienceLevel()),
 		MissingFields:   data.GetMissingFields(),
 		PreferredLocale: data.GetPreferredLocale(),
