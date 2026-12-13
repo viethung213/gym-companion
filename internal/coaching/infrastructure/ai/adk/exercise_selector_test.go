@@ -474,7 +474,10 @@ func TestReplaceInjuredExercise_KeepsItsEligibilityRules(t *testing.T) {
 	calfRaise.Force = taxonomy.ForcePush
 	hipThrust := exerciseOf("hip-thrust", taxonomy.MuscleGroupGlutes, taxonomy.EquipmentDumbbell, taxonomy.CategoryStrength)
 	hipThrust.Force = taxonomy.ForcePush
-	severeShoulder := []service.Injury{{Region: taxonomy.JointRegionShoulder, Severity: taxonomy.InjurySeveritySevere}}
+	// The tool only runs for an injured athlete, so every case carries one; the
+	// elbow loads none of these exercises, so it rejects nothing on its own.
+	severeElbow := service.Injury{Region: taxonomy.JointRegionElbow, Severity: taxonomy.InjurySeveritySevere}
+	severeShoulder := service.Injury{Region: taxonomy.JointRegionShoulder, Severity: taxonomy.InjurySeveritySevere}
 
 	tests := []struct {
 		name     string
@@ -494,7 +497,7 @@ func TestReplaceInjuredExercise_KeepsItsEligibilityRules(t *testing.T) {
 		},
 		{
 			name: "severe injury on a secondary muscle", pool: []port.Exercise{shoulderLoaded, fallback},
-			injuries: severeShoulder, want: "goblet-squat",
+			injuries: []service.Injury{severeShoulder}, want: "goblet-squat",
 		},
 		{name: "never the original itself", pool: []port.Exercise{squat}, want: ""},
 	}
@@ -507,7 +510,7 @@ func TestReplaceInjuredExercise_KeepsItsEligibilityRules(t *testing.T) {
 			athlete := &service.Athlete{
 				Equipment: []taxonomy.Equipment{taxonomy.EquipmentBarbell, taxonomy.EquipmentDumbbell},
 				Level:     taxonomy.LevelIntermediate,
-				Injuries:  tt.injuries,
+				Injuries:  append([]service.Injury{severeElbow}, tt.injuries...),
 			}
 			got, err := replaceInjuredExercise(context.Background(), cat, "squat", tt.targets, athlete)
 			if err != nil {
