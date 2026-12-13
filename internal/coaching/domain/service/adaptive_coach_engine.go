@@ -97,11 +97,11 @@ func (e *AdaptiveCoachEngine) EvaluateTriggerA(weeks []WeeklyMetrics) Adaptation
 		}
 	}
 	// Case 1: Progressive overload.
-	// SCR ≥ 80% AND -1 ≤ ΔRPE ≤ +1.
-	if last.SCR >= 80.0 && last.AvgDeltaRPE >= -1.0 && last.AvgDeltaRPE <= 1.0 {
+	// SCR ≥ 80% AND ΔRPE ≤ -1.0 (sessions felt noticeably lighter than planned).
+	if last.SCR >= 80.0 && last.AvgDeltaRPE <= -1.0 {
 		return AdaptationDecision{
 			Kind:   AdaptationIncreaseLoad,
-			Reason: "SCR ≥ 80% and ΔRPE in [-1, +1]",
+			Reason: "SCR ≥ 80% and ΔRPE ≤ -1.0",
 		}
 	}
 

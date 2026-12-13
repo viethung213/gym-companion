@@ -64,40 +64,58 @@ func (r *Roadmap) EaseUpcoming(loadSteps map[string]float32, now time.Time) ([]s
 	easables := r.easableSessions(now)
 	eased := make([]string, 0, len(easables))
 	for _, e := range easables {
-		s := e.session
-		p := []WorkoutPrescription{copyPrescription(s.info.Prescription)}
-
-		keep := int(math.Floor(float64(s.mainSets())*ComebackSetRatio + 1e-9))
-		trimMainSets(p, s.mainSets()-keep)
-
-		band, hasBand := PhaseRPEBand(e.phase)
-		for i := range p[0].MainExercises {
-			line := &p[0].MainExercises[i]
-			line.TargetWeight = easedWeight(line.TargetWeight, loadSteps[line.ExerciseID])
-			if hasBand {
-				line.TargetRPE = band.Min
-			}
+		ok, err := easeSession(e.session, e.phase, ComebackSetRatio, ComebackWeightRatio, loadSteps, now)
+		if err != nil {
+			return eased, err
 		}
-
-		info := s.Info()
-		if err := s.RewritePrescription(p[0], info.TargetMuscleGroups, info.Reasoning, now); err != nil {
-			return eased, fmt.Errorf("ease session %s: %w", s.ID(), err)
+		if ok {
+			eased = append(eased, e.session.ID())
 		}
-		at := now
-		s.info.EasedAt = &at
-		eased = append(eased, s.ID())
 	}
 	return eased, nil
 }
 
-// easedWeight is weight less ComebackWeightRatio, rounded down to step. A
-// weight with no step, or one that would fall below a single step, is kept.
-func easedWeight(weight, step float32) float32 {
-	if step <= 0 || weight <= 0 {
+// easeSession cuts a session's main sets to setRatio, lowers loaded weights to
+// weightRatio snapped down to loadSteps, lowers RPE to the phase floor without
+// raising injury-capped RPEs, and marks the session eased.
+func easeSession(
+	s *SessionPlan,
+	phase Phase,
+	setRatio, weightRatio float64,
+	loadSteps map[string]float32,
+	now time.Time,
+) (bool, error) {
+	p := []WorkoutPrescription{copyPrescription(s.info.Prescription)}
+
+	keep := int(math.Floor(float64(s.mainSets())*setRatio + 1e-9))
+	trimMainSets(p, s.mainSets()-keep)
+
+	band, hasBand := PhaseRPEBand(phase)
+	for i := range p[0].MainExercises {
+		line := &p[0].MainExercises[i]
+		line.TargetWeight = scaledWeight(line.TargetWeight, weightRatio, loadSteps[line.ExerciseID])
+		if hasBand && (line.TargetRPE == 0 || line.TargetRPE > band.Min) {
+			line.TargetRPE = band.Min
+		}
+	}
+
+	info := s.Info()
+	if err := s.RewritePrescription(p[0], info.TargetMuscleGroups, info.Reasoning, now); err != nil {
+		return false, fmt.Errorf("ease session %s: %w", s.ID(), err)
+	}
+	at := now
+	s.info.EasedAt = &at
+	return true, nil
+}
+
+// scaledWeight is weight scaled by ratio, rounded down to step. A weight with
+// no step, or one that would fall below a single step, is kept.
+func scaledWeight(weight float32, ratio float64, step float32) float32 {
+	if step <= 0 || weight <= 0 || ratio <= 0 || ratio >= 1 {
 		return weight
 	}
 	// The epsilon absorbs float error just under a whole number of steps.
-	steps := math.Floor(float64(weight)*ComebackWeightRatio/float64(step) + 1e-9)
+	steps := math.Floor(float64(weight)*ratio/float64(step) + 1e-9)
 	if steps < 1 {
 		return weight
 	}

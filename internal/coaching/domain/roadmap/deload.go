@@ -110,48 +110,55 @@ func trimMainSets(prescriptions []WorkoutPrescription, excess int) []bool {
 // MainSets totals the sets of the session's main exercises.
 func (s *SessionPlan) MainSets() int { return s.mainSets() }
 
-// UnloadUpcoming enforces a fatigue deload's volume cut (BR-AC-04 case 2) on
-// the upcoming PENDING training sessions: each keeps at most ratio of the
-// main sets it had before the adaptation (before, by session ID), cut from
-// its largest lines, never below one set per line. Sessions of a DELOAD week
-// are not cut by the ratio: BR-AC-11 sizes them instead, as at most
-// DeloadVolumeRatio of the PEAK week as it now stands, so a PEAK this cut
-// lowers lowers DELOAD with it (FitDeloadVolume runs after). Sessions missing
-// from before are left alone. It returns the IDs of the sessions it cut.
-func (r *Roadmap) UnloadUpcoming(before map[string]int, ratio float64, now time.Time) ([]string, error) {
+// DeloadNextWeek applies a fatigue deload (BR-AC-04 case 2) to the first
+// upcoming non-DELOAD week that still has PENDING training sessions, reusing
+// easeSession (-30% sets, -10% weight to load step, RPE to phase floor without
+// raising injury-capped RPEs). Already-eased sessions are skipped so they are
+// never double-cut. Returns the IDs of sessions eased.
+func (r *Roadmap) DeloadNextWeek(
+	setRatio, weightRatio float64,
+	loadSteps map[string]float32,
+	now time.Time,
+) ([]string, error) {
 	upcoming := make(map[string]bool)
 	for _, s := range r.UpcomingPendingSessions(now) {
 		upcoming[s.ID()] = true
 	}
 
-	var cutIDs []string
+	var eased []string
 	for _, w := range r.weeks {
 		if w.Phase() == PhaseDeload {
 			continue
 		}
+		var targets []*SessionPlan
+		hasUpcomingTraining := false
 		for _, d := range w.Days() {
 			for _, s := range d.Sessions() {
-				had, known := before[s.ID()]
-				if !s.IsTrainingVolume() || !upcoming[s.ID()] || !known {
+				if !s.IsTrainingVolume() || !upcoming[s.ID()] {
 					continue
 				}
-				excess := s.mainSets() - int(float64(had)*ratio)
-				if excess <= 0 {
-					continue
+				hasUpcomingTraining = true
+				if !s.Eased() {
+					targets = append(targets, s)
 				}
-				p := []WorkoutPrescription{copyPrescription(s.info.Prescription)}
-				if !trimMainSets(p, excess)[0] {
-					continue
-				}
-				info := s.Info()
-				if err := s.RewritePrescription(p[0], info.TargetMuscleGroups, info.Reasoning, now); err != nil {
-					return cutIDs, fmt.Errorf("unload session %s: %w", s.ID(), err)
-				}
-				cutIDs = append(cutIDs, s.ID())
 			}
 		}
+		if !hasUpcomingTraining {
+			continue
+		}
+		for _, s := range targets {
+			ok, err := easeSession(s, w.Phase(), setRatio, weightRatio, loadSteps, now)
+			if err != nil {
+				return eased, err
+			}
+			if ok {
+				eased = append(eased, s.ID())
+			}
+		}
+		// Only deload the next upcoming week; subsequent weeks stay intact until reviewed.
+		break
 	}
-	return cutIDs, nil
+	return eased, nil
 }
 
 func (r *Roadmap) eachTrainingSession(phase Phase, visit func(*SessionPlan)) {

@@ -111,68 +111,88 @@ func (h *ApplyAdaptiveCycleHandler) Handle(ctx context.Context, cmd ApplyAdaptiv
 	}
 
 	// Same set the agent revises (adk pendingNode): PENDING sessions not yet started.
-	upcoming := rm.UpcomingPendingSessions(h.clock.Now())
+	now := h.clock.Now()
+	upcoming := rm.UpcomingPendingSessions(now)
 	if len(upcoming) == 0 {
 		return &ApplyAdaptiveCycleResult{Decision: decision, Roadmap: rm}, nil
 	}
-	// What a deload cuts from and a progression builds on, read before the
-	// model rewrites it.
-	setsBefore := make(map[string]int, len(upcoming))
-	linesBefore := make(map[string][]roadmap.PrescribedExercise, len(upcoming))
-	for _, s := range upcoming {
-		setsBefore[s.ID()] = s.MainSets()
-		linesBefore[s.ID()] = append([]roadmap.PrescribedExercise(nil), s.Info().Prescription.MainExercises...)
-	}
 
-	drafts, err := h.agent.Adapt(ctx, cmd.UserID, &decision)
-	if err != nil {
-		return nil, fmt.Errorf("agent adapt: %w", err)
-	}
-
-	if rm, err = reloadForRewrite(ctx, h.repo, rm, profile.Zone().String()); err != nil {
-		return nil, err
-	}
-	if anyReviewed(rm, cmd.ReviewedWeekIDs) {
-		return &ApplyAdaptiveCycleResult{Decision: decision, Roadmap: rm, AlreadyApplied: true}, nil
-	}
-
-	// Generation takes a while; sessions that started meanwhile are left alone.
-	now := h.clock.Now()
-	pending := rm.UpcomingPendingSessions(now)
-
-	// An adaptation only rewrites prescriptions; it never moves a session.
-	aligned, ok := alignDrafts(pending, dropFinished(upcoming, pending, drafts))
-	if !ok {
-		return nil, fmt.Errorf("agent moved sessions instead of adapting the %d pending ones", len(pending))
-	}
-	applied, err := rewriteInPlace(pending, aligned, now)
-	if err != nil {
-		return nil, err
-	}
-	if applied == 0 {
-		return nil, fmt.Errorf("no session was adapted out of %d pending", len(pending))
-	}
-
-	if decision.Kind == service.AdaptationTriggerDeload {
-		if unloadErr := unloadVolume(ctx, rm, setsBefore, decision.Params.VolumePctChange, now); unloadErr != nil {
-			return nil, unloadErr
+	var anyChanged bool
+	switch decision.Kind {
+	case service.AdaptationIncreaseLoad:
+		linesBefore := make(map[string][]roadmap.PrescribedExercise, len(upcoming))
+		for _, s := range upcoming {
+			linesBefore[s.ID()] = append([]roadmap.PrescribedExercise(nil), s.Info().Prescription.MainExercises...)
 		}
-	}
-	if decision.Kind == service.AdaptationIncreaseLoad {
-		if progressErr := h.progress(ctx, rm, &profile, linesBefore, now); progressErr != nil {
+		progressed, progressErr := h.progress(ctx, rm, &profile, linesBefore, now)
+		if progressErr != nil {
 			return nil, progressErr
 		}
+		anyChanged = len(progressed) > 0
+	case service.AdaptationTriggerDeload:
+		eased, deloadErr := h.deloadNextWeek(ctx, rm, decision.Params, now)
+		if deloadErr != nil {
+			return nil, deloadErr
+		}
+		anyChanged = len(eased) > 0
+	default:
+		// ExpressFormat needs model judgment to decide which exercises to keep in 30 minutes.
+		drafts, adaptErr := h.agent.Adapt(ctx, cmd.UserID, &decision)
+		if adaptErr != nil {
+			return nil, fmt.Errorf("agent adapt: %w", adaptErr)
+		}
+
+		if rm, err = reloadForRewrite(ctx, h.repo, rm, profile.Zone().String()); err != nil {
+			return nil, err
+		}
+		if anyReviewed(rm, cmd.ReviewedWeekIDs) {
+			return &ApplyAdaptiveCycleResult{Decision: decision, Roadmap: rm, AlreadyApplied: true}, nil
+		}
+
+		// Generation takes a while; sessions that started meanwhile are left alone.
+		now = h.clock.Now()
+		pending := rm.UpcomingPendingSessions(now)
+
+		// An adaptation only rewrites prescriptions; it never moves a session.
+		aligned, ok := alignDrafts(pending, dropFinished(upcoming, pending, drafts))
+		if !ok {
+			return nil, fmt.Errorf("agent moved sessions instead of adapting the %d pending ones", len(pending))
+		}
+		applied, rewriteErr := rewriteInPlace(pending, aligned, now)
+		if rewriteErr != nil {
+			return nil, rewriteErr
+		}
+		if applied == 0 {
+			return nil, fmt.Errorf("no session was adapted out of %d pending", len(pending))
+		}
+		anyChanged = true
 	}
-	if fitErr := fitDeloadVolume(ctx, rm, now); fitErr != nil {
+
+	deloadFit, fitErr := rm.FitDeloadVolume(now)
+	if fitErr != nil {
 		return nil, fitErr
 	}
+	if deloadFit {
+		slog.InfoContext(ctx, "DELOAD week trimmed to BR-AC-11 allowance", slog.String("roadmap_id", rm.ID()))
+		anyChanged = true
+	}
+	clamped, clampErr := h.clampUpcomingLoads(ctx, rm, now)
+	if clampErr != nil {
+		return nil, clampErr
+	}
+	if len(clamped) > 0 {
+		anyChanged = true
+	}
+
 	injuries := profile.Athlete().Injuries
 	if result := h.guard.Check(ctx, rm, injuries, now); result.Status != guardrail.StatusApproved {
 		return nil, fmt.Errorf("guardrail rejected adaptive cycle: %+v", result.Violations)
 	}
 
 	err = h.tx.WithTransaction(ctx, func(txCtx context.Context) error {
-		rm.Touch(now)
+		if anyChanged {
+			rm.Touch(now)
+		}
 		for _, id := range cmd.ReviewedWeekIDs {
 			if markErr := rm.MarkReviewed(id, now); markErr != nil {
 				return markErr
@@ -181,6 +201,10 @@ func (h *ApplyAdaptiveCycleHandler) Handle(ctx context.Context, cmd ApplyAdaptiv
 
 		if saveErr := h.repo.Save(txCtx, rm); saveErr != nil {
 			return saveErr
+		}
+
+		if !anyChanged {
+			return nil
 		}
 
 		evt := &domainevent.RoadmapAdjusted{
@@ -213,33 +237,100 @@ func anyReviewed(rm *roadmap.Roadmap, weekIDs []string) bool {
 	return false
 }
 
-// unloadVolume enforces the deload's volume cut instead of trusting the model
-// to: the prompt asks for it, but the model kept 2 sets per line live.
-func unloadVolume(ctx context.Context, rm *roadmap.Roadmap, before map[string]int, pctChange float64, now time.Time) error {
-	if pctChange >= 0 {
-		return nil
+// deloadNextWeek applies BR-AC-04 case 2 deterministically to the next upcoming
+// non-DELOAD week using the shared comeback ease rules (-30% sets, -10% weight
+// snapped down to load step, RPE to phase floor without raising injury caps).
+func (h *ApplyAdaptiveCycleHandler) deloadNextWeek(
+	ctx context.Context, rm *roadmap.Roadmap, params service.AdaptationParams, now time.Time,
+) ([]string, error) {
+	setRatio := 1 + params.VolumePctChange
+	if setRatio <= 0 || setRatio >= 1 {
+		setRatio = roadmap.ComebackSetRatio
 	}
-	cut, err := rm.UnloadUpcoming(before, 1+pctChange, now)
+	weightRatio := 1 + params.WeightPctChange
+	if weightRatio <= 0 || weightRatio >= 1 {
+		weightRatio = roadmap.ComebackWeightRatio
+	}
+
+	loadSteps := h.lookupLoadSteps(ctx, rm.UpcomingPendingSessions(now))
+	eased, err := rm.DeloadNextWeek(setRatio, weightRatio, loadSteps, now)
 	if err != nil {
-		return err
+		return nil, err
 	}
-	if len(cut) > 0 {
-		slog.InfoContext(ctx, "Deload volume cut enforced (BR-AC-04)",
-			slog.String("roadmap_id", rm.ID()), slog.Int("sessions", len(cut)))
+	if len(eased) > 0 {
+		slog.InfoContext(ctx, "Deload applied to next week (BR-AC-04)",
+			slog.String("roadmap_id", rm.ID()), slog.Int("sessions", len(eased)))
 	}
-	return nil
+	return eased, nil
 }
 
-// progress applies progressive overload (BR-AC-04 case 1) to the rewritten
-// sessions: double progression in the rep band of each line's prescribed
-// reps, one real load step at the top of it, never past 30% above the
-// athlete's record, nor past UnrecordedLoadFactor x bodyweight without a
-// record. An exercise the catalog cannot describe, or that an injury limits,
-// keeps its numbers.
+// clampUpcomingLoads ensures every upcoming PENDING session (including DELOAD,
+// already-eased, and injury-limited lines) sits within the athlete's BR-AC-02
+// record ceiling (+30% over PR) before the guardrail runs.
+func (h *ApplyAdaptiveCycleHandler) clampUpcomingLoads(
+	ctx context.Context, rm *roadmap.Roadmap, now time.Time,
+) ([]string, error) {
+	if h.records == nil {
+		return nil, nil
+	}
+	records := h.records(ctx, rm.UserID())
+	if len(records) == 0 {
+		return nil, nil
+	}
+
+	overload := service.NewOverloadValidator()
+	ceilings := make(map[string]float32, len(records))
+	for id, pr := range records {
+		if pr > 0 {
+			ceilings[id] = float32(overload.Ceiling(pr))
+		}
+	}
+	if len(ceilings) == 0 {
+		return nil, nil
+	}
+
+	loadSteps := h.lookupLoadSteps(ctx, rm.UpcomingPendingSessions(now))
+	clamped, err := rm.ClampUpcomingLoads(ceilings, loadSteps, now)
+	if err != nil {
+		return nil, err
+	}
+	if len(clamped) > 0 {
+		slog.InfoContext(ctx, "Upcoming loads clamped to BR-AC-02 record ceiling",
+			slog.String("roadmap_id", rm.ID()), slog.Int("sessions", len(clamped)))
+	}
+	return clamped, nil
+}
+
+func (h *ApplyAdaptiveCycleHandler) lookupLoadSteps(ctx context.Context, sessions []*roadmap.SessionPlan) map[string]float32 {
+	steps := make(map[string]float32)
+	if h.catalog == nil {
+		return steps
+	}
+	for _, s := range sessions {
+		for _, ex := range s.Info().Prescription.MainExercises {
+			if _, seen := steps[ex.ExerciseID]; seen {
+				continue
+			}
+			item, err := h.catalog.GetByID(ctx, ex.ExerciseID)
+			if err != nil {
+				steps[ex.ExerciseID] = 0
+				continue
+			}
+			steps[ex.ExerciseID] = roadmap.LoadStep(item.Equipment)
+		}
+	}
+	return steps
+}
+
+// progress applies progressive overload (BR-AC-04 case 1) deterministically:
+// double progression in the rep band of each line's prescribed reps, one real
+// load step at the top of it, never past 30% above the athlete's record, nor
+// past UnrecordedLoadFactor x bodyweight without a record. An exercise the
+// catalog cannot describe, or that an injury limits, keeps its numbers.
 func (h *ApplyAdaptiveCycleHandler) progress(
 	ctx context.Context, rm *roadmap.Roadmap, profile *port.Profile,
 	linesBefore map[string][]roadmap.PrescribedExercise, now time.Time,
-) error {
+) ([]string, error) {
 	var records map[string]float64
 	if h.records != nil {
 		records = h.records(ctx, rm.UserID())
@@ -284,9 +375,9 @@ func (h *ApplyAdaptiveCycleHandler) progress(
 
 	changed, err := rm.ProgressUpcoming(linesBefore, rules, now)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	slog.InfoContext(ctx, "Progressive overload applied (BR-AC-04)",
 		slog.String("roadmap_id", rm.ID()), slog.Int("sessions", len(changed)))
-	return nil
+	return changed, nil
 }
