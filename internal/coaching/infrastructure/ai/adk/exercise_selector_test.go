@@ -450,53 +450,53 @@ func TestReplaceInjuredExercise(t *testing.T) {
 	}
 }
 
-// The ranking alone enforces every rule for a substitute, so each case keeps one
-// safe fallback and adds the exercise a rule must reject ahead of it.
+// RankReplacements alone decides what is a safe substitute. Each case adds one
+// exercise that exactly one rule must reject, ahead of a safe fallback, so the
+// case fails if that rule stops being enforced.
 func TestReplaceInjuredExercise_KeepsItsEligibilityRules(t *testing.T) {
-	squat := exerciseOf("squat", taxonomy.MuscleGroupQuadriceps, taxonomy.EquipmentBarbell, taxonomy.CategoryStrength)
-	squat.Force = taxonomy.ForcePush
 	quadOf := func(id string, eq taxonomy.Equipment) port.Exercise {
 		e := exerciseOf(id, taxonomy.MuscleGroupQuadriceps, eq, taxonomy.CategoryStrength)
 		e.Force = taxonomy.ForcePush
 		return e
 	}
+	squat := quadOf("squat", taxonomy.EquipmentBarbell)
 	fallback := quadOf("goblet-squat", taxonomy.EquipmentDumbbell)
 	fallback.Force = taxonomy.ForcePull // tier 2, so a wrongly kept tier-1 exercise would win
 	cable := quadOf("cable-squat", taxonomy.EquipmentCable)
-	expert := quadOf("pistol-squat", taxonomy.EquipmentBodyOnly)
+	bodyweight := quadOf("air-squat", taxonomy.EquipmentBodyOnly)
+	expert := quadOf("pistol-squat", taxonomy.EquipmentDumbbell)
 	expert.Level = taxonomy.LevelExpert
-	stretch := exerciseOf("quad-stretch", taxonomy.MuscleGroupQuadriceps, taxonomy.EquipmentBodyOnly, taxonomy.CategoryStretching)
-	stretch.Force = taxonomy.ForcePush
-	curl := exerciseOf("db-curl", taxonomy.MuscleGroupBiceps, taxonomy.EquipmentDumbbell, taxonomy.CategoryStrength)
-	curl.Force = taxonomy.ForcePush
+	stretch := quadOf("quad-stretch", taxonomy.EquipmentBodyOnly)
+	stretch.Category = taxonomy.CategoryStretching
 	shoulderLoaded := quadOf("thruster", taxonomy.EquipmentDumbbell)
 	shoulderLoaded.SecondaryMuscles = []taxonomy.MuscleGroup{taxonomy.MuscleGroupShoulders}
-	bodyweight := quadOf("air-squat", taxonomy.EquipmentBodyOnly)
+	calfRaise := exerciseOf("calf-raise", taxonomy.MuscleGroupCalves, taxonomy.EquipmentDumbbell, taxonomy.CategoryStrength)
+	calfRaise.Force = taxonomy.ForcePush
 	hipThrust := exerciseOf("hip-thrust", taxonomy.MuscleGroupGlutes, taxonomy.EquipmentDumbbell, taxonomy.CategoryStrength)
 	hipThrust.Force = taxonomy.ForcePush
-
-	athlete := func() *service.Athlete {
-		return &service.Athlete{
-			Equipment: []taxonomy.Equipment{taxonomy.EquipmentDumbbell},
-			Level:     taxonomy.LevelIntermediate,
-			Injuries:  []service.Injury{{Region: taxonomy.JointRegionShoulder, Severity: taxonomy.InjurySeveritySevere}},
-		}
-	}
+	severeShoulder := []service.Injury{{Region: taxonomy.JointRegionShoulder, Severity: taxonomy.InjurySeveritySevere}}
 
 	tests := []struct {
-		name    string
-		pool    []port.Exercise
-		targets []taxonomy.MuscleGroup
-		want    string
+		name     string
+		pool     []port.Exercise
+		targets  []taxonomy.MuscleGroup
+		injuries []service.Injury
+		want     string
 	}{
-		{"equipment the athlete lacks", []port.Exercise{cable, fallback}, nil, "goblet-squat"},
-		{"bodyweight needs no equipment", []port.Exercise{fallback, bodyweight}, nil, "air-squat"},
-		{"level above the athlete", []port.Exercise{expert, fallback}, nil, "goblet-squat"},
-		{"stretching is not main work", []port.Exercise{stretch, fallback}, nil, "goblet-squat"},
-		{"unrelated muscle", []port.Exercise{curl}, nil, ""},
-		{"session target muscle as a last tier", []port.Exercise{curl, hipThrust}, []taxonomy.MuscleGroup{taxonomy.MuscleGroupGlutes}, "hip-thrust"},
-		{"severe injury on a secondary muscle", []port.Exercise{shoulderLoaded, fallback}, nil, "goblet-squat"},
-		{"never the original itself", []port.Exercise{squat}, nil, ""},
+		{name: "equipment the athlete lacks", pool: []port.Exercise{cable, fallback}, want: "goblet-squat"},
+		{name: "bodyweight needs no equipment", pool: []port.Exercise{fallback, bodyweight}, want: "air-squat"},
+		{name: "level above the athlete", pool: []port.Exercise{expert, fallback}, want: "goblet-squat"},
+		{name: "stretching is not main work", pool: []port.Exercise{stretch, fallback}, want: "goblet-squat"},
+		{name: "unrelated muscle", pool: []port.Exercise{calfRaise}, want: ""},
+		{
+			name: "session target muscle as a last tier", pool: []port.Exercise{calfRaise, hipThrust},
+			targets: []taxonomy.MuscleGroup{taxonomy.MuscleGroupGlutes}, want: "hip-thrust",
+		},
+		{
+			name: "severe injury on a secondary muscle", pool: []port.Exercise{shoulderLoaded, fallback},
+			injuries: severeShoulder, want: "goblet-squat",
+		},
+		{name: "never the original itself", pool: []port.Exercise{squat}, want: ""},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -504,7 +504,12 @@ func TestReplaceInjuredExercise_KeepsItsEligibilityRules(t *testing.T) {
 				fakeCatalog: fakeCatalog{byID: map[string]port.Exercise{"squat": squat}, calls: map[string]int{}},
 				all:         tt.pool,
 			}
-			got, err := replaceInjuredExercise(context.Background(), cat, "squat", tt.targets, athlete())
+			athlete := &service.Athlete{
+				Equipment: []taxonomy.Equipment{taxonomy.EquipmentBarbell, taxonomy.EquipmentDumbbell},
+				Level:     taxonomy.LevelIntermediate,
+				Injuries:  tt.injuries,
+			}
+			got, err := replaceInjuredExercise(context.Background(), cat, "squat", tt.targets, athlete)
 			if err != nil {
 				t.Fatalf("replace: %v", err)
 			}
