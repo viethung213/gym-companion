@@ -20,7 +20,7 @@ var _ port.ExerciseCatalogReader = (*CachedCatalogReader)(nil)
 
 // CachedCatalogReader keeps the full active catalog in memory, one copy per
 // locale because exercise names are localized. Only ListAll is cached;
-// filtered searches and lookups by ID pass straight through.
+// lookups by ID pass straight through.
 type CachedCatalogReader struct {
 	port.ExerciseCatalogReader
 
@@ -62,7 +62,9 @@ func NewCachedCatalogReader(next port.ExerciseCatalogReader, ttl time.Duration, 
 }
 
 // ListAll serves the cached catalog while it is fresh. Concurrent misses share
-// one fetch, and a failed refresh falls back to the last good copy.
+// one fetch, and a failed refresh of an expired copy falls back to it. After
+// Invalidate there is no copy left, so a failed refetch returns the error
+// rather than a catalog known to be out of date.
 func (c *CachedCatalogReader) ListAll(ctx context.Context) ([]port.Exercise, error) {
 	locale := i18n.FromContext(ctx)
 	entry, cached := c.entry(locale)

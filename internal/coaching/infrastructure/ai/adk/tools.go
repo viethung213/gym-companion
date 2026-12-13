@@ -236,8 +236,8 @@ func makeReplaceInjuredExercisesTool(catalog port.ExerciseCatalogReader) (tool.T
 	)
 }
 
-// replaceInjuredExercise searches the catalog with exclude_muscles for the
-// SEVERE injuries, then ranks what is left with the full §8.2 rules.
+// replaceInjuredExercise ranks the whole catalog with the §8.2 rules, which
+// alone decide what is safe: muscle tier, equipment, level and injuries.
 func replaceInjuredExercise(
 	ctx context.Context,
 	catalog port.ExerciseCatalogReader,
@@ -256,18 +256,12 @@ func replaceInjuredExercise(
 	if err != nil {
 		return ReplaceInjuredResult{}, fmt.Errorf("search substitute exercises: %w", err)
 	}
-	// Ranks the whole catalog: a limit applied first could hold only exercises the athlete may not do.
-	candidates := matchingExercises(all, &catalogFilter{
-		primaryMuscles: append([]taxonomy.MuscleGroup{original.PrimaryMuscle}, targets...),
-		equipment:      append([]taxonomy.Equipment{taxonomy.EquipmentBodyOnly}, athlete.Equipment...),
-		excludeMuscles: severeInjuryMuscles(athlete.Injuries),
-	})
 
-	pool := make([]service.ReplacementCandidate, len(candidates))
-	byID := make(map[string]string, len(candidates))
-	for i := range candidates {
-		pool[i] = service.ReplacementCandidate{ID: candidates[i].ExerciseID, Traits: candidates[i].Traits()}
-		byID[candidates[i].ExerciseID] = candidates[i].Name
+	pool := make([]service.ReplacementCandidate, len(all))
+	byID := make(map[string]string, len(all))
+	for i := range all {
+		pool[i] = service.ReplacementCandidate{ID: all[i].ExerciseID, Traits: all[i].Traits()}
+		byID[all[i].ExerciseID] = all[i].Name
 	}
 
 	reason := verdict.Reason()
@@ -288,51 +282,6 @@ func replaceInjuredExercise(
 		SubstituteExerciseName: byID[chosen.ID],
 		SafetyReason:           fmt.Sprintf("Replaced %s with %s: %s.", original.Name, byID[chosen.ID], reason),
 	}, nil
-}
-
-// catalogFilter narrows the in-memory catalog. Empty slices match everything;
-// excludeMuscles drops exercises loading a listed muscle as primary or secondary.
-type catalogFilter struct {
-	primaryMuscles []taxonomy.MuscleGroup
-	equipment      []taxonomy.Equipment
-	excludeMuscles []taxonomy.MuscleGroup
-}
-
-// matchingExercises keeps the exercises of all that pass f, in catalog order.
-func matchingExercises(all []port.Exercise, f *catalogFilter) []port.Exercise {
-	out := make([]port.Exercise, 0, len(all))
-	for i := range all {
-		e := &all[i]
-		if len(f.primaryMuscles) > 0 && !slices.Contains(f.primaryMuscles, e.PrimaryMuscle) {
-			continue
-		}
-		if len(f.equipment) > 0 && !slices.Contains(f.equipment, e.Equipment) {
-			continue
-		}
-		if slices.Contains(f.excludeMuscles, e.PrimaryMuscle) ||
-			slices.ContainsFunc(e.SecondaryMuscles, func(m taxonomy.MuscleGroup) bool { return slices.Contains(f.excludeMuscles, m) }) {
-			continue
-		}
-		out = append(out, *e)
-	}
-	return out
-}
-
-// severeInjuryMuscles lists muscles a SEVERE injury excludes outright, which
-// exclude_muscles can filter server-side.
-func severeInjuryMuscles(injuries []service.Injury) []taxonomy.MuscleGroup {
-	var out []taxonomy.MuscleGroup
-	for i := range injuries {
-		if injuries[i].Severity != taxonomy.InjurySeveritySevere {
-			continue
-		}
-		for _, m := range taxonomy.AllMuscleGroups() {
-			if injuries[i].Muscles()[m] {
-				out = append(out, m)
-			}
-		}
-	}
-	return out
 }
 
 // ScaleArgs defines parameter schema for scale_volume_intensity tool.

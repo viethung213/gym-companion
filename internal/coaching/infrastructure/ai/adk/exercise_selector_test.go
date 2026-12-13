@@ -450,6 +450,71 @@ func TestReplaceInjuredExercise(t *testing.T) {
 	}
 }
 
+// The ranking alone enforces every rule for a substitute, so each case keeps one
+// safe fallback and adds the exercise a rule must reject ahead of it.
+func TestReplaceInjuredExercise_KeepsItsEligibilityRules(t *testing.T) {
+	squat := exerciseOf("squat", taxonomy.MuscleGroupQuadriceps, taxonomy.EquipmentBarbell, taxonomy.CategoryStrength)
+	squat.Force = taxonomy.ForcePush
+	quadOf := func(id string, eq taxonomy.Equipment) port.Exercise {
+		e := exerciseOf(id, taxonomy.MuscleGroupQuadriceps, eq, taxonomy.CategoryStrength)
+		e.Force = taxonomy.ForcePush
+		return e
+	}
+	fallback := quadOf("goblet-squat", taxonomy.EquipmentDumbbell)
+	fallback.Force = taxonomy.ForcePull // tier 2, so a wrongly kept tier-1 exercise would win
+	cable := quadOf("cable-squat", taxonomy.EquipmentCable)
+	expert := quadOf("pistol-squat", taxonomy.EquipmentBodyOnly)
+	expert.Level = taxonomy.LevelExpert
+	stretch := exerciseOf("quad-stretch", taxonomy.MuscleGroupQuadriceps, taxonomy.EquipmentBodyOnly, taxonomy.CategoryStretching)
+	stretch.Force = taxonomy.ForcePush
+	curl := exerciseOf("db-curl", taxonomy.MuscleGroupBiceps, taxonomy.EquipmentDumbbell, taxonomy.CategoryStrength)
+	curl.Force = taxonomy.ForcePush
+	shoulderLoaded := quadOf("thruster", taxonomy.EquipmentDumbbell)
+	shoulderLoaded.SecondaryMuscles = []taxonomy.MuscleGroup{taxonomy.MuscleGroupShoulders}
+	bodyweight := quadOf("air-squat", taxonomy.EquipmentBodyOnly)
+	hipThrust := exerciseOf("hip-thrust", taxonomy.MuscleGroupGlutes, taxonomy.EquipmentDumbbell, taxonomy.CategoryStrength)
+	hipThrust.Force = taxonomy.ForcePush
+
+	athlete := func() *service.Athlete {
+		return &service.Athlete{
+			Equipment: []taxonomy.Equipment{taxonomy.EquipmentDumbbell},
+			Level:     taxonomy.LevelIntermediate,
+			Injuries:  []service.Injury{{Region: taxonomy.JointRegionShoulder, Severity: taxonomy.InjurySeveritySevere}},
+		}
+	}
+
+	tests := []struct {
+		name    string
+		pool    []port.Exercise
+		targets []taxonomy.MuscleGroup
+		want    string
+	}{
+		{"equipment the athlete lacks", []port.Exercise{cable, fallback}, nil, "goblet-squat"},
+		{"bodyweight needs no equipment", []port.Exercise{fallback, bodyweight}, nil, "air-squat"},
+		{"level above the athlete", []port.Exercise{expert, fallback}, nil, "goblet-squat"},
+		{"stretching is not main work", []port.Exercise{stretch, fallback}, nil, "goblet-squat"},
+		{"unrelated muscle", []port.Exercise{curl}, nil, ""},
+		{"session target muscle as a last tier", []port.Exercise{curl, hipThrust}, []taxonomy.MuscleGroup{taxonomy.MuscleGroupGlutes}, "hip-thrust"},
+		{"severe injury on a secondary muscle", []port.Exercise{shoulderLoaded, fallback}, nil, "goblet-squat"},
+		{"never the original itself", []port.Exercise{squat}, nil, ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			cat := &listCatalog{
+				fakeCatalog: fakeCatalog{byID: map[string]port.Exercise{"squat": squat}, calls: map[string]int{}},
+				all:         tt.pool,
+			}
+			got, err := replaceInjuredExercise(context.Background(), cat, "squat", tt.targets, athlete())
+			if err != nil {
+				t.Fatalf("replace: %v", err)
+			}
+			if got.SubstituteExerciseID != tt.want {
+				t.Errorf("substitute = %q, want %q (%s)", got.SubstituteExerciseID, tt.want, got.SafetyReason)
+			}
+		})
+	}
+}
+
 func TestSearchExercises_HonoursEquipmentLevelAndInjuries(t *testing.T) {
 	expert := exerciseOf("expert-press", taxonomy.MuscleGroupChest, taxonomy.EquipmentDumbbell, taxonomy.CategoryStrength)
 	expert.Level = taxonomy.LevelExpert
