@@ -225,9 +225,7 @@ func (m *exerciseCatalogMock) GetByID(ctx context.Context, id string) (port.Exer
 	return m.fn(ctx, id)
 }
 
-func (m *exerciseCatalogMock) SearchByFilter(ctx context.Context, f *port.ExerciseFilter) ([]port.Exercise, error) {
-	return nil, nil
-}
+func (m *exerciseCatalogMock) ListAll(context.Context) ([]port.Exercise, error) { return nil, nil }
 
 type roadmapRepositoryMock struct {
 	findActiveByUserFn func(context.Context, string) (*roadmap.Roadmap, error)

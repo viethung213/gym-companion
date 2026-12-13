@@ -167,6 +167,49 @@ func TestPostgresRepository_SearchExcludeMuscles(t *testing.T) {
 	}
 }
 
+// TestPostgresRepository_SearchOrderIsStableForSameName pages through exercises
+// that share one name: without a unique tie-breaker the order is up to Postgres,
+// so consecutive pages can repeat or skip rows.
+func TestPostgresRepository_SearchOrderIsStableForSameName(t *testing.T) {
+	db := getExerciseTestDB(t)
+	ctx := context.Background()
+	repo := NewPostgresRepository(db)
+
+	ids := []string{
+		"ffffffff-0000-0000-0000-000000000003",
+		"bbbbbbbb-0000-0000-0000-000000000002",
+		"dddddddd-0000-0000-0000-000000000004",
+		"aaaaaaaa-0000-0000-0000-000000000001",
+	}
+	for i, id := range ids {
+		exercise := integrationExercise(t, id, fmt.Sprintf("Push_Up_%d", i), domain.MuscleGroupChest)
+		info := exercise.Info()
+		if err := repo.Save(ctx, exercise, nil); err != nil {
+			t.Fatalf("save %s: %v", info.Slug, err)
+		}
+		if err := db.Exec("UPDATE exercise.exercises SET name = jsonb_build_object('en', 'Push Up') WHERE id = ?", id).Error; err != nil {
+			t.Fatalf("rename %s: %v", id, err)
+		}
+	}
+
+	var got []string
+	for offset := int32(0); offset < int32(len(ids)); offset++ {
+		page, total, err := repo.SearchActive(ctx, &port.SearchFilters{Limit: 1, Offset: offset})
+		if err != nil {
+			t.Fatalf("search offset %d: %v", offset, err)
+		}
+		if total != int32(len(ids)) || len(page) != 1 {
+			t.Fatalf("offset %d: got %d rows (total %d)", offset, len(page), total)
+		}
+		got = append(got, page[0].Info().ID)
+	}
+
+	want := []string{ids[3], ids[1], ids[2], ids[0]}
+	if fmt.Sprint(got) != fmt.Sprint(want) {
+		t.Errorf("pages returned %v, want id order %v", got, want)
+	}
+}
+
 // TestExerciseSchema_ChecksRejectInvalidValues verifies the migration CHECKs
 // are the last line of defence (docs/05 §7).
 func TestExerciseSchema_ChecksRejectInvalidValues(t *testing.T) {

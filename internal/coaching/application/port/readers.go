@@ -146,20 +146,6 @@ type WorkoutSessionReader interface {
 	GetPersonalRecords(ctx context.Context, userID string) ([]PersonalRecordSummary, error)
 }
 
-// ExerciseFilter is the catalog search filter, mapped onto the Exercise
-// SearchExercisesRequest. Slice filters match any listed value;
-// ExcludeMuscles drops exercises loading a listed muscle as primary or secondary.
-type ExerciseFilter struct {
-	PrimaryMuscles []taxonomy.MuscleGroup
-	Equipment      []taxonomy.Equipment
-	Categories     []taxonomy.Category
-	Levels         []taxonomy.Level
-	ExcludeMuscles []taxonomy.MuscleGroup
-	Keyword        string
-	Limit          int
-	Offset         int
-}
-
 // Exercise is the minimal exercise info Coaching consumes.
 type Exercise struct {
 	ExerciseID       string
@@ -192,8 +178,9 @@ func (e *Exercise) Traits() service.ExerciseTraits {
 
 // ExerciseCatalogReader is the port for querying the Exercise catalog.
 type ExerciseCatalogReader interface {
-	SearchByFilter(ctx context.Context, f *ExerciseFilter) ([]Exercise, error)
 	GetByID(ctx context.Context, exerciseID string) (Exercise, error)
+	// ListAll returns every active exercise; it fails rather than return part of the catalog.
+	ListAll(ctx context.Context) ([]Exercise, error)
 }
 
 // Notifier delivers personality-styled messages to the user. Phase-1 uses a

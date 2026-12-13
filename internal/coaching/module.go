@@ -101,8 +101,15 @@ func Initialize(ctx context.Context, deps *ModuleDeps) (*coachingGrpc.Server, po
 		deps.SessionReader = adapters.NewConnectWorkoutSessionReader(deps.GatewayURL, deps.InternalSecret, nil)
 	}
 
+	var catalogCache consumer.CatalogInvalidator
 	if deps.CatalogReader == nil {
-		deps.CatalogReader = adapters.NewConnectExerciseCatalogReader(deps.GatewayURL, deps.InternalSecret, nil)
+		// Every AI run reads the whole catalog; one cached copy per locale serves them all.
+		cached := adapters.NewCachedCatalogReader(
+			adapters.NewConnectExerciseCatalogReader(deps.GatewayURL, deps.InternalSecret, nil),
+			adapters.DefaultCatalogTTL,
+		)
+		deps.CatalogReader = cached
+		catalogCache = cached
 	}
 
 	if deps.RoadmapRepo == nil && gormDB != nil {
@@ -383,7 +390,7 @@ func Initialize(ctx context.Context, deps *ModuleDeps) (*coachingGrpc.Server, po
 			completeSessionHandler,
 			abortSessionHandler,
 			outboxRepo,
-		)
+		).WithCatalogCache(deps.KafkaRegistry, catalogCache)
 		if consumerMgr != nil {
 			consumerMgr.Start(ctx)
 		}

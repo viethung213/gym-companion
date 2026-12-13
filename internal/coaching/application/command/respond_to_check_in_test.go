@@ -44,9 +44,7 @@ func (s stepCatalog) GetByID(_ context.Context, id string) (port.Exercise, error
 	return port.Exercise{ExerciseID: id, Equipment: taxonomy.EquipmentBarbell}, nil
 }
 
-func (stepCatalog) SearchByFilter(context.Context, *port.ExerciseFilter) ([]port.Exercise, error) {
-	return nil, nil
-}
+func (stepCatalog) ListAll(context.Context) ([]port.Exercise, error) { return nil, nil }
 
 type respEnv struct {
 	h      *RespondToCheckInHandler

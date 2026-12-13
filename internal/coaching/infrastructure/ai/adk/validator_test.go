@@ -35,9 +35,7 @@ func newFakeCatalog(ids ...string) *fakeCatalog {
 	return &fakeCatalog{byID: byID, calls: make(map[string]int)}
 }
 
-func (f *fakeCatalog) SearchByFilter(context.Context, *port.ExerciseFilter) ([]port.Exercise, error) {
-	return nil, nil
-}
+func (f *fakeCatalog) ListAll(context.Context) ([]port.Exercise, error) { return nil, nil }
 
 func (f *fakeCatalog) GetByID(_ context.Context, exerciseID string) (port.Exercise, error) {
 	if f.err != nil {

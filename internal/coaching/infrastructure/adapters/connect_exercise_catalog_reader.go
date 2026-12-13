@@ -18,7 +18,8 @@ import (
 	"github.com/viethung213/gym-companion/internal/shared/middleware"
 )
 
-const defaultSearchLimit = 100
+// catalogPageSize is one ListAll request; the service caps a page at 2000.
+const catalogPageSize = 200
 
 var _ port.ExerciseCatalogReader = (*ConnectExerciseCatalogReader)(nil)
 
@@ -41,32 +42,27 @@ func NewConnectExerciseCatalogReader(gatewayURL, internalSecret string, httpClie
 	}
 }
 
-// SearchByFilter queries active exercises matching the filter.
-func (c *ConnectExerciseCatalogReader) SearchByFilter(ctx context.Context, filter *port.ExerciseFilter) ([]port.Exercise, error) {
+// search sends one SearchExercises request with a fresh internal token.
+func (c *ConnectExerciseCatalogReader) search(ctx context.Context, req *exercisemsg.SearchExercisesRequest) (*exercisemsg.SearchExercisesResponse, error) {
 	tokenStr, err := internaltoken.Generate("system", "Admin", "ai-coaching", time.Minute, c.internalSecret)
 	if err != nil {
 		return nil, fmt.Errorf("generate internal token: %w", err)
 	}
-
-	reqMsg := &exercisemsg.SearchExercisesRequest{
-		Status: exercisemsg.ExerciseStatus_EXERCISE_STATUS_ACTIVE,
-		Limit:  defaultSearchLimit,
-	}
-	if filter != nil {
-		applyFilter(reqMsg, filter)
-	}
-
 	ctx, info := connect.NewClientContext(ctx)
 	info.RequestHeader().Set(middleware.HeaderInternalToken, tokenStr)
 	info.RequestHeader().Set("Accept-Language", i18n.FromContext(ctx).String())
 
-	res, err := c.client.SearchExercises(ctx, reqMsg)
+	res, err := c.client.SearchExercises(ctx, req)
 	if err != nil {
 		return nil, fmt.Errorf("gateway search exercises: %w", err)
 	}
+	return res, nil
+}
 
-	exercises := make([]port.Exercise, 0, len(res.GetExercises()))
-	for _, item := range res.GetExercises() {
+// mapExercises converts catalog rows, logging and skipping any it cannot map.
+func (c *ConnectExerciseCatalogReader) mapExercises(ctx context.Context, items []*exercisemsg.ExerciseInfo) []port.Exercise {
+	exercises := make([]port.Exercise, 0, len(items))
+	for _, item := range items {
 		if item == nil {
 			continue
 		}
@@ -80,8 +76,42 @@ func (c *ConnectExerciseCatalogReader) SearchByFilter(ctx context.Context, filte
 		}
 		exercises = append(exercises, ex)
 	}
+	return exercises
+}
 
-	return exercises, nil
+// ListAll returns the whole active catalog, reading it page by page until
+// the reported total is reached. Any failed page fails the whole read: a
+// partial catalog would silently narrow what the coach can choose from.
+func (c *ConnectExerciseCatalogReader) ListAll(ctx context.Context) ([]port.Exercise, error) {
+	var all []port.Exercise
+	// A row shifted across a page boundary mid-read (an approval sorting first) comes back twice.
+	seen := make(map[string]bool)
+	for offset := int32(0); ; {
+		page, err := c.search(ctx, &exercisemsg.SearchExercisesRequest{
+			Status: exercisemsg.ExerciseStatus_EXERCISE_STATUS_ACTIVE,
+			Limit:  catalogPageSize,
+			Offset: offset,
+		})
+		if err != nil {
+			return nil, fmt.Errorf("list exercise catalog at offset %d: %w", offset, err)
+		}
+		mapped := c.mapExercises(ctx, page.GetExercises())
+		for i := range mapped {
+			if !seen[mapped[i].ExerciseID] {
+				seen[mapped[i].ExerciseID] = true
+				all = append(all, mapped[i])
+			}
+		}
+		// Advance by the rows served, not the rows kept, so skipped rows are not re-read.
+		offset += int32(len(page.GetExercises()))
+		if len(page.GetExercises()) == 0 || offset >= page.GetTotalCount() {
+			if offset < page.GetTotalCount() {
+				slog.WarnContext(ctx, "Exercise catalog ended before its reported total",
+					slog.Int("read", int(offset)), slog.Int("total", int(page.GetTotalCount())))
+			}
+			return all, nil
+		}
+	}
 }
 
 // GetByID returns an exercise by ID or port.ErrExerciseNotFound if not found.
@@ -117,31 +147,6 @@ func (c *ConnectExerciseCatalogReader) GetByID(ctx context.Context, exerciseID s
 		return port.Exercise{}, fmt.Errorf("map exercise %s: %w", exerciseID, err)
 	}
 	return ex, nil
-}
-
-func applyFilter(req *exercisemsg.SearchExercisesRequest, f *port.ExerciseFilter) {
-	for _, m := range f.PrimaryMuscles {
-		req.PrimaryMuscles = append(req.PrimaryMuscles, protomap.MuscleGroupToProto(m))
-	}
-	for _, m := range f.ExcludeMuscles {
-		req.ExcludeMuscles = append(req.ExcludeMuscles, protomap.MuscleGroupToProto(m))
-	}
-	for _, e := range f.Equipment {
-		req.Equipment = append(req.Equipment, protomap.EquipmentToProto(e))
-	}
-	for _, cat := range f.Categories {
-		req.Categories = append(req.Categories, protomap.CategoryToProto(cat))
-	}
-	for _, l := range f.Levels {
-		req.Levels = append(req.Levels, protomap.LevelToProto(l))
-	}
-	req.Keyword = f.Keyword
-	if f.Limit > 0 {
-		req.Limit = int32(f.Limit)
-	}
-	if f.Offset > 0 {
-		req.Offset = int32(f.Offset)
-	}
 }
 
 func mapExerciseInfoToPort(info *exercisemsg.ExerciseInfo) (port.Exercise, error) {
