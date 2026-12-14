@@ -134,13 +134,46 @@ type jsonDailyMealDTO struct {
 }
 
 func MarshalDailyMealsJSON(meals []aggregate.DailyMeal, locale i18n.Locale) ([]byte, error) {
+	return MarshalDailyMealsJSONPreservingI18n(meals, locale, nil)
+}
+
+// MarshalDailyMealsJSONPreservingI18n encodes meals for locale while retaining
+// cached translations from existingJSON for matching OptionIDs.
+func MarshalDailyMealsJSONPreservingI18n(
+	meals []aggregate.DailyMeal,
+	locale i18n.Locale,
+	existingJSON []byte,
+) ([]byte, error) {
+	var existingOpts map[string]*jsonMealOptionDTO
+	if len(existingJSON) > 0 {
+		var prevDTOs []jsonDailyMealDTO
+		if err := json.Unmarshal(existingJSON, &prevDTOs); err == nil {
+			existingOpts = make(map[string]*jsonMealOptionDTO)
+			for di := range prevDTOs {
+				for oi := range prevDTOs[di].Options {
+					opt := &prevDTOs[di].Options[oi]
+					if opt.OptionID != "" {
+						existingOpts[opt.OptionID] = opt
+					}
+				}
+			}
+		}
+	}
+
 	dtos := make([]jsonDailyMealDTO, 0, len(meals))
 	for _, m := range meals {
 		optDTOs := make([]jsonMealOptionDTO, 0, len(m.Options()))
 		for _, opt := range m.Options() {
+			prevOpt, hasPrev := existingOpts[opt.OptionID()]
+
 			ingDTOs := make([]jsonIngredientGramDTO, 0, len(opt.Ingredients()))
-			for _, ing := range opt.Ingredients() {
+			for idx, ing := range opt.Ingredients() {
 				ingLoc := i18n.SingleLocaleText(locale, ing.IngredientName())
+				if hasPrev && len(prevOpt.Ingredients) == len(opt.Ingredients()) &&
+					prevOpt.Ingredients[idx].IngredientNameI18n != nil &&
+					prevOpt.Ingredients[idx].Grams == ing.Grams() {
+					ingLoc = prevOpt.Ingredients[idx].IngredientNameI18n.With(locale, ing.IngredientName())
+				}
 				ingDTOs = append(ingDTOs, jsonIngredientGramDTO{
 					IngredientName:     ing.IngredientName(),
 					IngredientNameI18n: &ingLoc,
@@ -148,8 +181,17 @@ func MarshalDailyMealsJSON(meals []aggregate.DailyMeal, locale i18n.Locale) ([]b
 					IsSupplementary:    ing.IsSupplementary(),
 				})
 			}
+
 			nameLoc := i18n.SingleLocaleText(locale, opt.MealName())
+			if hasPrev && prevOpt.MealNameI18n != nil {
+				nameLoc = prevOpt.MealNameI18n.With(locale, opt.MealName())
+			}
+
 			stepsLoc := i18n.SingleLocaleList(locale, opt.CookingSteps())
+			if hasPrev && prevOpt.CookingStepsI18n != nil {
+				stepsLoc = prevOpt.CookingStepsI18n.With(locale, opt.CookingSteps())
+			}
+
 			optDTOs = append(optDTOs, jsonMealOptionDTO{
 				OptionID:          opt.OptionID(),
 				MealName:          opt.MealName(),

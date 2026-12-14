@@ -159,3 +159,100 @@ func TestMealHistory_LazyTranslate_Bidirectional(t *testing.T) {
 		t.Errorf("expected cached reads with 0 extra translate calls, got %d", tr.calls)
 	}
 }
+
+func TestNutritionPlan_Update_PreservesCreatedAtAndTranslations(t *testing.T) {
+	db := setupTestDB(t)
+	tr := &stubMealTranslator{
+		dict: map[string]string{
+			"Chicken oat kale bowl": "Tô yến mạch ức gà cải xoăn",
+			"Boil oats in water.":   "Nấu yến mạch với nước.",
+			"Chicken breast":        "Ức gà",
+		},
+	}
+	repo := persistence.NewPostgresNutritionPlanRepository(db, tr)
+	alloc, _ := vo.NewCalorieAllocation(2000, 150, 200, 60)
+
+	planDate := time.Date(2026, 12, 3, 0, 0, 0, 0, time.UTC)
+	plan := aggregate.NewNutritionPlan("plan-upd-1", "user-upd-1", planDate, alloc, []aggregate.DailyMeal{
+		aggregate.NewDailyMeal("BREAKFAST", []aggregate.MealOption{
+			aggregate.ReconstructMealOption(
+				"opt-upd-1", "Chicken oat kale bowl", 681, 75, 83, 10,
+				[]aggregate.IngredientGram{aggregate.NewIngredientGram("Chicken breast", 200, false)},
+				[]string{"Boil oats in water."}, false, false,
+			),
+		}),
+	})
+	if err := repo.Save(i18n.WithLocale(context.Background(), i18n.LocaleEN), plan); err != nil {
+		t.Fatalf("save EN plan: %v", err)
+	}
+
+	var before persistence.GormNutritionPlan
+	if err := db.First(&before, "id = ?", "plan-upd-1").Error; err != nil {
+		t.Fatalf("load raw plan before update: %v", err)
+	}
+	if before.CreatedAt.IsZero() {
+		t.Fatal("expected non-zero created_at after save")
+	}
+
+	// Read in VI to populate cached VI translations alongside EN.
+	gotVI, err := repo.FindByUserIDAndDate(i18n.WithLocale(context.Background(), i18n.LocaleVI), "user-upd-1", planDate)
+	if err != nil {
+		t.Fatalf("find in VI: %v", err)
+	}
+	if tr.calls != 1 {
+		t.Fatalf("got %d translate calls, want 1", tr.calls)
+	}
+
+	// Mutate option logged state and Update under VI context.
+	if _, err := gotVI.MarkOptionLogged("opt-upd-1"); err != nil {
+		t.Fatalf("mark option logged: %v", err)
+	}
+	if err := repo.Update(i18n.WithLocale(context.Background(), i18n.LocaleVI), gotVI); err != nil {
+		t.Fatalf("update plan: %v", err)
+	}
+
+	var after persistence.GormNutritionPlan
+	if err := db.First(&after, "id = ?", "plan-upd-1").Error; err != nil {
+		t.Fatalf("load raw plan after update: %v", err)
+	}
+	if after.CreatedAt.IsZero() || !after.CreatedAt.Equal(before.CreatedAt) {
+		t.Fatalf("got created_at %v, want %v", after.CreatedAt, before.CreatedAt)
+	}
+
+	// Reading back in EN must still have cached EN translation (0 extra LLM calls) and IsLogged=true.
+	gotEN, err := repo.FindByUserIDAndDate(i18n.WithLocale(context.Background(), i18n.LocaleEN), "user-upd-1", planDate)
+	if err != nil {
+		t.Fatalf("find in EN after update: %v", err)
+	}
+	opt := gotEN.DailyMeals()[0].Options()[0]
+	if got := opt.MealName(); got != "Chicken oat kale bowl" {
+		t.Errorf("got EN mealName %q, want %q", got, "Chicken oat kale bowl")
+	}
+	if !opt.IsLogged() {
+		t.Error("got IsLogged false, want true")
+	}
+	if tr.calls != 1 {
+		t.Errorf("got %d translate calls after update, want 1 (EN cache must be preserved)", tr.calls)
+	}
+}
+
+func TestMealHistory_FindByUserID_ReturnsLogQueryError(t *testing.T) {
+	db := setupTestDB(t)
+	repo := persistence.NewPostgresMealHistoryRepository(db, nil)
+	now := time.Now().UTC()
+
+	hist := aggregate.NewMealHistory("hist-err-1", "user-hist-err")
+	hist.AddMealLog(aggregate.NewMealLog("log-err-1", "hist-err-1", "user-hist-err", "LUNCH", "Phở", "1 tô", 450, 25, 55, 10, now))
+	if err := repo.Save(context.Background(), hist); err != nil {
+		t.Fatalf("save history: %v", err)
+	}
+
+	if err := db.Exec("DROP TABLE meal_logs").Error; err != nil {
+		t.Fatalf("drop meal_logs table: %v", err)
+	}
+
+	got, err := repo.FindByUserID(context.Background(), "user-hist-err")
+	if err == nil {
+		t.Fatalf("got history %v with nil error, want error when meal_logs query fails", got)
+	}
+}

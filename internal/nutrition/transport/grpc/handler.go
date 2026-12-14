@@ -451,9 +451,10 @@ func (h *GRPCHandler) RecalibratePlanWithPantry(
 	var userRestrictions []string
 	if h.getUserAllergiesHdlr != nil {
 		allergies, aErr := h.getUserAllergiesHdlr.Handle(ctx, query.GetUserAllergiesQuery{UserID: userID})
-		if aErr == nil {
-			userRestrictions = allergies
+		if aErr != nil {
+			return nil, status.Errorf(codes.Internal, "failed to get user allergies: %v", aErr)
 		}
+		userRestrictions = allergies
 	}
 
 	now := time.Now()

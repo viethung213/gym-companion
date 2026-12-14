@@ -2,6 +2,7 @@ package grpc_test
 
 import (
 	"context"
+	"errors"
 	"testing"
 	"time"
 
@@ -53,9 +54,13 @@ func (m *mockPlanRepoForTransport) Update(_ context.Context, plan *aggregate.Nut
 
 type mockUserAllergyRepoForTransport struct {
 	allergies map[string][]*entity.UserAllergy
+	findErr   error
 }
 
 func (m *mockUserAllergyRepoForTransport) FindAllergiesByUserID(_ context.Context, userID string) ([]*entity.UserAllergy, error) {
+	if m.findErr != nil {
+		return nil, m.findErr
+	}
 	if m.allergies == nil {
 		return nil, nil
 	}
@@ -668,6 +673,64 @@ func TestGRPCHandler_RecalibratePlanWithPantry(t *testing.T) {
 	})
 	if status.Code(err) != codes.FailedPrecondition {
 		t.Fatalf("expected FailedPrecondition on already logged meal, got code %v, err: %v", status.Code(err), err)
+	}
+}
+
+func TestGRPCHandler_RecalibratePlanWithPantry_AllergyReadFailureFailsClosed(t *testing.T) {
+	t.Parallel()
+
+	ctx := context.Background()
+	planRepo := &mockPlanRepoForTransport{plans: make(map[string]*aggregate.NutritionPlan)}
+	historyRepo := &mockHistoryRepoForTransport{}
+	foodRepo := &mockFoodRepoForTransport{items: make(map[string]*aggregate.FoodItem)}
+	cacheRepo := &mockRecipeCacheRepoForTransport{}
+	aiStub := &mockAIServiceForTransport{}
+
+	tdeeCalc := service.NewTDEECalculator()
+	menuGen := service.NewMenuGenerator(cacheRepo, foodRepo, aiStub)
+
+	allergyRepo := &mockUserAllergyRepoForTransport{
+		findErr: errors.New("db connection refused"),
+	}
+
+	handler := grpc.NewGRPCHandler(
+		command.NewGenerateDailyPlanHandler(planRepo, historyRepo, nil, tdeeCalc, menuGen),
+		command.NewRecalibratePlanWithPantryHandler(planRepo, historyRepo, nil, menuGen),
+		command.NewLogMealHandler(planRepo, historyRepo, nil, aiStub),
+		command.NewCreateFoodItemHandler(foodRepo),
+		command.NewApproveFoodItemHandler(foodRepo),
+		command.NewUpdateMealScheduleHandler(planRepo),
+		query.NewGetTodayMenuHandler(planRepo),
+		query.NewGetNutritionHistoryHandler(historyRepo),
+		query.NewGetNutritionSummaryHandler(planRepo, historyRepo),
+		query.NewGetNutritionInsightHandler(nil),
+	).WithAllergyHandlers(
+		query.NewGetUserAllergiesHandler(allergyRepo),
+		command.NewUpdateUserAllergiesHandler(allergyRepo),
+	)
+
+	now := time.Now()
+	alloc, _ := vo.NewCalorieAllocation(2000, 150, 200, 66)
+	optLunch := aggregate.NewMealOption("opt-lunch-orig", "Cơm sườn", 700, 40, 70, 20, nil, nil, false)
+	mealLunch := aggregate.NewDailyMeal("Lunch", []aggregate.MealOption{optLunch})
+	existingPlan := aggregate.NewNutritionPlan("plan-fail-closed", "user-fail-closed", now, alloc, []aggregate.DailyMeal{mealLunch})
+	_ = planRepo.Save(ctx, existingPlan)
+
+	userCtx := middleware.WithActor(ctx, "user-fail-closed", "User")
+	resp, err := handler.RecalibratePlanWithPantry(userCtx, &nutritionv1msg.RecalibratePlanWithPantryRequest{
+		MealType:             "LUNCH",
+		AvailableIngredients: []string{"Tôm sú", "Cơm trắng"},
+	})
+	if resp != nil {
+		t.Fatalf("got response %v, want nil", resp)
+	}
+	if status.Code(err) != codes.Internal {
+		t.Fatalf("got status code %v, want %v (err: %v)", status.Code(err), codes.Internal, err)
+	}
+
+	savedPlan, _ := planRepo.FindByUserIDAndDate(ctx, "user-fail-closed", now)
+	if got := savedPlan.DailyMeals()[0].Options()[0].MealName(); got != "Cơm sườn" {
+		t.Fatalf("got lunch meal %q, want %q (plan must remain unchanged)", got, "Cơm sườn")
 	}
 }
 

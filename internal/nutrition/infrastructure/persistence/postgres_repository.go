@@ -259,7 +259,10 @@ func (r *PostgresNutritionPlanRepository) FindByUserIDAndDates(
 
 func (r *PostgresNutritionPlanRepository) Save(ctx context.Context, plan *aggregate.NutritionPlan) error {
 	locale := i18n.FromContext(ctx)
-	mealsJSON, _ := MarshalDailyMealsJSON(plan.DailyMeals(), locale)
+	mealsJSON, err := MarshalDailyMealsJSON(plan.DailyMeals(), locale)
+	if err != nil {
+		return fmt.Errorf("postgres nutrition plan repo save marshal meals: %w", err)
+	}
 	alloc := plan.CalorieAllocation()
 
 	gormModel := &GormNutritionPlan{
@@ -288,24 +291,30 @@ func (r *PostgresNutritionPlanRepository) Save(ctx context.Context, plan *aggreg
 
 func (r *PostgresNutritionPlanRepository) Update(ctx context.Context, plan *aggregate.NutritionPlan) error {
 	locale := i18n.FromContext(ctx)
-	mealsJSON, _ := MarshalDailyMealsJSON(plan.DailyMeals(), locale)
-	alloc := plan.CalorieAllocation()
+	db := GetDB(ctx, r.db)
 
-	gormModel := &GormNutritionPlan{
-		ID:             plan.ID(),
-		UserID:         plan.UserID(),
-		PlanDate:       plan.PlanDate(),
-		Locale:         locale.String(),
-		TargetCalories: alloc.TargetCalories(),
-		TargetProtein:  alloc.ProteinGrams(),
-		TargetCarbs:    alloc.CarbGrams(),
-		TargetFat:      alloc.FatGrams(),
-		MealsJSON:      mealsJSON,
-		UpdatedAt:      time.Now(),
+	var existing GormNutritionPlan
+	if err := db.Select("meals_json").First(&existing, "id = ?", plan.ID()).Error; err != nil &&
+		!errors.Is(err, gorm.ErrRecordNotFound) {
+		return fmt.Errorf("postgres nutrition plan repo update load existing: %w", err)
 	}
 
-	db := GetDB(ctx, r.db)
-	if err := db.Save(gormModel).Error; err != nil {
+	mealsJSON, err := MarshalDailyMealsJSONPreservingI18n(plan.DailyMeals(), locale, existing.MealsJSON)
+	if err != nil {
+		return fmt.Errorf("postgres nutrition plan repo update marshal meals: %w", err)
+	}
+	alloc := plan.CalorieAllocation()
+
+	updates := map[string]any{
+		"target_calories": alloc.TargetCalories(),
+		"target_protein":  alloc.ProteinGrams(),
+		"target_carbs":    alloc.CarbGrams(),
+		"target_fat":      alloc.FatGrams(),
+		"meals_json":      mealsJSON,
+		"updated_at":      time.Now(),
+	}
+
+	if err := db.Model(&GormNutritionPlan{}).Where("id = ?", plan.ID()).Updates(updates).Error; err != nil {
 		return fmt.Errorf("postgres nutrition plan repo update: %w", err)
 	}
 	return nil
@@ -421,7 +430,11 @@ func (r *PostgresMealHistoryRepository) FindByUserID(ctx context.Context, userID
 
 	var gormLogs []GormMealLog
 	sevenDaysAgo := time.Now().AddDate(0, 0, -7)
-	_ = db.Where("history_id = ? AND logged_at >= ?", gormHist.ID, sevenDaysAgo).Order("logged_at ASC").Find(&gormLogs).Error
+	if err := db.Where("history_id = ? AND logged_at >= ?", gormHist.ID, sevenDaysAgo).
+		Order("logged_at ASC").
+		Find(&gormLogs).Error; err != nil {
+		return nil, fmt.Errorf("postgres meal history repo find logs: %w", err)
+	}
 
 	return r.buildLocalizedHistory(ctx, db, &gormHist, gormLogs), nil
 }
