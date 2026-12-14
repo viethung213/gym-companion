@@ -201,11 +201,17 @@ func (p *OAuthProvider) exchangeFacebook(ctx context.Context, code string, redir
 	val.Set("client_secret", p.facebookConfig.ClientSecret)
 	val.Set("redirect_uri", rURI)
 
-	tokenURL := "https://graph.facebook.com/" + facebookGraphVersion + "/oauth/access_token?" + val.Encode()
-	req, err := http.NewRequestWithContext(ctx, "GET", tokenURL, nil)
+	tokenURL := "https://graph.facebook.com/" + facebookGraphVersion + "/oauth/access_token"
+	req, err := http.NewRequestWithContext(
+		ctx,
+		http.MethodPost,
+		tokenURL,
+		strings.NewReader(val.Encode()),
+	)
 	if err != nil {
 		return nil, fmt.Errorf("create facebook token request: %w", err)
 	}
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 
 	resp, err := p.httpClient.Do(req)
 	if err != nil {
