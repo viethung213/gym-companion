@@ -313,9 +313,7 @@ type fakeCatalogReader struct {
 	exercises map[string]port.Exercise
 }
 
-func (f *fakeCatalogReader) SearchByFilter(_ context.Context, _ *port.ExerciseFilter) ([]port.Exercise, error) {
-	return nil, nil
-}
+func (f *fakeCatalogReader) ListAll(context.Context) ([]port.Exercise, error) { return nil, nil }
 
 func (f *fakeCatalogReader) GetByID(_ context.Context, id string) (port.Exercise, error) {
 	if ex, ok := f.exercises[id]; ok {

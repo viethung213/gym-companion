@@ -162,7 +162,7 @@ func (c *CoachingContextAgent) applyAdHocIntent(
 	exList := prefetched
 	if len(exList) == 0 {
 		var err error
-		exList, err = c.catalog.SearchByFilter(ctx, &port.ExerciseFilter{Limit: catalogPrefetchLimit})
+		exList, err = c.catalog.ListAll(ctx)
 		if err != nil {
 			return fmt.Errorf("search exercise catalog for ad-hoc session: %w", err)
 		}

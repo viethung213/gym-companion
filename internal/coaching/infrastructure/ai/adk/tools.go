@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/viethung213/gym-companion/internal/coaching/application/port"
@@ -89,8 +90,9 @@ func makeSearchExercisesTool(catalog port.ExerciseCatalogReader) (tool.Tool, err
 	)
 }
 
-// searchExercises runs one search per requested muscle and keeps what the
-// athlete may train.
+// searchExercises picks up to `limit` exercises per requested muscle that the
+// athlete may train. It filters the whole (cached) catalog before cutting to the
+// limit: cutting first could leave only ineligible exercises and return none.
 func searchExercises(
 	ctx context.Context, catalog port.ExerciseCatalogReader, args *SearchArgs, athlete *service.Athlete,
 ) (SearchResults, error) {
@@ -98,12 +100,9 @@ func searchExercises(
 	if limit <= 0 {
 		limit = 5
 	}
-	filter := port.ExerciseFilter{
-		Equipment: parseLLMValues(ctx, "equipment", args.Equipment, "search_exercises", taxonomy.ParseEquipment),
-		Limit:     limit,
-	}
+	equipment := parseLLMValues(ctx, "equipment", args.Equipment, "search_exercises", taxonomy.ParseEquipment)
 	muscles := parseLLMValues(ctx, "muscle_groups", args.MuscleGroups, "search_exercises", taxonomy.ParseMuscleGroup)
-	// One search per muscle keeps `limit` per group; none means one unfiltered search.
+	// `limit` applies per muscle; no muscle means one unfiltered group.
 	groups := [][]taxonomy.MuscleGroup{nil}
 	if len(muscles) > 0 {
 		groups = groups[:0]
@@ -112,21 +111,32 @@ func searchExercises(
 		}
 	}
 
+	all, err := catalog.ListAll(ctx)
+	if err != nil {
+		return SearchResults{}, fmt.Errorf("search exercises: %w", err)
+	}
+
 	var out []ExerciseOption
 	for _, group := range groups {
-		filter.PrimaryMuscles = group
-		res, searchErr := catalog.SearchByFilter(ctx, &filter)
-		if searchErr != nil {
-			return SearchResults{}, fmt.Errorf("search exercises: %w", searchErr)
-		}
-		for i := range res {
-			e := &res[i]
+		taken := 0
+		for i := range all {
+			if taken == limit {
+				break
+			}
+			e := &all[i]
+			if len(group) > 0 && !slices.Contains(group, e.PrimaryMuscle) {
+				continue
+			}
+			if len(equipment) > 0 && !slices.Contains(equipment, e.Equipment) {
+				continue
+			}
 			traits := e.Traits()
 			if !service.EquipmentAvailable(traits.Equipment, athlete.Equipment) ||
 				!service.LevelAllowed(traits.Level, athlete.Level) ||
 				service.EvaluateInjuries(&traits, athlete.Injuries).Excluded {
 				continue
 			}
+			taken++
 			out = append(out, ExerciseOption{
 				ID:            e.ExerciseID,
 				Name:          e.Name,
@@ -204,9 +214,6 @@ type ReplaceInjuredResult struct {
 	SafetyReason           string `json:"safety_reason"`
 }
 
-// replacementSearchLimit bounds the candidate pool searched per replacement.
-const replacementSearchLimit = 100
-
 // makeReplaceInjuredExercisesTool finds the best safe substitute for an
 // exercise using the athlete's injuries, equipment and level (docs/05 §8.6).
 func makeReplaceInjuredExercisesTool(catalog port.ExerciseCatalogReader) (tool.Tool, error) {
@@ -229,8 +236,8 @@ func makeReplaceInjuredExercisesTool(catalog port.ExerciseCatalogReader) (tool.T
 	)
 }
 
-// replaceInjuredExercise searches the catalog with exclude_muscles for the
-// SEVERE injuries, then ranks what is left with the full §8.2 rules.
+// replaceInjuredExercise ranks the whole catalog with the §8.2 rules, which
+// alone decide what is safe: muscle tier, equipment, level and injuries.
 func replaceInjuredExercise(
 	ctx context.Context,
 	catalog port.ExerciseCatalogReader,
@@ -245,21 +252,16 @@ func replaceInjuredExercise(
 	originalTraits := original.Traits()
 	verdict := service.EvaluateInjuries(&originalTraits, athlete.Injuries)
 
-	candidates, err := catalog.SearchByFilter(ctx, &port.ExerciseFilter{
-		PrimaryMuscles: append([]taxonomy.MuscleGroup{original.PrimaryMuscle}, targets...),
-		Equipment:      append([]taxonomy.Equipment{taxonomy.EquipmentBodyOnly}, athlete.Equipment...),
-		ExcludeMuscles: severeInjuryMuscles(athlete.Injuries),
-		Limit:          replacementSearchLimit,
-	})
+	all, err := catalog.ListAll(ctx)
 	if err != nil {
 		return ReplaceInjuredResult{}, fmt.Errorf("search substitute exercises: %w", err)
 	}
 
-	pool := make([]service.ReplacementCandidate, len(candidates))
-	byID := make(map[string]string, len(candidates))
-	for i := range candidates {
-		pool[i] = service.ReplacementCandidate{ID: candidates[i].ExerciseID, Traits: candidates[i].Traits()}
-		byID[candidates[i].ExerciseID] = candidates[i].Name
+	pool := make([]service.ReplacementCandidate, len(all))
+	byID := make(map[string]string, len(all))
+	for i := range all {
+		pool[i] = service.ReplacementCandidate{ID: all[i].ExerciseID, Traits: all[i].Traits()}
+		byID[all[i].ExerciseID] = all[i].Name
 	}
 
 	reason := verdict.Reason()
@@ -280,23 +282,6 @@ func replaceInjuredExercise(
 		SubstituteExerciseName: byID[chosen.ID],
 		SafetyReason:           fmt.Sprintf("Replaced %s with %s: %s.", original.Name, byID[chosen.ID], reason),
 	}, nil
-}
-
-// severeInjuryMuscles lists muscles a SEVERE injury excludes outright, which
-// exclude_muscles can filter server-side.
-func severeInjuryMuscles(injuries []service.Injury) []taxonomy.MuscleGroup {
-	var out []taxonomy.MuscleGroup
-	for i := range injuries {
-		if injuries[i].Severity != taxonomy.InjurySeveritySevere {
-			continue
-		}
-		for _, m := range taxonomy.AllMuscleGroups() {
-			if injuries[i].Muscles()[m] {
-				out = append(out, m)
-			}
-		}
-	}
-	return out
 }
 
 // ScaleArgs defines parameter schema for scale_volume_intensity tool.

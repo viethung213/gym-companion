@@ -73,7 +73,7 @@ func (c *CoachingContextAgent) fetchAthleteContext(ctx context.Context, rawUserI
 	var exList []port.Exercise
 	if c.catalog != nil {
 		var searchErr error
-		exList, searchErr = c.catalog.SearchByFilter(ctx, &port.ExerciseFilter{Limit: catalogPrefetchLimit})
+		exList, searchErr = c.catalog.ListAll(ctx)
 		if searchErr != nil {
 			return CoachInput{}, nil, fmt.Errorf("search exercise catalog: %w", searchErr)
 		}

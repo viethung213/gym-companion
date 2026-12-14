@@ -9,9 +9,6 @@ import (
 	"github.com/viethung213/gym-companion/internal/coaching/domain/taxonomy"
 )
 
-// catalogPrefetchLimit covers the whole free-exercise-db catalog (876 exercises).
-const catalogPrefetchLimit = 1000
-
 // codeStrings renders taxonomy codes for the prompt.
 func codeStrings[T ~string](codes []T) []string {
 	if len(codes) == 0 {

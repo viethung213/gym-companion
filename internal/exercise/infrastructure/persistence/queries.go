@@ -99,6 +99,7 @@ func (r *PostgresRepository) searchActiveRecords(
 	dataQuery := r.buildSearchQuery(ctx, filters).
 		Select("e.*").
 		Order(orderExpr).
+		Order("e.id"). // unique tie-breaker: same-name rows keep one order across pages
 		Limit(int(limit))
 	if filters.Offset > 0 {
 		dataQuery = dataQuery.Offset(int(filters.Offset))

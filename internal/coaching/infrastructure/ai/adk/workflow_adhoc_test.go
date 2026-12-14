@@ -28,12 +28,12 @@ func (s *stubSessionReader) GetPersonalRecords(_ context.Context, _ string) ([]p
 }
 
 type countingCatalogReader struct {
-	exercises   []port.Exercise
-	searchCalls int
+	exercises []port.Exercise
+	listCalls int
 }
 
-func (c *countingCatalogReader) SearchByFilter(_ context.Context, _ *port.ExerciseFilter) ([]port.Exercise, error) {
-	c.searchCalls++
+func (c *countingCatalogReader) ListAll(_ context.Context) ([]port.Exercise, error) {
+	c.listCalls++
 	return c.exercises, nil
 }
 
@@ -95,8 +95,8 @@ func TestAdHocIntent_ReusesCatalogFromFetchContextWithoutSecondRPC(t *testing.T)
 		t.Fatalf("applyAdHocIntent: %v", err)
 	}
 
-	if catalog.searchCalls != 1 {
-		t.Fatalf("SearchByFilter called %d times, want 1 (reused from fetchAthleteContext)", catalog.searchCalls)
+	if catalog.listCalls != 1 {
+		t.Fatalf("ListAll called %d times, want 1 (reused from fetchAthleteContext)", catalog.listCalls)
 	}
 
 	chest := in.AvailableExercises[string(taxonomy.MuscleGroupChest)]
@@ -133,8 +133,8 @@ func TestApplyAdHocIntent_FallsBackToCatalogWhenPrefetchMissing(t *testing.T) {
 	if err := cca.applyAdHocIntent(context.Background(), in, intent, nil); err != nil {
 		t.Fatalf("applyAdHocIntent: %v", err)
 	}
-	if catalog.searchCalls != 1 {
-		t.Fatalf("SearchByFilter called %d times, want 1 fallback call", catalog.searchCalls)
+	if catalog.listCalls != 1 {
+		t.Fatalf("ListAll called %d times, want 1 fallback ListAll", catalog.listCalls)
 	}
 	chest := in.AvailableExercises[string(taxonomy.MuscleGroupChest)]
 	if len(chest) != 1 || chest[0][0] != "ex-bw-pushup" {

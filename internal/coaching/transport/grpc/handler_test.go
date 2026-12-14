@@ -258,9 +258,7 @@ func (c *testCatalog) GetByID(ctx context.Context, id string) (port.Exercise, er
 	}, nil
 }
 
-func (c *testCatalog) SearchByFilter(ctx context.Context, f *port.ExerciseFilter) ([]port.Exercise, error) {
-	return nil, nil
-}
+func (c *testCatalog) ListAll(context.Context) ([]port.Exercise, error) { return nil, nil }
 
 type testRepo struct{ rm *roadmap.Roadmap }
 

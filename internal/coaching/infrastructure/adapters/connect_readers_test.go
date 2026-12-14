@@ -183,83 +183,6 @@ func TestConnectUserProfileReader_EmptyUserID(t *testing.T) {
 	assert.Error(t, err)
 }
 
-func TestConnectExerciseCatalogReader_SearchByFilter(t *testing.T) {
-	mockHandler := &mockExerciseHandler{
-		searchFn: func(_ context.Context, req *exercisemsg.SearchExercisesRequest) (*exercisemsg.SearchExercisesResponse, error) {
-			assert.Equal(t, []exercisemsg.MuscleGroup{exercisemsg.MuscleGroup_MUSCLE_GROUP_CHEST}, req.GetPrimaryMuscles())
-			assert.Equal(t, []exercisemsg.MuscleGroup{exercisemsg.MuscleGroup_MUSCLE_GROUP_TRICEPS}, req.GetExcludeMuscles())
-			assert.Equal(t, []exercisemsg.Equipment{exercisemsg.Equipment_EQUIPMENT_CABLE}, req.GetEquipment())
-			assert.Equal(t, exercisemsg.ExerciseStatus_EXERCISE_STATUS_ACTIVE, req.GetStatus())
-
-			return &exercisemsg.SearchExercisesResponse{
-				Exercises: []*exercisemsg.ExerciseInfo{
-					{
-						Id:            "bench-press",
-						Name:          "Bench Press",
-						PrimaryMuscle: exercisemsg.MuscleGroup_MUSCLE_GROUP_CHEST,
-						Equipment:     exercisemsg.Equipment_EQUIPMENT_BARBELL,
-						Category:      exercisemsg.ExerciseCategory_EXERCISE_CATEGORY_STRENGTH,
-						Level:         exercisemsg.ExerciseLevel_EXERCISE_LEVEL_INTERMEDIATE,
-					},
-					{
-						Id:            "cable-crossover",
-						Name:          "Cable Crossover",
-						PrimaryMuscle: exercisemsg.MuscleGroup_MUSCLE_GROUP_CHEST,
-						Equipment:     exercisemsg.Equipment_EQUIPMENT_CABLE,
-						Category:      exercisemsg.ExerciseCategory_EXERCISE_CATEGORY_STRENGTH,
-						Level:         exercisemsg.ExerciseLevel_EXERCISE_LEVEL_BEGINNER,
-					},
-					{
-						Id:            "push-up",
-						Name:          "Push Up",
-						PrimaryMuscle: exercisemsg.MuscleGroup_MUSCLE_GROUP_CHEST,
-						Equipment:     exercisemsg.Equipment_EQUIPMENT_BODY_ONLY,
-						Category:      exercisemsg.ExerciseCategory_EXERCISE_CATEGORY_STRENGTH,
-						Level:         exercisemsg.ExerciseLevel_EXERCISE_LEVEL_BEGINNER,
-					},
-					{
-						Id:   "unknown-taxonomy",
-						Name: "Legacy Row",
-					},
-				},
-				TotalCount: 3,
-			}, nil
-		},
-	}
-
-	mux := http.NewServeMux()
-	connServer := connect.NewServer()
-	exercisev1serviceconnect.RegisterExerciseServiceHandler(connServer, mockHandler)
-	connecthttp.Mount(mux, connServer)
-	server := httptest.NewServer(mux)
-	defer server.Close()
-
-	reader := adapters.NewConnectExerciseCatalogReader(server.URL, "test-secret", server.Client())
-	exercises, err := reader.SearchByFilter(context.Background(), &port.ExerciseFilter{
-		PrimaryMuscles: []taxonomy.MuscleGroup{taxonomy.MuscleGroupChest},
-		ExcludeMuscles: []taxonomy.MuscleGroup{taxonomy.MuscleGroupTriceps},
-		Equipment:      []taxonomy.Equipment{taxonomy.EquipmentCable},
-	})
-
-	require.NoError(t, err)
-	require.Len(t, exercises, 3, "an exercise with unknown taxonomy is skipped")
-
-	assert.Equal(t, "bench-press", exercises[0].ExerciseID)
-	assert.Equal(t, taxonomy.MuscleGroupChest, exercises[0].PrimaryMuscle)
-	assert.Equal(t, taxonomy.LevelIntermediate, exercises[0].Level)
-	traits := exercises[0].Traits()
-	assert.False(t, traits.IsBodyweight())
-	assert.False(t, traits.IsMachineOrCable())
-
-	assert.Equal(t, "cable-crossover", exercises[1].ExerciseID)
-	traits = exercises[1].Traits()
-	assert.True(t, traits.IsMachineOrCable())
-
-	assert.Equal(t, "push-up", exercises[2].ExerciseID)
-	traits = exercises[2].Traits()
-	assert.True(t, traits.IsBodyweight())
-}
-
 func TestConnectExerciseCatalogReader_GetByID_SuccessAndNotFound(t *testing.T) {
 	mockHandler := &mockExerciseHandler{
 		getByIDFn: func(_ context.Context, req *exercisemsg.GetExerciseRequest) (*exercisemsg.GetExerciseResponse, error) {
@@ -365,7 +288,7 @@ func TestConnectReaders_ConstructorsAndErrors(t *testing.T) {
 	_, errP := pr.GetProfile(ctx, "user-err")
 	assert.Error(t, errP)
 
-	_, errE := er.SearchByFilter(ctx, nil)
+	_, errE := er.ListAll(ctx)
 	assert.Error(t, errE)
 
 	_, errE2 := er.GetByID(ctx, "bench")
