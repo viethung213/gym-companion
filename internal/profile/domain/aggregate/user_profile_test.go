@@ -385,3 +385,31 @@ func TestUserProfile_AddInjuryDuplicateIsPerLocation(t *testing.T) {
 	assert.NoError(t, p.AddInjury(newInjury("right", vo.BodySideRight)), "other side is a separate injury")
 	assert.ErrorIs(t, p.AddInjury(newInjury("left-again", vo.BodySideLeft)), derror.ErrInjuryAlreadyActive)
 }
+
+func TestUserProfile_UpdateProfile_BodyFatOnly(t *testing.T) {
+	bio, err := vo.NewBiologicalMetrics(72.0, 175.0, 26, "MALE")
+	require.NoError(t, err)
+
+	p, err := aggregate.NewUserProfile("user-bf-only", bio, "INTERMEDIATE", nil, nil, nil, nil, "", 0, 0, nil)
+	require.NoError(t, err)
+	_ = p.PopEvents()
+
+	err = p.UpdateProfile(vo.BiologicalMetrics{}, "", nil, nil, nil, nil, "", 0, 0, 18.5)
+	require.NoError(t, err)
+
+	assert.Equal(t, 72.0, p.BiologicalMetrics().WeightKg())
+	assert.Equal(t, 175.0, p.BiologicalMetrics().HeightCm())
+	assert.Equal(t, int32(26), p.BiologicalMetrics().Age())
+	assert.Equal(t, "MALE", p.BiologicalMetrics().Gender())
+
+	metrics := p.PeriodicMetrics()
+	require.Len(t, metrics, 1)
+	assert.Equal(t, 72.0, metrics[0].WeightKg())
+	assert.Equal(t, 18.5, metrics[0].BodyFatPercent())
+
+	events := p.PopEvents()
+	require.Len(t, events, 1)
+	ev, ok := events[0].(*domainEvent.ProfileUpdatedEvent)
+	require.True(t, ok)
+	assert.Equal(t, []string{aggregate.ChangedBodyFat}, ev.ChangedFields())
+}

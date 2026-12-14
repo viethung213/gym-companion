@@ -94,7 +94,7 @@ func (r *PostgresUserProfileRepository) FindByUserID(ctx context.Context, userID
 }
 
 func (r *PostgresUserProfileRepository) UpdateProfile(ctx context.Context, profile *aggregate.UserProfile) error {
-	userModel, _, _, err := ToPersistenceModels(profile)
+	userModel, metricModels, _, err := ToPersistenceModels(profile)
 	if err != nil {
 		return fmt.Errorf("map domain to persistence: %w", err)
 	}
@@ -102,6 +102,12 @@ func (r *PostgresUserProfileRepository) UpdateProfile(ctx context.Context, profi
 	db := GetDB(ctx, r.db)
 	if err := db.Clauses(clause.OnConflict{UpdateAll: true}).Create(userModel).Error; err != nil {
 		return fmt.Errorf("update user profile: %w", err)
+	}
+
+	if len(metricModels) > 0 {
+		if err := db.Clauses(clause.OnConflict{UpdateAll: true}).CreateInBatches(metricModels, 100).Error; err != nil {
+			return fmt.Errorf("update body metric models batch: %w", err)
+		}
 	}
 	return nil
 }
