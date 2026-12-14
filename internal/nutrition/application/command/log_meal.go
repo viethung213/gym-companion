@@ -56,27 +56,13 @@ func NewLogMealHandler(
 //nolint:gocritic // cmd is passed by value per command pattern
 func (h *LogMealHandler) Handle(ctx context.Context, cmd LogMealCommand) (*aggregate.MealLog, error) {
 	now := time.Now()
-	var calories, protein, carbs, fat float64
-	mealName := cmd.MealName
-	mealType := cmd.MealType
-	var planToUpdate *aggregate.NutritionPlan
+	var (
+		calories, protein, carbs, fat float64
+		mealName                      = cmd.MealName
+		mealType                      = cmd.MealType
+	)
 
-	if cmd.PlannedOptionID != "" {
-		plan, planErr := h.planRepo.FindByUserIDAndDate(ctx, cmd.UserID, cmd.PlanDate)
-		if planErr == nil && plan != nil {
-			option, markErr := plan.MarkOptionLogged(cmd.PlannedOptionID)
-			if markErr == nil && option != nil {
-				mealName = option.MealName()
-				calories = option.Calories()
-				protein = option.ProteinGrams()
-				carbs = option.CarbGrams()
-				fat = option.FatGrams()
-				planToUpdate = plan
-			}
-		}
-	}
-
-	// External AI estimation is executed outside DB transaction to avoid blocking connection pool
+	// External AI estimation is executed outside DB transaction to avoid blocking connection pool.
 	if cmd.PlannedOptionID == "" && cmd.Calories <= 0 {
 		if h.aiService != nil {
 			aiRes, aiErr := h.aiService.EstimateNutrient(ctx, cmd.MealName, cmd.Portion)
@@ -100,29 +86,64 @@ func (h *LogMealHandler) Handle(ctx context.Context, cmd LogMealCommand) (*aggre
 		fat = cmd.Fat
 	}
 
-	history, histErr := h.historyRepo.FindByUserID(ctx, cmd.UserID)
-	if histErr != nil || history == nil {
-		history = aggregate.NewMealHistory(uuid.New().String(), cmd.UserID)
-	}
+	var loggedMeal aggregate.MealLog
 
-	mealLog := aggregate.NewMealLog(
-		uuid.New().String(),
-		history.ID(),
-		cmd.UserID,
-		mealType,
-		mealName,
-		cmd.Portion,
-		calories,
-		protein,
-		carbs,
-		fat,
-		now,
-	)
-
-	history.AddMealLog(mealLog)
-
-	// Wrap local DB persistence and outbox event recording in an atomic transaction
+	// Wrap read-modify-write DB operations and outbox event recording in an atomic transaction.
 	saveFunc := func(txCtx context.Context) error {
+		var planToUpdate *aggregate.NutritionPlan
+		logMealName := mealName
+		logCalories, logProtein, logCarbs, logFat := calories, protein, carbs, fat
+
+		if cmd.PlannedOptionID != "" {
+			plan, planErr := h.planRepo.FindByUserIDAndDate(txCtx, cmd.UserID, cmd.PlanDate)
+			if planErr != nil {
+				return fmt.Errorf("log meal find plan: %w", planErr)
+			}
+			if plan == nil {
+				return fmt.Errorf(
+					"log meal plan not found for date %s: %w",
+					cmd.PlanDate.Format("2006-01-02"),
+					aggregate.ErrMealOptionNotFound,
+				)
+			}
+			option, markErr := plan.MarkOptionLogged(cmd.PlannedOptionID)
+			if markErr != nil {
+				return fmt.Errorf("log meal mark option logged: %w", markErr)
+			}
+			if option == nil {
+				return fmt.Errorf("log meal option %s: %w", cmd.PlannedOptionID, aggregate.ErrMealOptionNotFound)
+			}
+			logMealName = option.MealName()
+			logCalories = option.Calories()
+			logProtein = option.ProteinGrams()
+			logCarbs = option.CarbGrams()
+			logFat = option.FatGrams()
+			planToUpdate = plan
+		}
+
+		history, histErr := h.historyRepo.FindByUserID(txCtx, cmd.UserID)
+		if histErr != nil {
+			return fmt.Errorf("log meal find history: %w", histErr)
+		}
+		if history == nil {
+			history = aggregate.NewMealHistory(uuid.New().String(), cmd.UserID)
+		}
+
+		mealLog := aggregate.NewMealLog(
+			uuid.New().String(),
+			history.ID(),
+			cmd.UserID,
+			mealType,
+			logMealName,
+			cmd.Portion,
+			logCalories,
+			logProtein,
+			logCarbs,
+			logFat,
+			now,
+		)
+		history.AddMealLog(mealLog)
+
 		if planToUpdate != nil {
 			if err := h.planRepo.Update(txCtx, planToUpdate); err != nil {
 				return fmt.Errorf("update plan option logged: %w", err)
@@ -138,14 +159,16 @@ func (h *LogMealHandler) Handle(ctx context.Context, cmd LogMealCommand) (*aggre
 				mealLog.ID(),
 				cmd.UserID,
 				mealType,
-				mealName,
-				calories,
+				logMealName,
+				logCalories,
 				now,
 			)
 			if err := h.eventRecorder.RecordEvents(txCtx, []any{ev1}); err != nil {
 				return fmt.Errorf("record meal logged outbox events: %w", err)
 			}
 		}
+
+		loggedMeal = mealLog
 		return nil
 	}
 
@@ -159,5 +182,5 @@ func (h *LogMealHandler) Handle(ctx context.Context, cmd LogMealCommand) (*aggre
 		}
 	}
 
-	return &mealLog, nil
+	return &loggedMeal, nil
 }
