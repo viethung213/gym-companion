@@ -5,6 +5,7 @@ import (
 	"fmt"
 
 	"github.com/viethung213/gym-companion/internal/auth/application/port"
+	"github.com/viethung213/gym-companion/internal/auth/domain/aggregate"
 	"github.com/viethung213/gym-companion/internal/auth/domain/derror"
 	"github.com/viethung213/gym-companion/internal/auth/domain/repository"
 	"github.com/viethung213/gym-companion/internal/auth/domain/vo"
@@ -69,6 +70,19 @@ func (h *ChangePasswordHandler) Handle(ctx context.Context, cmd ChangePasswordCo
 	user, err := h.userRepo.FindByID(ctx, cmd.UserID)
 	if err != nil {
 		return nil, fmt.Errorf("user not found: %w", err)
+	}
+	if user == nil {
+		return nil, derror.ErrUnauthorized
+	}
+
+	if user.Status() == aggregate.UserStatusLocked {
+		return nil, derror.ErrUserLocked
+	}
+	if user.Status() == aggregate.UserStatusSuspended {
+		return nil, derror.ErrUserSuspended
+	}
+	if user.Status() != aggregate.UserStatusActive {
+		return nil, derror.ErrUnauthorized
 	}
 
 	// Xác thực mật khẩu cũ
