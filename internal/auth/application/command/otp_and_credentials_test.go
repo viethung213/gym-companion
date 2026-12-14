@@ -13,6 +13,7 @@ import (
 	"github.com/viethung213/gym-companion/internal/auth/domain/derror"
 	"github.com/viethung213/gym-companion/internal/auth/domain/entity"
 	"github.com/viethung213/gym-companion/internal/auth/domain/event"
+	"github.com/viethung213/gym-companion/internal/auth/domain/vo"
 )
 
 func TestSendOTPHandler(t *testing.T) {
@@ -459,6 +460,73 @@ func TestChangePasswordHandler(t *testing.T) {
 	}
 	if _, err := sessionRepo.FindByToken(ctx, "other-user-session"); err != nil {
 		t.Fatalf("expected other user's session to remain intact, got err=%v", err)
+	}
+}
+
+func TestChangePasswordHandler_NonActiveUserRejected(t *testing.T) {
+	ctx := context.Background()
+	role, err := vo.NewRole(vo.RoleUser)
+	if err != nil {
+		t.Fatalf("new role: %v", err)
+	}
+
+	tests := []struct {
+		name string
+		give string
+		want error
+	}{
+		{name: "locked user", give: aggregate.UserStatusLocked, want: derror.ErrUserLocked},
+		{name: "suspended user", give: aggregate.UserStatusSuspended, want: derror.ErrUserSuspended},
+		{name: "inactive user", give: aggregate.UserStatusInactive, want: derror.ErrUnauthorized},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			userRepo := &mockUserRepo{users: make(map[string]*aggregate.User)}
+			sessionRepo := &mockSessionRepo{sessions: make(map[string]*port.SessionRecord)}
+			keyRepo := &mockKeyRepo{
+				keys: []*port.JWKRecord{{ID: "key-1", Status: port.KeyStatusActive}},
+			}
+			tokenServ := mockTokenService{}
+			hasher := &mockHasher{}
+			txMgr := &mockTxManager{}
+
+			now := time.Now()
+			ident := aggregate.NewIdentity(
+				"ident-1",
+				"email",
+				"user@example.com",
+				"hashed_oldpass123",
+				nil,
+				now,
+				now,
+			)
+			user := aggregate.NewUser("user-1", "Blocked User", role, tt.give, ident, now, now)
+			_ = userRepo.Create(ctx, user)
+
+			handler := NewChangePasswordHandler(
+				userRepo, hasher, sessionRepo, keyRepo, tokenServ, txMgr,
+			)
+
+			res, err := handler.Handle(ctx, ChangePasswordCommand{
+				UserID:          "user-1",
+				OldPassword:     "oldpass123",
+				NewPassword:     "newpass123",
+				ConfirmPassword: "newpass123",
+			})
+			if !errors.Is(err, tt.want) {
+				t.Fatalf("got error %v, want %v", err, tt.want)
+			}
+			if res != nil {
+				t.Fatalf("got result %+v, want nil", res)
+			}
+			if got := len(sessionRepo.sessions); got != 0 {
+				t.Fatalf("got %d saved sessions, want 0", got)
+			}
+			if got := user.Identity().CredentialData(); got != "hashed_oldpass123" {
+				t.Fatalf("got credential %q, want unchanged %q", got, "hashed_oldpass123")
+			}
+		})
 	}
 }
 

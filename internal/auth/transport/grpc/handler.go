@@ -477,6 +477,12 @@ func (h *GRPCHandler) ChangePassword(
 		ConfirmPassword: req.ConfirmPassword,
 	})
 	if err != nil {
+		if errors.Is(err, derror.ErrUserLocked) {
+			return nil, status.Errorf(codes.PermissionDenied, "tài khoản của bạn đã bị khóa, vui lòng liên hệ quản trị viên")
+		}
+		if errors.Is(err, derror.ErrUserSuspended) {
+			return nil, status.Errorf(codes.PermissionDenied, "tài khoản của bạn đã bị tạm đình chỉ, vui lòng liên hệ quản trị viên")
+		}
 		if errors.Is(err, derror.ErrUnauthorized) {
 			return nil, status.Errorf(codes.Unauthenticated, "mật khẩu cũ không chính xác")
 		}
