@@ -274,3 +274,42 @@ func TestRepository_CreateIfAbsentKeepsExisting(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, "ADVANCED", got.ExperienceLevel(), "a late registration event keeps onboarding data")
 }
+
+func TestRepository_UpdateProfilePersistsBodyMetrics(t *testing.T) {
+	db := setupTestDB(t)
+	repo := persistence.NewPostgresUserProfileRepository(db)
+	ctx := context.Background()
+
+	dob := time.Date(1998, 5, 20, 0, 0, 0, 0, time.UTC)
+	bio, err := vo.NewBiologicalMetricsWithDOB(70.0, 175.0, dob, "MALE")
+	require.NoError(t, err)
+
+	p, err := aggregate.NewUserProfile("user-upd-metrics", bio, "INTERMEDIATE", nil, nil, nil, nil, "", 0, 0, nil)
+	require.NoError(t, err)
+	require.NoError(t, repo.Save(ctx, p))
+
+	// 1. Update both weight and body fat via UpdateProfile
+	loaded, err := repo.FindByUserID(ctx, "user-upd-metrics")
+	require.NoError(t, err)
+
+	newBio, err := vo.NewBiologicalMetrics(75.5, 0, 0, "")
+	require.NoError(t, err)
+	require.NoError(t, loaded.UpdateProfile(newBio, "", nil, nil, nil, nil, "", 0, 0, 19.2))
+	require.NoError(t, repo.UpdateProfile(ctx, loaded))
+
+	afterWeightUpdate, err := repo.FindByUserID(ctx, "user-upd-metrics")
+	require.NoError(t, err)
+	assert.Equal(t, 75.5, afterWeightUpdate.BiologicalMetrics().WeightKg())
+	require.Len(t, afterWeightUpdate.PeriodicMetrics(), 1)
+	assert.Equal(t, 19.2, afterWeightUpdate.PeriodicMetrics()[0].BodyFatPercent())
+
+	// 2. Update only body fat via UpdateProfile
+	require.NoError(t, afterWeightUpdate.UpdateProfile(vo.BiologicalMetrics{}, "", nil, nil, nil, nil, "", 0, 0, 17.8))
+	require.NoError(t, repo.UpdateProfile(ctx, afterWeightUpdate))
+
+	afterBodyFatOnly, err := repo.FindByUserID(ctx, "user-upd-metrics")
+	require.NoError(t, err)
+	assert.Equal(t, 75.5, afterBodyFatOnly.BiologicalMetrics().WeightKg())
+	require.Len(t, afterBodyFatOnly.PeriodicMetrics(), 1)
+	assert.Equal(t, 17.8, afterBodyFatOnly.PeriodicMetrics()[0].BodyFatPercent())
+}

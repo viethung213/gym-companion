@@ -465,7 +465,8 @@ func (p *UserProfile) UpdateProfile(
 
 	prev := p.state()
 
-	if bio.WeightKg() > 0 || bio.HeightCm() > 0 || !bio.DateOfBirth().IsZero() || bio.Gender() != "" {
+	hasBodyFat := len(bodyFatPercent) > 0 && bodyFatPercent[0] > 0
+	if bio.WeightKg() > 0 || bio.HeightCm() > 0 || !bio.DateOfBirth().IsZero() || bio.Gender() != "" || hasBodyFat {
 		w := bio.WeightKg()
 		if w <= 0 {
 			w = p.biologicalMetrics.WeightKg()
@@ -483,7 +484,11 @@ func (p *UserProfile) UpdateProfile(
 			g = p.biologicalMetrics.Gender()
 		}
 		if dob.IsZero() {
-			newBio, err := vo.NewBiologicalMetrics(w, h, bio.Age(), g)
+			age := bio.Age()
+			if age <= 0 {
+				age = p.biologicalMetrics.Age()
+			}
+			newBio, err := vo.NewBiologicalMetrics(w, h, age, g)
 			if err == nil {
 				p.biologicalMetrics = newBio
 			}
@@ -495,7 +500,7 @@ func (p *UserProfile) UpdateProfile(
 		}
 
 		bf := float64(0)
-		if len(bodyFatPercent) > 0 && bodyFatPercent[0] > 0 {
+		if hasBodyFat {
 			bf = bodyFatPercent[0]
 		}
 
