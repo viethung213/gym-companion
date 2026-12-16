@@ -46,14 +46,6 @@ CREATE TABLE IF NOT EXISTS auth.roles (
     created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 
--- Seed default system roles
-INSERT INTO auth.roles (id, name, description)
-VALUES 
-    ('role_admin', 'Admin', 'System administrator with full permissions'),
-    ('role_user', 'User', 'Standard authenticated athlete'),
-    ('role_coach', 'Coach', 'Personal coach / fitness trainer'),
-    ('role_brand', 'Brand', 'Enterprise nutrition and equipment brand partner')
-ON CONFLICT (id) DO NOTHING;
 
 -- 3. USERS
 DO $$
