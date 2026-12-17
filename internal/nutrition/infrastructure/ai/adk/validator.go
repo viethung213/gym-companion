@@ -230,7 +230,35 @@ func (v *planValidator) resolveFoodItem(
 		}
 	}
 
-	// 5. Match in plan.NewFoodCatalogItems by Name
+	// 5. Match in mandatoryIngredients by ID or Name (supports novel/UNKNOWN pantry items)
+	if len(v.mandatoryIngredients) > 0 {
+		if id != "" {
+			for i := range v.mandatoryIngredients {
+				if v.mandatoryIngredients[i].ID == id {
+					return &validatedFoodInfo{
+						ID:           v.mandatoryIngredients[i].ID,
+						Name:         v.mandatoryIngredients[i].Name,
+						AllergenTags: v.mandatoryIngredients[i].AllergenTags,
+					}
+				}
+			}
+		}
+		if name != "" {
+			nameLower := strings.ToLower(strings.TrimSpace(name))
+			for i := range v.mandatoryIngredients {
+				mNameLower := strings.ToLower(strings.TrimSpace(v.mandatoryIngredients[i].Name))
+				if strings.EqualFold(v.mandatoryIngredients[i].Name, name) || matchesMandatoryName(nameLower, mNameLower) {
+					return &validatedFoodInfo{
+						ID:           v.mandatoryIngredients[i].ID,
+						Name:         v.mandatoryIngredients[i].Name,
+						AllergenTags: v.mandatoryIngredients[i].AllergenTags,
+					}
+				}
+			}
+		}
+	}
+
+	// 6. Match in plan.NewFoodCatalogItems by Name
 	if name != "" {
 		for i := range newCatalogItems {
 			if strings.EqualFold(newCatalogItems[i].Name, name) {

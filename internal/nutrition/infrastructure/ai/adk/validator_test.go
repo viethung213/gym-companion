@@ -234,4 +234,41 @@ func TestPlanValidator_MandatoryPantryIngredients(t *testing.T) {
 			}
 		}
 	})
+
+	t.Run("novel mandatory ingredient resolves without active catalog entry", func(t *testing.T) {
+		available := []FoodNutrientDTO{
+			{ID: "carb-1", Name: "Gạo đỏ"},
+			{ID: "veg-1", Name: "Măng tây"},
+		}
+		novelPlan := &GeneratedMealPlan{
+			Options: []GeneratedMealOption{
+				{
+					RecipeName:      "Thịt nai áp chảo gạo đỏ",
+					ProteinFoodID:   "venison-1",
+					ProteinFoodName: "Thịt nai",
+					CarbFoodID:      "carb-1",
+					CarbFoodName:    "Gạo đỏ",
+					VeggieFoodID:    "veg-1",
+					VeggieFoodName:  "Măng tây",
+				},
+				{
+					RecipeName:      "Thịt nai xào măng tây",
+					ProteinFoodID:   "venison-1",
+					ProteinFoodName: "Thịt nai",
+					CarbFoodID:      "carb-1",
+					CarbFoodName:    "Gạo đỏ",
+					VeggieFoodID:    "veg-1",
+					VeggieFoodName:  "Măng tây",
+				},
+			},
+		}
+
+		outcome, err := validator.validate(context.Background(), novelPlan, available, nil, false)
+		if err != nil {
+			t.Fatalf("unexpected validate error: %v", err)
+		}
+		if len(outcome.Issues) != 0 {
+			t.Fatalf("expected 0 validation issues for novel mandatory pantry ingredient, got: %v", outcome.Issues)
+		}
+	})
 }

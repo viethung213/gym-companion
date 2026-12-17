@@ -399,6 +399,9 @@ func buildSingleTurnAgent(promptFile string, llmModel model.LLM, name, descripti
 		Description: description,
 		Model:       llmModel,
 		Instruction: string(instruction),
+		GenerateContentConfig: &genai.GenerateContentConfig{
+			ResponseMIMEType: "application/json",
+		},
 	})
 	if err != nil {
 		return nil, fmt.Errorf("new llm agent %s: %w", name, err)
