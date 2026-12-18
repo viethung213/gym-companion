@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"math"
 	"sort"
 	"strings"
 	"sync"
@@ -286,7 +287,7 @@ func (a *NutritionAgent) SelectCreativeMealOptionsWithDetails(
 		return nil, nil, fmt.Errorf("adk nutrition agent select options: %w", err)
 	}
 
-	recipes, err := a.persistNewFoodItemsAndMap(ctx, result.Plan, availableDTOs)
+	recipes, err := a.persistNewFoodItemsAndMap(ctx, internal, result.Plan, availableDTOs)
 	return recipes, result, err
 }
 
@@ -339,32 +340,213 @@ func (a *NutritionAgent) reviewMealPlan(
 	}
 }
 
-// persistNewFoodItemsAndMap maps GeneratedMealPlan to GeneratedRecipeResult without inserting novel items into the database.
+const (
+	defaultProteinGram   = 150.0
+	defaultCarbGram      = 200.0
+	defaultVeggieGram    = 120.0
+	portionScaleMin      = 0.55
+	portionScaleMax      = 1.90
+	veggieScaleMax       = 1.35
+	portionMinGram       = 30.0
+	portionToleranceDiff = 0.12
+)
+
+// slotTargetCalories returns the calorie budget for option index idx within plan.
+func slotTargetCalories(pCtx *NutritionPromptContext, idx, totalOptions int) float64 {
+	if pCtx.MealType == FlowDaily && pCtx.TargetDailyCalories > 0 && totalOptions == 8 {
+		switch idx / 2 {
+		case 0:
+			return pCtx.TargetDailyCalories * 0.25 // Breakfast
+		case 1:
+			return pCtx.TargetDailyCalories * 0.35 // Lunch
+		case 2:
+			return pCtx.TargetDailyCalories * 0.30 // Dinner
+		case 3:
+			return pCtx.TargetDailyCalories * 0.10 // Snack
+		}
+	}
+	if pCtx.TargetMealCalories > 0 {
+		return pCtx.TargetMealCalories
+	}
+	return 0
+}
+
+func roundTo5Grams(g float64) float64 {
+	rounded := math.Round(g/5.0) * 5.0
+	if rounded < portionMinGram {
+		return portionMinGram
+	}
+	return rounded
+}
+
+// persistNewFoodItemsAndMap maps GeneratedMealPlan to GeneratedRecipeResult without inserting
+// novel items into the database. It uses AI-prescribed portion grams (with safe fallbacks),
+// deterministically scales portions toward the slot calorie target when needed, and computes
+// macro totals strictly from catalog per-100g data whenever all primary trio items exist.
+//
+//nolint:gocritic // hugeParam: pCtx holds prompt context
 func (a *NutritionAgent) persistNewFoodItemsAndMap(
 	_ context.Context,
+	pCtx NutritionPromptContext,
 	plan *GeneratedMealPlan,
-	_ []FoodNutrientDTO,
+	availableIngredients []FoodNutrientDTO,
 ) ([]repository.GeneratedRecipeResult, error) {
+	byID := make(map[string]FoodNutrientDTO, len(availableIngredients)+len(pCtx.MandatoryUserIngredients)+len(pCtx.SupplementaryIngredients))
+	byName := make(map[string]FoodNutrientDTO, len(availableIngredients)+len(pCtx.MandatoryUserIngredients)+len(pCtx.SupplementaryIngredients))
+	indexItems := func(items []FoodNutrientDTO) {
+		for i := range items {
+			item := items[i]
+			if item.ID != "" {
+				byID[item.ID] = item
+			}
+			if key := strings.ToLower(strings.TrimSpace(item.Name)); key != "" {
+				byName[key] = item
+			}
+		}
+	}
+	indexItems(availableIngredients)
+	indexItems(pCtx.SupplementaryIngredients)
+	indexItems(pCtx.MandatoryUserIngredients)
+
+	lookupCatalog := func(id, name string) (FoodNutrientDTO, bool) {
+		if id != "" {
+			if item, ok := byID[id]; ok {
+				return item, true
+			}
+		}
+		if key := strings.ToLower(strings.TrimSpace(name)); key != "" {
+			if item, ok := byName[key]; ok {
+				return item, true
+			}
+		}
+		return FoodNutrientDTO{}, false
+	}
+
+	hasKnownMacros := func(item FoodNutrientDTO) bool {
+		return item.CaloriesPer100g > 0 || item.ProteinPer100g > 0 || item.CarbsPer100g > 0 || item.FatPer100g > 0
+	}
+
+	type primarySlot struct {
+		id       string
+		name     string
+		gram     float64
+		isVeggie bool
+		item     FoodNutrientDTO
+		known    bool
+	}
+
 	recipeResults := make([]repository.GeneratedRecipeResult, 0, len(plan.Options))
 	for i := range plan.Options {
 		opt := &plan.Options[i]
-		suppIngredients := make([]aggregate.IngredientGram, 0, len(opt.SupplementaryIngredients))
+
+		proteinGram := opt.ProteinAmountGram
+		if proteinGram <= 0 {
+			proteinGram = defaultProteinGram
+		}
+		carbGram := opt.CarbAmountGram
+		if carbGram <= 0 {
+			carbGram = defaultCarbGram
+		}
+		veggieGram := opt.VeggieAmountGram
+		if veggieGram <= 0 {
+			veggieGram = defaultVeggieGram
+		}
+
+		rawSlots := []primarySlot{
+			{id: opt.ProteinFoodID, name: opt.ProteinFoodName, gram: proteinGram},
+			{id: opt.CarbFoodID, name: opt.CarbFoodName, gram: carbGram},
+			{id: opt.VeggieFoodID, name: opt.VeggieFoodName, gram: veggieGram, isVeggie: true},
+		}
+
+		slots := make([]primarySlot, 0, len(rawSlots))
+		allKnown := true
+		for _, s := range rawSlots {
+			if strings.TrimSpace(s.name) == "" {
+				continue
+			}
+			item, ok := lookupCatalog(s.id, s.name)
+			if ok && hasKnownMacros(item) {
+				s.item = item
+				s.known = true
+			} else {
+				allKnown = false
+			}
+			slots = append(slots, s)
+		}
+
+		sumMacros := func(list []primarySlot) (p, c, f float64) {
+			for _, s := range list {
+				if !s.known {
+					continue
+				}
+				factor := s.gram / 100.0
+				p += s.item.ProteinPer100g * factor
+				c += s.item.CarbsPer100g * factor
+				f += s.item.FatPer100g * factor
+			}
+			return p, c, f
+		}
+
+		calcProtein, calcCarb, calcFat := sumMacros(slots)
+		targetCal := slotTargetCalories(&pCtx, i, len(plan.Options))
+
+		totalProtein := opt.TotalProteinGrams
+		totalCarb := opt.TotalCarbGrams
+		totalFat := opt.TotalFatGrams
+
+		if len(slots) > 0 && allKnown {
+			if targetCal > 0 {
+				currentCal := 4*calcProtein + 4*calcCarb + 9*calcFat
+				if currentCal > 0 && math.Abs(currentCal-targetCal)/targetCal > portionToleranceDiff {
+					scale := math.Max(portionScaleMin, math.Min(portionScaleMax, targetCal/currentCal))
+					for j := range slots {
+						slotScale := scale
+						if slots[j].isVeggie && slotScale > veggieScaleMax {
+							slotScale = veggieScaleMax
+						}
+						slots[j].gram = roundTo5Grams(slots[j].gram * slotScale)
+					}
+					calcProtein, calcCarb, calcFat = sumMacros(slots)
+				}
+			}
+			totalProtein = math.Round(calcProtein*10) / 10
+			totalCarb = math.Round(calcCarb*10) / 10
+			totalFat = math.Round(calcFat*10) / 10
+		} else if len(slots) > 0 && targetCal > 0 {
+			// For novel UNKNOWN ingredients (per_100g == 0), scale portions and AI-estimated
+			// macros together proportionally so the dish aligns with targetCal.
+			currentCal := 4*totalProtein + 4*totalCarb + 9*totalFat
+			if currentCal > 0 && math.Abs(currentCal-targetCal)/targetCal > portionToleranceDiff {
+				scale := math.Max(portionScaleMin, math.Min(portionScaleMax, targetCal/currentCal))
+				for j := range slots {
+					slotScale := scale
+					if slots[j].isVeggie && slotScale > veggieScaleMax {
+						slotScale = veggieScaleMax
+					}
+					slots[j].gram = roundTo5Grams(slots[j].gram * slotScale)
+				}
+				totalProtein = math.Round(totalProtein*scale*10) / 10
+				totalCarb = math.Round(totalCarb*scale*10) / 10
+				totalFat = math.Round(totalFat*scale*10) / 10
+			}
+		}
+
+		allIngredients := make([]aggregate.IngredientGram, 0, len(slots)+len(opt.SupplementaryIngredients))
+		for _, s := range slots {
+			allIngredients = append(allIngredients, aggregate.NewIngredientGram(s.name, s.gram, false))
+		}
 		for _, supp := range opt.SupplementaryIngredients {
-			suppIngredients = append(suppIngredients, aggregate.NewIngredientGram(supp.Name, supp.AmountGram, true))
+			allIngredients = append(allIngredients, aggregate.NewIngredientGram(supp.Name, supp.AmountGram, true))
 		}
 
 		recipeResults = append(recipeResults, repository.GeneratedRecipeResult{
-			RecipeName:   opt.RecipeName,
-			CookingSteps: opt.CookingSteps,
-			SupplementaryIngredients: append([]aggregate.IngredientGram{
-				aggregate.NewIngredientGram(opt.ProteinFoodName, 150.0, false),
-				aggregate.NewIngredientGram(opt.CarbFoodName, 200.0, false),
-				aggregate.NewIngredientGram(opt.VeggieFoodName, 120.0, false),
-			}, suppIngredients...),
-			NewFoodCatalogItems: nil,
-			TotalProteinGrams:   opt.TotalProteinGrams,
-			TotalCarbGrams:      opt.TotalCarbGrams,
-			TotalFatGrams:       opt.TotalFatGrams,
+			RecipeName:               opt.RecipeName,
+			CookingSteps:             opt.CookingSteps,
+			SupplementaryIngredients: allIngredients,
+			NewFoodCatalogItems:      nil,
+			TotalProteinGrams:        totalProtein,
+			TotalCarbGrams:           totalCarb,
+			TotalFatGrams:            totalFat,
 		})
 	}
 
@@ -399,6 +581,9 @@ func buildSingleTurnAgent(promptFile string, llmModel model.LLM, name, descripti
 		Description: description,
 		Model:       llmModel,
 		Instruction: string(instruction),
+		GenerateContentConfig: &genai.GenerateContentConfig{
+			ResponseMIMEType: "application/json",
+		},
 	})
 	if err != nil {
 		return nil, fmt.Errorf("new llm agent %s: %w", name, err)
@@ -724,8 +909,14 @@ func (a *NutritionAgent) generateBatchReplacementOptions(
 		})
 	}
 
+	outputLang := strings.TrimSpace(pCtx.OutputLanguage)
+	if outputLang == "" {
+		outputLang = i18n.FromContext(ctx).DisplayName()
+	}
+
 	reqMap := map[string]any{
 		"task":                  "REPLACE_FLAWED_MEALS_BATCH",
+		"output_language":       outputLang,
 		"nutrition_goal":        pCtx.NutritionGoal,
 		"user_restrictions":     pCtx.UserRestrictions,
 		"items_to_replace":      itemsToReplace,
@@ -745,23 +936,26 @@ Output MUST be pure JSON with NO markdown wrappers and strictly follow this sche
     {
       "protein_food_id": "<UUID from available_ingredients>",
       "protein_food_name": "<name of protein>",
+      "protein_amount_gram": 0.0,
       "carb_food_id": "<UUID from available_ingredients>",
       "carb_food_name": "<name of carb>",
+      "carb_amount_gram": 0.0,
       "veggie_food_id": "<UUID from available_ingredients>",
       "veggie_food_name": "<name of veggie>",
+      "veggie_amount_gram": 0.0,
       "cooking_style": "Steamed / Grilled / Pan-seared / Boiled / Stir-fried",
-      "recipe_name": "<Short English name < 5 words>",
+      "recipe_name": "<Short name in %s (< 5 words)>",
       "cooking_steps": [
-        "Step 1 practical instruction <= 15 words.",
-        "Step 2 practical instruction <= 15 words.",
-        "Step 3 practical instruction <= 15 words."
+        "Step 1 practical instruction in %s (<= 15 words).",
+        "Step 2 practical instruction in %s (<= 15 words).",
+        "Step 3 practical instruction in %s (<= 15 words)."
       ],
       "supplementary_ingredients": [
-        {"name": "Olive oil", "amount_gram": 5.0, "is_nutifood_product": false}
+        {"name": "<seasoning/oil name in %s>", "amount_gram": 5.0, "is_nutifood_product": false}
       ],
-      "total_protein_grams": 35.0,
-      "total_carb_grams": 40.0,
-      "total_fat_grams": 10.0
+      "total_protein_grams": 0.0,
+      "total_carb_grams": 0.0,
+      "total_fat_grams": 0.0
     }
   ]
 }
@@ -769,10 +963,12 @@ CRITICAL RULES:
 1. Return EXACTLY %d meal option(s) in the options array.
 2. Every single field in each option MUST be filled. NEVER leave protein_food_id, carb_food_id, veggie_food_id, cooking_steps or recipe_name empty or null.
 3. Use ONLY exact IDs from available_ingredients.
-4. recipe_name must be under 5 words in English.
+4. Write recipe_name, cooking_steps, and supplementary_ingredients in %s (recipe_name under 5 words).
 5. cooking_steps must have 3-5 concise steps, each step <= 15 words.
-6. Fix each reviewer defect and follow reviewer_fix_guidance.
-`, len(targets), len(targets))
+6. Compute realistic total_protein_grams, total_carb_grams, and total_fat_grams
+   as numbers matching each item's target_meal_calories (do NOT copy placeholder numbers).
+7. Fix each reviewer defect and follow reviewer_fix_guidance.
+`, len(targets), outputLang, outputLang, outputLang, outputLang, outputLang, len(targets), outputLang)
 
 	req := &model.LLMRequest{
 		Contents: []*genai.Content{

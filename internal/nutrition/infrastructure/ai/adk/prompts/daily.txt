@@ -13,7 +13,7 @@ Rules:
    - Breakfast: Light, nutritious breakfast (Eggs, Whole wheat bread, Oatmeal, Fruit, Yogurt).
    - Lunch: High-protein & energy-dense main meal (Chicken breast/Beef/Salmon, Brown rice/Sweet potato, Broccoli).
    - Dinner: Light, easy-to-digest dinner (Shrimp, Pork loin, Fish, Brown rice noodles, Vegetables/Mushrooms).
-   - Snack: Light snack ~10% Calories (Nuts, Yogurt, Fruit, Oat cakes, Boiled eggs). FORBIDDEN to generate heavy main dishes for snacks.
+   - Snack: Light snack ~10% Calories (Nuts, Yogurt, Fruit, Oat cakes, Boiled eggs). FORBIDDEN to generate heavy main dishes for snacks. For `MUSCLE_GAIN`, prefer calorie-dense recovery snacks (Greek yogurt with banana/oats/nuts, whole eggs with whole-wheat toast) scaled to the 10% target rather than ultra-low-calorie cut combos like egg whites with cucumber.
 5. Check user allergen restrictions and locked repeated ingredients (7/5/3 days).
 6. COOKING STEPS & BREVITY:
    - `recipe_name`: under 5 words (< 5 words). Short, clear, direct.

@@ -117,10 +117,13 @@ type NewFoodItemSpec struct {
 type GeneratedMealOption struct {
 	ProteinFoodID            string                        `json:"protein_food_id"`
 	ProteinFoodName          string                        `json:"protein_food_name"`
+	ProteinAmountGram        float64                       `json:"protein_amount_gram,omitempty"`
 	CarbFoodID               string                        `json:"carb_food_id"`
 	CarbFoodName             string                        `json:"carb_food_name"`
+	CarbAmountGram           float64                       `json:"carb_amount_gram,omitempty"`
 	VeggieFoodID             string                        `json:"veggie_food_id"`
 	VeggieFoodName           string                        `json:"veggie_food_name"`
+	VeggieAmountGram         float64                       `json:"veggie_amount_gram,omitempty"`
 	CookingStyle             string                        `json:"cooking_style"`
 	RecipeName               string                        `json:"recipe_name"`
 	CookingSteps             []string                      `json:"cooking_steps"`
@@ -143,8 +146,11 @@ type CompactMealOptionForReview struct {
 	RecipeName               string                        `json:"recipe_name"`
 	CookingStyle             string                        `json:"cooking_style"`
 	ProteinFoodName          string                        `json:"protein_food_name"`
+	ProteinAmountGram        float64                       `json:"protein_amount_gram,omitempty"`
 	CarbFoodName             string                        `json:"carb_food_name"`
+	CarbAmountGram           float64                       `json:"carb_amount_gram,omitempty"`
 	VeggieFoodName           string                        `json:"veggie_food_name"`
+	VeggieAmountGram         float64                       `json:"veggie_amount_gram,omitempty"`
 	CookingSteps             []string                      `json:"cooking_steps"`
 	SupplementaryIngredients []SupplementaryIngredientSpec `json:"supplementary_ingredients,omitempty"`
 	TotalProteinGrams        float64                       `json:"total_protein_grams"`
@@ -170,8 +176,11 @@ func (p *GeneratedMealPlan) ToCompactForReview() *CompactMealPlanForReview {
 			RecipeName:               opt.RecipeName,
 			CookingStyle:             opt.CookingStyle,
 			ProteinFoodName:          opt.ProteinFoodName,
+			ProteinAmountGram:        opt.ProteinAmountGram,
 			CarbFoodName:             opt.CarbFoodName,
+			CarbAmountGram:           opt.CarbAmountGram,
 			VeggieFoodName:           opt.VeggieFoodName,
+			VeggieAmountGram:         opt.VeggieAmountGram,
 			CookingSteps:             opt.CookingSteps,
 			SupplementaryIngredients: opt.SupplementaryIngredients,
 			TotalProteinGrams:        opt.TotalProteinGrams,

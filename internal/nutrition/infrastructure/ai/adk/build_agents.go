@@ -45,8 +45,8 @@ func (a *NutritionAgent) buildLLMNodes(_ context.Context, llmModel model.LLM) er
 
 	nutritionCfg := config.LoadConfig()
 	maxTokens := int32(nutritionCfg.MaxOutputTokens)
-	if maxTokens <= 0 {
-		maxTokens = 8192
+	if maxTokens < 16384 {
+		maxTokens = 16384
 	}
 
 	generatorAgent, err := llmagent.New(llmagent.Config{
