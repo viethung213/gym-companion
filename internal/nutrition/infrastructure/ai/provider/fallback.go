@@ -60,11 +60,16 @@ func (f *FallbackLLM) GenerateContent(ctx context.Context, req *model.LLMRequest
 			if req != nil {
 				reqCopy := *req
 				reqCopy.Model = m.Name()
-				if reqCopy.Config == nil {
-					reqCopy.Config = &genai.GenerateContentConfig{MaxOutputTokens: 3500}
-				} else if reqCopy.Config.MaxOutputTokens <= 0 || reqCopy.Config.MaxOutputTokens > 4000 {
+				switch {
+				case reqCopy.Config == nil:
+					reqCopy.Config = &genai.GenerateContentConfig{MaxOutputTokens: 8192}
+				case reqCopy.Config.MaxOutputTokens <= 0:
 					cfgCopy := *reqCopy.Config
-					cfgCopy.MaxOutputTokens = 3500
+					cfgCopy.MaxOutputTokens = 8192
+					reqCopy.Config = &cfgCopy
+				case reqCopy.Config.MaxOutputTokens > 16384:
+					cfgCopy := *reqCopy.Config
+					cfgCopy.MaxOutputTokens = 16384
 					reqCopy.Config = &cfgCopy
 				}
 				modelReq = &reqCopy

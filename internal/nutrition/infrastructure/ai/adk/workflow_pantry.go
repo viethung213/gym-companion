@@ -18,5 +18,5 @@ func (a *NutritionAgent) ExecutePantryRecipeWorkflow(
 	if err != nil {
 		return nil, err
 	}
-	return a.persistNewFoodItemsAndMap(ctx, plan, promptCtx.AvailableIngredients)
+	return a.persistNewFoodItemsAndMap(ctx, promptCtx, plan, promptCtx.AvailableIngredients)
 }
