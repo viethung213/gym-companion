@@ -73,3 +73,30 @@ func TestRewardWorkoutShare_RejectsMissingIDsAndPropagatesErrors(t *testing.T) {
 		t.Fatalf("expected wrapped rewarder error, got %v", err)
 	}
 }
+
+func TestRewardWorkoutShare_PaysOnlyWhenOthersCanSeeIt(t *testing.T) {
+	tests := []struct {
+		visibility string
+		wantAwards int
+	}{
+		{visibility: "PUBLIC", wantAwards: 1},
+		{visibility: "FOLLOWERS_ONLY", wantAwards: 1},
+		{visibility: "", wantAwards: 1},
+		{visibility: "PRIVATE", wantAwards: 0},
+	}
+	for _, tt := range tests {
+		t.Run("visibility "+tt.visibility, func(t *testing.T) {
+			rewarder := &recordingRewarder{}
+			h := command.NewRewardWorkoutShareHandler(rewarder)
+			err := h.Handle(context.Background(), &command.RewardWorkoutShareCommand{
+				UserID: "u-1", SessionID: "s-1", SharedAt: time.Now(), Visibility: tt.visibility,
+			})
+			if err != nil {
+				t.Fatalf("Handle: %v", err)
+			}
+			if len(rewarder.got) != tt.wantAwards {
+				t.Fatalf("AwardCoins calls = %d, want %d", len(rewarder.got), tt.wantAwards)
+			}
+		})
+	}
+}

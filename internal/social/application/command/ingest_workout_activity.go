@@ -20,6 +20,7 @@ type IngestWorkoutActivityCommand struct {
 	Title           string
 	Caption         string
 	MediaURLs       []string
+	Visibility      string
 	DurationSeconds int32
 	TotalVolumeKg   float64
 	ExerciseCount   int32
@@ -74,7 +75,7 @@ func (h *IngestWorkoutActivityHandler) Handle(ctx context.Context, cmd IngestWor
 		cmd.Caption,
 		cmd.MediaURLs,
 		metrics,
-		vo.VisibilityPublic,
+		vo.NewVisibility(cmd.Visibility),
 		0,
 		0,
 		cmd.SharedAt,

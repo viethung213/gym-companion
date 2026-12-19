@@ -63,8 +63,9 @@ func (c *WorkoutShareConsumer) ProcessMessage(ctx context.Context, msg *kafka.Me
 				return nil
 			}
 			cmd := &command.RewardWorkoutShareCommand{
-				UserID:    protoEv.GetUserId(),
-				SessionID: protoEv.GetSessionId(),
+				UserID:     protoEv.GetUserId(),
+				SessionID:  protoEv.GetSessionId(),
+				Visibility: protoEv.GetVisibility(),
 			}
 			if protoEv.SharedAt != nil {
 				cmd.SharedAt = protoEv.SharedAt.AsTime()
