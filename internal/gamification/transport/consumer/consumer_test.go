@@ -321,9 +321,10 @@ func TestWorkoutShareConsumer_ProcessMessage_Success(t *testing.T) {
 	c := consumer.NewWorkoutShareConsumer(nil, handler, logRepo)
 
 	pBytes, _ := json.Marshal(map[string]interface{}{
-		"sessionId": "s-9",
-		"userId":    "u-9",
-		"sharedAt":  "2026-11-30T08:00:00Z",
+		"sessionId":  "s-9",
+		"userId":     "u-9",
+		"sharedAt":   "2026-11-30T08:00:00Z",
+		"visibility": "PRIVATE",
 	})
 	bytes, _ := json.Marshal(consumer.CloudEvent{
 		ID:   "evt-share-1",
@@ -336,6 +337,7 @@ func TestWorkoutShareConsumer_ProcessMessage_Success(t *testing.T) {
 	if assert.NotNil(t, handler.cmd) {
 		assert.Equal(t, "u-9", handler.cmd.UserID)
 		assert.Equal(t, "s-9", handler.cmd.SessionID)
+		assert.Equal(t, "PRIVATE", handler.cmd.Visibility)
 		assert.True(t, handler.cmd.SharedAt.Equal(time.Date(2026, 11, 30, 8, 0, 0, 0, time.UTC)))
 	}
 	assert.True(t, logRepo.processedMap["evt-share-1"])

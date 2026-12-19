@@ -110,6 +110,7 @@ func (c *WorkoutSharedConsumer) handleEvent(ctx context.Context, _ string, event
 		Title:           event.GetWorkoutTitle(),
 		Caption:         event.GetCaption(),
 		MediaURLs:       event.GetMediaUrls(),
+		Visibility:      event.GetVisibility(),
 		DurationSeconds: event.GetDurationSeconds(),
 		TotalVolumeKg:   float64(event.GetTotalVolumeKg()),
 		ExerciseCount:   event.GetExerciseCount(),

@@ -152,6 +152,59 @@ func TestWorkoutSharedConsumer_ProcessMessage(t *testing.T) {
 	}
 }
 
+func TestWorkoutSharedConsumer_KeepsChosenVisibility(t *testing.T) {
+	tests := []struct {
+		name       string
+		visibility string
+		want       vo.Visibility
+	}{
+		{name: "public", visibility: "PUBLIC", want: vo.VisibilityPublic},
+		{name: "followers only", visibility: "FOLLOWERS_ONLY", want: vo.VisibilityFollowersOnly},
+		{name: "private", visibility: "PRIVATE", want: vo.VisibilityPrivate},
+		{name: "unset defaults to public", visibility: "", want: vo.VisibilityPublic},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			feedRepo := &mockFeedRepoForConsumer{items: make(map[string]*aggregate.FeedItem)}
+			tx := &mockTxForWorkoutConsumer{}
+			handler := command.NewIngestWorkoutActivityHandler(feedRepo, tx)
+			consumer := socialConsumer.NewWorkoutSharedConsumer(nil, handler, nil, tx)
+
+			data, err := protojson.Marshal(&workoutexecutionv1event.WorkoutSessionShared{
+				SessionId:    "sess-123",
+				UserId:       "u-athlete-1",
+				WorkoutTitle: "Bench Press",
+				Visibility:   tt.visibility,
+				SharedAt:     timestamppb.New(time.Now().UTC()),
+			})
+			if err != nil {
+				t.Fatalf("marshal event: %v", err)
+			}
+			envelope, err := json.Marshal(map[string]any{
+				"id":   "evt-shared-1",
+				"type": "contracts.core.workout_execution.v1.workoutSessionShared",
+				"data": json.RawMessage(data),
+			})
+			if err != nil {
+				t.Fatalf("marshal envelope: %v", err)
+			}
+
+			if err := consumer.ProcessMessage(context.Background(), kafka.Message{Value: envelope}); err != nil {
+				t.Fatalf("unexpected error: %v", err)
+			}
+			if len(feedRepo.items) != 1 {
+				t.Fatalf("expected 1 feed item, got %d", len(feedRepo.items))
+			}
+			for _, item := range feedRepo.items {
+				if item.Visibility() != tt.want {
+					t.Errorf("visibility = %s, want %s", item.Visibility(), tt.want)
+				}
+			}
+		})
+	}
+}
+
 func TestWorkoutSharedConsumer_StartCancellation(t *testing.T) {
 	consumer := socialConsumer.NewWorkoutSharedConsumer(nil, nil, nil, nil)
 	ctx, cancel := context.WithCancel(context.Background())

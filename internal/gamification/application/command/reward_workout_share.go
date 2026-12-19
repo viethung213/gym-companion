@@ -10,11 +10,16 @@ import (
 	"github.com/viethung213/gym-companion/internal/gamification/domain/vo"
 )
 
+// privateShareVisibility marks a share only its owner can see.
+const privateShareVisibility = "PRIVATE"
+
 // RewardWorkoutShareCommand carries a workout session that was just shared to the community.
 type RewardWorkoutShareCommand struct {
 	UserID    string
 	SessionID string
 	SharedAt  time.Time
+	// Visibility is the audience the user picked; a PRIVATE share earns nothing.
+	Visibility string
 }
 
 // RewardWorkoutShareHandler pays the small FitCoins reward for sharing a workout.
@@ -28,10 +33,13 @@ func NewRewardWorkoutShareHandler(rewarder port.WalletRewarder) *RewardWorkoutSh
 	return &RewardWorkoutShareHandler{rewarder: rewarder}
 }
 
-// Handle awards the share reward; repeated deliveries and extra shares on the same day are skipped.
+// Handle awards the share reward; private shares, repeated deliveries and extra shares on the same day are skipped.
 func (h *RewardWorkoutShareHandler) Handle(ctx context.Context, cmd *RewardWorkoutShareCommand) error {
 	if cmd == nil || cmd.UserID == "" || cmd.SessionID == "" {
 		return errors.New("reward workout share: user id and session id are required")
+	}
+	if cmd.Visibility == privateShareVisibility {
+		return nil
 	}
 	sharedAt := cmd.SharedAt.UTC()
 	if sharedAt.IsZero() {
