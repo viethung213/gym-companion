@@ -44,7 +44,7 @@ func (n *InviteNotifier) QueueInviteNotification(
 			"type": "SOLO_INVITE",
 			"url":  "/challenge/invite/" + invite.Code,
 		},
-		Channels:    []string{"IN_APP"},
+		Channels:    []string{"IN_APP", "PUSH"},
 		RequestedAt: timestamppb.New(createdAt),
 	})
 	if err != nil {
