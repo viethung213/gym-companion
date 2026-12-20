@@ -50,7 +50,8 @@ func TestInviteNotification_UsesStableEventIDAndTargetsInvitee(t *testing.T) {
 			t.Fatal(err)
 		}
 		if request.GetTarget().GetUserId() != "bob" || request.GetData()["url"] != "/challenge/invite/K7Q2M9XA" ||
-			request.GetData()["type"] != "SOLO_INVITE" || len(request.GetChannels()) != 1 || request.GetChannels()[0] != "IN_APP" {
+			request.GetData()["type"] != "SOLO_INVITE" || len(request.GetChannels()) != 2 ||
+			request.GetChannels()[0] != "IN_APP" || request.GetChannels()[1] != "PUSH" {
 			t.Fatalf("notification: got %v", &request)
 		}
 	}
