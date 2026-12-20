@@ -88,6 +88,8 @@ func (h *Handler) handleJoinQueue(
 		return status.Errorf(codes.Internal, "join matchmaking queue: %v", err)
 	}
 
+	defer h.releaseTicket(ctx, result.TicketID, userID)
+
 	// Gửi sự kiện ban đầu
 	err = send(&solomatchv1message.JoinQueueResponse{
 		Type:           solomatchv1message.MatchStreamEventType_MATCH_STREAM_EVENT_TYPE_QUEUED,
@@ -106,13 +108,6 @@ func (h *Handler) handleJoinQueue(
 	for {
 		select {
 		case <-ctx.Done():
-			// Client ngắt mạng hoặc hủy -> Tự động cancel ticket
-			if cErr := h.cancelQueueHandler.Handle(context.Background(), command.CancelMatchmakingCommand{
-				TicketID: result.TicketID,
-				UserID:   userID,
-			}); cErr != nil {
-				slog.WarnContext(context.Background(), "Failed to cancel matchmaking queue on disconnect", slog.Any("error", cErr))
-			}
 			return ctx.Err()
 
 		case event, ok := <-result.EventChan:
@@ -168,6 +163,15 @@ func (h *Handler) handleJoinQueue(
 				return err
 			}
 		}
+	}
+}
+
+// releaseTicket takes the ticket out of the queue once its stream ends, even if the client is gone.
+func (h *Handler) releaseTicket(ctx context.Context, ticketID, userID string) {
+	ctx = context.WithoutCancel(ctx)
+	err := h.cancelQueueHandler.Handle(ctx, command.CancelMatchmakingCommand{TicketID: ticketID, UserID: userID})
+	if err != nil {
+		slog.WarnContext(ctx, "Failed to release matchmaking ticket", slog.String("ticket_id", ticketID), slog.Any("error", err))
 	}
 }
 

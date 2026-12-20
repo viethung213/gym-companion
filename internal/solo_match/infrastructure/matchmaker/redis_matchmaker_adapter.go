@@ -23,17 +23,18 @@ const (
 )
 
 type RedisMatchmakerAdapter struct {
-	redisClient  *redis.Client
-	matchRepo    repository.SoloMatchRepository
-	botRepo      repository.BotRepository
-	starter      port.MatchStarter
-	players      port.PlayerTransaction
-	pollInterval time.Duration
-	botTimeout   time.Duration
-	removeScript *redis.Script
-	triggerCh    chan struct{}
-	closeCh      chan struct{}
-	wg           sync.WaitGroup
+	redisClient      *redis.Client
+	matchRepo        repository.SoloMatchRepository
+	botRepo          repository.BotRepository
+	starter          port.MatchStarter
+	players          port.PlayerTransaction
+	pollInterval     time.Duration
+	botTimeout       time.Duration
+	removeScript     *redis.Script
+	cancelUserScript *redis.Script
+	triggerCh        chan struct{}
+	closeCh          chan struct{}
+	wg               sync.WaitGroup
 }
 
 var _ port.MatchmakerQueuePort = (*RedisMatchmakerAdapter)(nil)
@@ -55,16 +56,17 @@ func NewRedisMatchmakerAdapter(
 	}
 
 	adapter := &RedisMatchmakerAdapter{
-		redisClient:  redisClient,
-		matchRepo:    matchRepo,
-		botRepo:      botRepo,
-		starter:      starter,
-		players:      players,
-		pollInterval: pollInterval,
-		botTimeout:   botTimeout,
-		removeScript: redis.NewScript(removeQueueTickets),
-		triggerCh:    make(chan struct{}, 10),
-		closeCh:      make(chan struct{}),
+		redisClient:      redisClient,
+		matchRepo:        matchRepo,
+		botRepo:          botRepo,
+		starter:          starter,
+		players:          players,
+		pollInterval:     pollInterval,
+		botTimeout:       botTimeout,
+		removeScript:     redis.NewScript(removeQueueTickets),
+		cancelUserScript: redis.NewScript(removeUserTickets),
+		triggerCh:        make(chan struct{}, 10),
+		closeCh:          make(chan struct{}),
 	}
 
 	adapter.wg.Add(1)
@@ -125,6 +127,9 @@ func (a *RedisMatchmakerAdapter) Enqueue(ctx context.Context, ticket *aggregate.
 func (a *RedisMatchmakerAdapter) Cancel(ctx context.Context, ticketID, userID string) error {
 	member := ticketID + ":" + userID
 	err := a.players.WithPlayers(ctx, []string{userID}, func(txCtx context.Context) error {
+		if ticketID == "" {
+			return a.cancelUserScript.Run(txCtx, a.redisClient, []string{RedisQueueKey}, userID).Err()
+		}
 		return a.redisClient.ZRem(txCtx, RedisQueueKey, member).Err()
 	})
 	if err != nil {
@@ -391,6 +396,16 @@ for _, member in ipairs(ARGV) do
   if not redis.call('ZSCORE', KEYS[1], member) then return 0 end
 end
 return redis.call('ZREM', KEYS[1], unpack(ARGV))
+`
+
+const removeUserTickets = `
+local removed = 0
+for _, member in ipairs(redis.call('ZRANGE', KEYS[1], 0, -1)) do
+  if string.match(member, ":([^:]+)$") == ARGV[1] then
+    removed = removed + redis.call('ZREM', KEYS[1], member)
+  end
+end
+return removed
 `
 
 func (a *RedisMatchmakerAdapter) startQueuedMatch(
