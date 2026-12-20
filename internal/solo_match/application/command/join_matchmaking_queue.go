@@ -56,10 +56,17 @@ func (h *JoinMatchmakingQueueHandler) Handle(ctx context.Context, cmd JoinMatchm
 		return err
 	})
 	if err != nil {
+		if result != nil {
+			// The queue is outside the transaction, so a failed join can leave its ticket behind.
+			cancelErr := h.queuePort.Cancel(context.WithoutCancel(ctx), result.TicketID, cmd.UserID)
+			err = errors.Join(err, cancelErr)
+		}
 		return nil, err
 	}
 	return result, nil
 }
+
+// enqueue returns a result alongside the error when the ticket may already be in the queue.
 
 func (h *JoinMatchmakingQueueHandler) enqueue(
 	streamCtx, ctx context.Context, userID string,
@@ -103,15 +110,15 @@ func (h *JoinMatchmakingQueueHandler) enqueue(
 		return nil, fmt.Errorf("listen match queue: %w", err)
 	}
 
+	result := &JoinMatchmakingQueueResult{
+		TicketID:  ticketID,
+		EventChan: eventChan,
+	}
 	if err := h.queuePort.Enqueue(ctx, ticket); err != nil {
 		if errors.Is(err, derror.ErrUserAlreadyInQueue) {
 			return nil, derror.ErrUserAlreadyInQueue
 		}
-		return nil, fmt.Errorf("enqueue matchmaking ticket: %w", err)
+		return result, fmt.Errorf("enqueue matchmaking ticket: %w", err)
 	}
-
-	return &JoinMatchmakingQueueResult{
-		TicketID:  ticketID,
-		EventChan: eventChan,
-	}, nil
+	return result, nil
 }
